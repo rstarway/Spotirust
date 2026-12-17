@@ -105,6 +105,14 @@ impl LikedSongs {
             && (0..FRESH_SECONDS).contains(&now.saturating_sub(self.refreshed_at))
     }
 
+    /// Compare Spotify's newest row with the server snapshot, before local edits.
+    pub fn head_changed(&self, page: &Page<SavedTrack>) -> bool {
+        let key = |row: &SavedTrack| (row.track.uri.clone(), row.added_at.clone());
+        self.server.loaded_once
+            && (self.server.total != Some(page.total)
+                || self.server.items.first().map(key) != page.items.first().map(key))
+    }
+
     pub fn refreshing(&self) -> bool {
         self.refresh.is_some()
     }

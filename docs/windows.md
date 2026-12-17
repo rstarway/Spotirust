@@ -87,6 +87,12 @@ Spotirust can control the built-in player and the paired Soloist on this PC. Sol
 
 Select the menu item again to turn it off. Closing to the tray keeps it enabled until you quit.
 
+## Likes, profiles and podcasts
+
+After your library loads, Spotirust checks the latest saved track and the total count when you return to the window or open Liked Songs. Checks are at least five seconds apart. While Liked Songs is in focus it checks every 30 seconds. Spotify can take longer to report changes. A change deeper in the list that leaves the count and newest track unchanged needs a regular refresh.
+
+On **Home → Podcasts**, choose **Search** to find shows or **Episodes** for saved episodes. The page also shows followed podcasts and recent or unfinished episodes when available.
+
 ## Spotify links on Windows
 
 At the end of a new installation, Setup asks whether to open Spotify links in Spotirust. Choose links only, links and startup, or keep your current settings. Closing the question leaves both settings alone. Updates in the same folder skip the question. Silent installs keep your settings unless you specify `/TASKS=spotifyproto` or `/TASKS=replacespotify`.

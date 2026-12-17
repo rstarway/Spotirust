@@ -669,6 +669,9 @@ pub struct App {
 
     pub library: Library,
     liked_songs: crate::liked::LikedSongs,
+    liked_probe_at: Option<Instant>,
+    liked_probe_hold: Option<Instant>,
+    liked_probe_wanted: bool,
     liked_recheck_at: Option<Instant>,
     pub home: HomeData,
     /// Local play history. See [`crate::history`].
@@ -1472,6 +1475,9 @@ impl App {
             window_title: String::new(),
             library: Library::default(),
             liked_songs: crate::liked::LikedSongs::default(),
+            liked_probe_at: None,
+            liked_probe_hold: None,
+            liked_probe_wanted: false,
             liked_recheck_at: None,
             home: HomeData::default(),
             plays: Default::default(),
@@ -4306,6 +4312,9 @@ impl App {
             ..Library::default()
         };
         self.liked_songs = crate::liked::LikedSongs::default();
+        self.liked_probe_at = None;
+        self.liked_probe_hold = None;
+        self.liked_probe_wanted = false;
         self.liked_recheck_at = None;
         // Friends belong to the signed-out account; an answer still on its
         // way is dropped.
@@ -5311,6 +5320,9 @@ impl App {
                     }
                     _ => self.refresh_friends(),
                 }
+            }
+            if visible && self.window_focused && !self.window_hidden {
+                self.check_external_likes(ctx);
             }
             // The refresh result wakes us. Keep the recheck without a 10 Hz timer.
             if let Some(due) = self.liked_recheck_at
@@ -6811,6 +6823,7 @@ impl App {
         if let Some(focused) = focused {
             if focused && !self.window_focused {
                 self.rootlist_wanted = true;
+                self.liked_probe_wanted = true;
             }
             self.window_focused = focused;
         }
@@ -10280,6 +10293,29 @@ impl App {
                     );
                 }
             },
+            ApiResponse::LikedHead {
+                generation,
+                account_id,
+                result,
+            } => {
+                if generation != self.liked_songs.generation {
+                    return;
+                }
+                self.liked_probe_hold = result
+                    .is_err()
+                    .then(|| Instant::now() + Duration::from_secs(120));
+                if account_id.is_some()
+                    && self.user_id() == account_id.as_deref()
+                    && self.network_reachable
+                    && !self.offline
+                    && !self.liked_songs.refreshing()
+                    && self.saved_writes.is_empty()
+                    && self.liked_recheck_at.is_none()
+                    && result.is_ok_and(|page| self.liked_songs.head_changed(&page))
+                {
+                    self.refresh_liked_songs();
+                }
+            }
             ApiResponse::SavedTracks {
                 offset,
                 generation,
@@ -11148,6 +11184,9 @@ impl App {
         self.cancel_pending_link();
         self.linked_song = None;
         self.touch_page(&page);
+        if page == Page::LikedSongs {
+            self.liked_probe_wanted = true;
+        }
         if *self.page() == page {
             self.ensure_loaded(page.clone());
             self.retain_table_rows(&page);
@@ -16857,6 +16896,48 @@ impl App {
 }
 
 impl App {
+    // A one-row read avoids reloading a large sorted library on every focus change.
+    fn check_external_likes(&mut self, ctx: &egui::Context) {
+        if !self.network_reachable
+            || !self.library.liked.loaded_once
+            || self.library.liked.loading
+            || self.library.liked.error.is_some()
+            || self.liked_recheck_at.is_some()
+            || !self.saved_writes.is_empty()
+            || self.liked_songs.refreshing()
+            || self.user_id().is_none()
+        {
+            return;
+        }
+        let interval = if self.liked_probe_wanted {
+            Duration::from_secs(5)
+        } else if self.page() == &Page::LikedSongs {
+            Duration::from_secs(30)
+        } else {
+            return;
+        };
+        let hold = self.liked_probe_hold.map_or(Duration::ZERO, |until| {
+            until.saturating_duration_since(Instant::now())
+        });
+        let wait = self
+            .liked_probe_at
+            .map_or(Duration::ZERO, |at| interval.saturating_sub(at.elapsed()))
+            .max(hold);
+        if !wait.is_zero() {
+            ctx.request_repaint_after(wait);
+            return;
+        }
+        self.liked_probe_wanted = false;
+        self.liked_probe_at = Some(Instant::now());
+        self.liked_probe_hold = Some(Instant::now() + Duration::from_secs(60));
+        self.backend.api(ApiRequest::LikedHead {
+            generation: self.liked_songs.generation,
+        });
+        if self.page() == &Page::LikedSongs {
+            ctx.request_repaint_after(Duration::from_secs(30));
+        }
+    }
+
     fn ensure_liked_songs(&mut self) {
         if self.liked_songs.cache_loading || self.liked_songs.refreshing() {
             return;
@@ -16930,6 +17011,9 @@ impl App {
             return;
         }
         self.load_generation = self.load_generation.wrapping_add(1);
+        self.liked_probe_at = Some(Instant::now());
+        self.liked_probe_wanted = false;
+        self.liked_probe_hold = None;
         self.liked_songs.start_refresh(self.load_generation);
         self.library.liked.loading = true;
         self.load_more(Page::LikedSongs);
@@ -41695,6 +41779,31 @@ mod tests {
         );
         app.sync_liked_songs();
         app
+    }
+
+    #[test]
+    fn external_likes_refresh_only_the_current_account_and_keep_visible_rows() {
+        let mut app = cached_liked_app();
+        app.network_reachable = true;
+        app.offline = false;
+        let head = |id: &str, generation, total, row| ApiResponse::LikedHead {
+            generation,
+            account_id: Some(id.into()),
+            result: Ok(crate::api::models::Page {
+                items: vec![row],
+                total,
+                limit: 1,
+                ..Default::default()
+            }),
+        };
+        let first = app.library.liked.items[0].clone();
+        app.handle_api(head("alice", 1, 100, first.clone()));
+        app.handle_api(head("bob", 1, 101, first.clone()));
+        app.handle_api(head("alice", 0, 101, first.clone()));
+        assert!(!app.liked_songs.refreshing());
+        app.handle_api(head("alice", 1, 101, first));
+        assert!(app.liked_songs.refreshing());
+        assert_eq!(app.library.liked.items.len(), 100);
     }
 
     #[test]

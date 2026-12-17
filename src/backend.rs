@@ -306,6 +306,9 @@ pub enum ApiRequest {
         id: String,
         follow: bool,
     },
+    LikedHead {
+        generation: u64,
+    },
     SavedTracks {
         offset: u32,
         generation: u64,
@@ -570,6 +573,11 @@ pub enum ApiResponse {
         id: String,
         followed: bool,
         result: ApiResult<()>,
+    },
+    LikedHead {
+        generation: u64,
+        account_id: Option<String>,
+        result: ApiResult<Page<SavedTrack>>,
     },
     SavedTracks {
         offset: u32,
@@ -5425,6 +5433,7 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
         ApiRequest::RecentlyPlayed { .. }
         | ApiRequest::TopTracks { .. }
         | ApiRequest::TopArtists { .. }
+        | ApiRequest::LikedHead { .. }
         | ApiRequest::SavedTracks { .. }
         | ApiRequest::SavedAlbums { .. }
         | ApiRequest::FollowedArtists { .. }
@@ -6165,6 +6174,11 @@ async fn handle(
             },
             id,
             followed: follow,
+        },
+        ApiRequest::LikedHead { generation } => ApiResponse::LikedHead {
+            generation,
+            account_id: api.account().map(|account| account.as_str().to_string()),
+            result: routed!(saved_tracks(0, 1)),
         },
         ApiRequest::SavedTracks { offset, generation } => ApiResponse::SavedTracks {
             offset,
