@@ -6,6 +6,10 @@ A listener switching clients should find a familiar control in the expected plac
 
 Start with the [screen and interaction inventory](desktop-inventory.md) for individual test paths. The [motion study](desktop-motion.md) covers the right rail, Home paging, artist layout, metadata and keyboard conflicts.
 
+## Latest review
+
+The [Windows walkthrough](desktop-walkthrough.md) records the paired playlist and filter checks, menu differences and a process snapshot. Use the [visual targets](parity-visual.md), [data review](parity-data.md) and [resource checks](parity-performance.md) together when implementing each stage.
+
 ## What we compared
 
 The reference set includes two 2560 × 1440 captures and a live Russian-language Spotify Desktop session (Store package 1.309.2055.0, roughly 1442 × 867). Spotirust observations include Beta 2 at 1488 × 848 and Beta 2.1 at about 1843 × 848. These are different window sizes. Dimensions are approximate physical pixels in the captures. Source constants use logical points. Calibrate DPI, zoom and pane widths before measuring errors. Data, experiments and content availability can vary between accounts.
@@ -96,7 +100,7 @@ The inventory follows all 17 variants of `src/model.rs::Page`. A source review e
 | Show | Source | Show detail, following, episode filtering, publisher links and expanded descriptions |
 | Radio | Source | Check seeds, recommendations, unavailable stations and return to source |
 | Queue | Paired panel | Check full page, history, reorder and coexistence with lyrics |
-| Settings | Live Spotirust only | Compare search and grouping. Keep links, updates and advanced controls discoverable |
+| Settings | Both settings pages inspected | Compare search results and grouping. Keep links, updates and advanced controls discoverable |
 
 **Outside the page enum** — compare login, loading, cancelled sign-in, offline recovery, notifications, friends, profile menu, keyboard shortcuts, command palette, context menus, playlist dialogs, cover viewer, toasts, output chooser, equalizer, update prompts and uninstall. Use disposable profiles for account and destructive scenarios. Keep additional Spotirust features accessible without crowding the default layout.
 
