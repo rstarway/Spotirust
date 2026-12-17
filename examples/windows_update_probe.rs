@@ -59,7 +59,7 @@ fn main() -> Result<()> {
             .context("Expected signed folder")?,
     );
     let config = fastframe_update::UpdateConfig {
-        current_version: "0.1.0-beta.1",
+        current_version: "0.1.0-beta.2",
         ..CONFIG
     };
     for corrupt in ["checksums.txt.sig", "checksums.txt", "setup", ""] {
