@@ -24,8 +24,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Verify Windows third-party notices
+        shell: pwsh
+        run: |
+          cargo metadata --format-version 1 --no-default-features --locked --filter-platform x86_64-pc-windows-msvc > $null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python packaging/windows/notices.py --check
+          if ($LASTEXITCODE) {
+            python packaging/windows/notices.py
+            git diff --stat -- THIRD-PARTY-NOTICES.txt
+            git diff -U1 -- THIRD-PARTY-NOTICES.txt | Select-Object -First 80
+            exit 1
+          }
       - name: Check formatting, lints and tests
         shell: pwsh
         run: ./packaging/windows/check-spotirust.ps1
-      - name: Verify Windows third-party notices
-        run: python packaging/windows/notices.py --check
