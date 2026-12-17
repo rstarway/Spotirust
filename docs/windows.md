@@ -120,7 +120,7 @@ Links inside a browser or an app with its own browser may never reach Windows. T
 
 1. Choose Spotirust as the SPOTIFY handler in Windows.
 2. In Spotirust, open **Settings → Windows apps and links → Add a browser bookmark**. Drag the green button on the local setup page to your bookmarks bar.
-3. On an open.spotify.com track, album, artist, playlist, show or episode page, click the bookmark. Confirm the browser prompt if it appears. The bookmark sends the item ID and type to the Windows handler without tracking parameters. It does nothing on other domains.
+3. On an open.spotify.com track, album, artist, playlist, profile, show or episode page, click the bookmark. Confirm the browser prompt if it appears. The bookmark sends the item ID and type to the Windows handler without tracking parameters. It does nothing on other domains.
 
 Some browsers or site security settings can block bookmark scripts. In that case paste the address into Spotirust search. To remove the shortcut, delete the bookmark in your browser.
 
@@ -133,6 +133,8 @@ If you're signed out, Spotirust keeps the latest link in memory while you sign i
 Most shared links start with `https://open.spotify.com/` and open in your browser first. On a playlist page, look for **Open in desktop app** in the **…** menu beside the play button. The browser may ask for confirmation. [Windows requires the website owner to authorize a domain-specific association](https://learn.microsoft.com/en-us/windows/apps/develop/launch/web-to-app-linking).
 
 If the page offers no desktop option, paste the link in Spotirust’s search box. Select **Open Spotify link** or press **Enter**. Chat formatting such as `<https://open.spotify.com/playlist/…>` or `[Mix](https://open.spotify.com/playlist/…)` works too. A short link waits for your click or Enter before the lookup starts. While the link opens, choose **Cancel** to keep the address in the box for another try. Editing the search box also stops the pending navigation. A lookup already sent may finish in the background.
+
+Open a profile by clicking the owner name or avatar in a playlist header, or paste a profile link such as `https://open.spotify.com/user/spotify` into Search. Filter up to 100 public playlists by title. The filter only searches the loaded profile.
 
 Paste one link at a time. When Search or Ctrl+K recognizes multiple Spotify links, it keeps the text for editing. Remove the extra links before pressing **Enter**.
 

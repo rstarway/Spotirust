@@ -908,6 +908,22 @@ impl ApiClient {
 
     // ---- playlists ---------------------------------------------------------
 
+    pub async fn profile_playlists(&self, id: &str, offset: u32) -> Result<Page<Playlist>> {
+        if !crate::link::user_id(id) {
+            return Err(ApiError::Decode("Invalid profile ID".into()));
+        }
+        let mut page: Page<Playlist> = self
+            .get(
+                &format!("/users/{id}/playlists"),
+                &[("limit", "50".to_string()), ("offset", offset.to_string())],
+            )
+            .await?;
+        page.items.retain(|p| {
+            p.public != Some(false) && !p.id.is_empty() && p.owner.id.as_deref() == Some(id)
+        });
+        Ok(page)
+    }
+
     pub async fn my_playlists(&self, offset: u32, limit: u32) -> Result<Page<Playlist>> {
         self.get(
             "/me/playlists",

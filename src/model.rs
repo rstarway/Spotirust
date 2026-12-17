@@ -157,6 +157,7 @@ pub enum Page {
     Playlist(String),
     Album(String),
     Artist(String),
+    User(String),
     Show(String),
     /// Spotify's radio seeded by a song, playlist, album, or artist, by the
     /// seed's URI.
@@ -180,6 +181,7 @@ impl Page {
             Page::Playlist(id) => format!("playlist:{id}"),
             Page::Album(id) => format!("album:{id}"),
             Page::Artist(id) => format!("artist:{id}"),
+            Page::User(id) => format!("user:{id}"),
             Page::Show(id) => format!("show:{id}"),
             Page::Radio(seed) => format!("radio:{seed}"),
             Page::Queue => "queue".into(),
@@ -206,6 +208,7 @@ impl Page {
                     "playlist" => Page::Playlist(id.into()),
                     "album" => Page::Album(id.into()),
                     "artist" => Page::Artist(id.into()),
+                    "user" if crate::link::user_id(id) => Page::User(id.into()),
                     "show" => Page::Show(id.into()),
                     "radio" if crate::util::station_uri(id).is_some() => Page::Radio(id.into()),
                     _ => return None,
@@ -224,6 +227,7 @@ impl Page {
             "playlist" => Page::Playlist(id),
             "album" => Page::Album(id),
             "artist" => Page::Artist(id),
+            "user" if parts.next().is_none() && crate::link::user_id(&id) => Page::User(id),
             "show" => Page::Show(id),
             _ => return None,
         })

@@ -199,6 +199,11 @@ pub fn parse(text: &str) -> Option<String> {
     if matches!(segments.as_slice(), ["collection", "tracks"]) {
         return Some("spotify:collection:tracks".into());
     }
+    if let ["user", id] = segments.as_slice()
+        && user_id(id)
+    {
+        return Some(format!("spotify:user:{id}"));
+    }
     // A nested web page (for example an artist's discography) is not
     // equivalent to its parent. Leave unsupported pages in the browser.
     if web_address(text).is_some() && segments.len() != 2 {
@@ -288,6 +293,15 @@ fn is_web_host(host: &str) -> bool {
         host.to_ascii_lowercase().as_str(),
         "open.spotify.com" | "play.spotify.com"
     )
+}
+
+pub(crate) fn user_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !matches!(id, "." | "..")
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
 }
 
 /// Spotify ids are base62; anything else on a link is not one, whatever
@@ -492,6 +506,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn profile_links_open_the_owner_without_changing_legacy_playlist_links() {
+        for address in [
+            "spotify:user:alice-id",
+            "https://open.spotify.com/user/alice-id?si=test",
+        ] {
+            let uri = navigation_target(address).unwrap();
+            let page = crate::model::Page::User("alice-id".into());
+            assert_eq!(crate::model::Page::from_uri(&uri), Some(page.clone()));
+            assert_eq!(crate::model::Page::decode(&page.encode()), Some(page));
+        }
+    }
+
     /// What is not a page here, or not Spotify's at all, is refused rather
     /// than guessed at.
     #[test]
@@ -502,7 +529,7 @@ mod tests {
             "spotify:",
             "spotify:track",
             "spotify:track:",
-            "spotify:user:carmine",
+            "spotify:user:..",
             "spotify:search:bad%0Aquery",
             "spotify:station:track:4uLU6hMCjMI75M1A2tKUQC",
             "spotify:local:Artist:Album:Song:180",
@@ -510,7 +537,7 @@ mod tests {
             "spotify:track:a b",
             "https://example.com/track/4uLU6hMCjMI75M1A2tKUQC",
             "https://open.spotify.com/",
-            "https://open.spotify.com/user/carmine",
+            "https://open.spotify.com/user/%2F",
             "https://open.spotify.com/intl-it/",
             "file:///etc/passwd",
             "4uLU6hMCjMI75M1A2tKUQC",

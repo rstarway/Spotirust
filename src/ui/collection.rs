@@ -229,7 +229,22 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 if let Some(avatar) = &hero.avatar {
                     let size = 18.0;
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+                    let target = hero.byline.first().and_then(|(_, page)| page.as_ref());
+                    let (rect, response) = ui.allocate_exact_size(
+                        Vec2::splat(size),
+                        if target.is_some() {
+                            Sense::click()
+                        } else {
+                            Sense::hover()
+                        },
+                    );
+                    if let Some(page) = target
+                        && response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                    {
+                        app.actions.push(Action::Open(page.clone()));
+                    }
                     let url = match avatar {
                         Avatar::Placeholder => None,
                         Avatar::Url(url) => Some(url.as_str()),
@@ -3329,6 +3344,27 @@ fn playlist_hero<'a>(
     byline: Vec<(String, Option<Page>)>,
     collaborative: bool,
 ) {
+    let mut byline = byline;
+    if let Some((name, target)) = byline.first_mut()
+        && let Some(owner) = playlist
+            .owner
+            .id
+            .as_deref()
+            .filter(|id| crate::link::user_id(id))
+            .or_else(|| {
+                playlist
+                    .owner
+                    .uri
+                    .as_deref()?
+                    .strip_prefix("spotify:user:")
+                    .filter(|id| crate::link::user_id(id))
+            })
+    {
+        *target = Some(Page::User(owner.to_owned()));
+        if !name.is_empty() && name != owner && !app.user_names.contains_key(owner) {
+            app.set_user_name(owner.into(), Some(name.clone()));
+        }
+    }
     // The slot always shows: the official app draws the placeholder circle
     // as soon as the page opens, before (and instead of) a picture.
     let avatar = Some(
@@ -3364,6 +3400,151 @@ fn playlist_hero<'a>(
             round: false,
         },
     );
+}
+
+pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let page = Page::User(id.into());
+    let ru = app.locale == Locale::Russian;
+    let palette = app.palette;
+    let title = app
+        .user_names
+        .get(id)
+        .and_then(|n| n.as_deref())
+        .unwrap_or(id)
+        .to_owned();
+    let image = app.user_images.get(id).cloned().flatten();
+    let heading = if ru {
+        "Открытые плейлисты"
+    } else {
+        "Public playlists"
+    };
+    hero(
+        app,
+        ui,
+        Hero {
+            title: &title,
+            kind: Cow::Borrowed(if ru { "Профиль" } else { "Profile" }),
+            images: HeroImages {
+                image: image.as_deref(),
+                ..Default::default()
+            },
+            round: true,
+            liked: false,
+            avatar: None,
+            byline: vec![],
+            byline_tooltip: None,
+            description: None,
+        },
+    );
+    ui.add_space(16.0);
+    theme::text(ui, heading, theme::semibold(22.0), palette.text);
+    ui.add_space(10.0);
+    let Some((_, list)) = app
+        .profile_playlists
+        .as_ref()
+        .filter(|(owner, _)| owner == id)
+    else {
+        app.ensure_loaded(page);
+        return;
+    };
+    let (count, loading, error, more) = (
+        list.items.len(),
+        list.loading,
+        list.error.clone(),
+        list.can_load_more(),
+    );
+    let filter_id = ui.make_persistent_id(("public-playlist-filter", id));
+    let mut query = ui
+        .data(|data| data.get_temp::<String>(filter_id))
+        .unwrap_or_default();
+    if ui
+        .add(
+            egui::TextEdit::singleline(&mut query)
+                .hint_text(if ru {
+                    "Поиск по загруженным плейлистам"
+                } else {
+                    "Search loaded playlists"
+                })
+                .desired_width(310.0),
+        )
+        .changed()
+    {
+        ui.data_mut(|data| data.insert_temp(filter_id, query.clone()));
+    }
+    let needle = query.trim().to_lowercase();
+    let matches = (!needle.is_empty()).then(|| {
+        list.items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.name.to_lowercase().contains(&needle).then_some(i))
+            .collect::<Vec<_>>()
+    });
+    ui.add_space(10.0);
+    if count > 0 && matches.as_ref().is_some_and(Vec::is_empty) {
+        theme::subtle(
+            ui,
+            &palette,
+            if ru {
+                "Совпадений нет"
+            } else {
+                "No matches"
+            },
+        );
+    }
+    let height = widgets::card_row_height(ui);
+    widgets::virtual_wrapped_cards(
+        ui,
+        matches.as_ref().map_or(count, Vec::len),
+        height,
+        |ui, index| {
+            let index = matches.as_ref().map_or(index, |rows| rows[index]);
+            let Some(playlist) = app
+                .profile_playlists
+                .as_ref()
+                .and_then(|(_, list)| list.items.get(index))
+                .cloned()
+            else {
+                return;
+            };
+            let card = widgets::card(
+                ui,
+                app,
+                pick_image(&playlist.images, app.art_px(widgets::CARD_ART)),
+                &playlist.name,
+                &title,
+                widgets::CardCover::square(false),
+            );
+            if card.play {
+                app.actions.push(Action::PlayContext {
+                    uri: playlist.uri,
+                    offset_uri: None,
+                    offset_index: None,
+                });
+            } else if card.clicked {
+                app.actions.push(Action::Open(Page::Playlist(playlist.id)));
+            }
+        },
+    );
+    if loading {
+        widgets::loading_row(ui, &palette, app.locale);
+    } else if let Some(error) = error {
+        widgets::error_row(ui, app, &error, Some(page));
+    } else if count == 0 {
+        theme::subtle(
+            ui,
+            &palette,
+            if ru {
+                "Нет открытых плейлистов"
+            } else {
+                "No public playlists"
+            },
+        );
+    } else if more
+        && theme::soft_button(ui, &palette, None, &gettext(app.locale, "Load more"), false)
+            .clicked()
+    {
+        app.actions.push(Action::LoadMore(page));
+    }
 }
 
 fn playlist_loading_actions(

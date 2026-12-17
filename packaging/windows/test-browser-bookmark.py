@@ -19,6 +19,7 @@ with sync_playwright() as pw:
         assert page.locator("#msg").inner_text()
         for address, expected in [
             ("https://open.spotify.com/intl-ru/playlist/AB123?si=abc","spotify:playlist:AB123"),
+            ("https://open.spotify.com/user/alice-id","spotify:user:alice-id"),
             ("https://open.spotify.com/track/1/","spotify:track:1"),
             ("https://open.spotify.com/album/2","spotify:album:2"),
             ("https://open.spotify.com/embed/artist/3","spotify:artist:3"),
@@ -39,6 +40,6 @@ with sync_playwright() as pw:
                 return location.href;
             }""", [code, address])
             assert result == expected, (address, result)
-        print("PASS", lang, "bookmark setup and 12 routes")
+        print("PASS", lang, "bookmark setup and 13 routes")
         page.goto("about:blank")
     browser.close()

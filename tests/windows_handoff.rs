@@ -233,6 +233,10 @@ fn isolated_receiver() {
             "spotify:search:%D0%9A%D0%B8%D0%BD%D0%BE%201989",
         ),
         (
+            "https://open.spotify.com/user/alice-id",
+            "spotify:user:alice-id",
+        ),
+        (
             "https://open.spotify.com/intl-ru/user/me/playlist/AbC123?si=shared",
             "spotify:playlist:AbC123",
         ),

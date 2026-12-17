@@ -468,6 +468,10 @@ mod tests {
                 "spotify:album:1DFixLWuPkv3KT3TnV35m3".to_owned()
             ))
         );
+        assert_eq!(
+            command("open-link https://open.spotify.com/user/spotify"),
+            Some(ControlCommand::OpenLink("spotify:user:spotify".to_owned()))
+        );
         assert!(matches!(parse("nowplaying"), Some(Request::NowPlaying)));
         assert!(matches!(parse("devices"), Some(Request::Devices)));
     }
@@ -519,7 +523,7 @@ mod tests {
         assert!(command("transfer ../secrets").is_none());
         assert!(command("transfer").is_none());
         assert!(command("open-link https://example.com/track/x").is_none());
-        assert!(command("open-link spotify:user:someone").is_none());
+        assert!(command("open-link spotify:user:").is_none());
         assert!(command("open-link").is_none());
         // A word that is not one of the three is refused rather than read
         // as `off`, which is what `RepeatMode::from_api` would have done.

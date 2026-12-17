@@ -1347,6 +1347,70 @@ pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfil
     Some(profile_from_json(&json))
 }
 
+/// Only the public shelf, never the owner's private library.
+pub async fn public_playlists(session: &Session, id: &str) -> Option<Page<Playlist>> {
+    if !crate::link::user_id(id) {
+        return None;
+    }
+    let bytes = session
+        .spclient()
+        .get_user_profile(id, Some(100), Some(0))
+        .await
+        .ok()?;
+    parse_public_playlists(&serde_json::from_slice(&bytes).ok()?, id)
+}
+
+fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<Page<Playlist>> {
+    let rows = body.get("public_playlists")?.as_array()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut items = Vec::new();
+    for row in rows.iter().take(100) {
+        let Some(uri) = row["uri"].as_str().and_then(crate::link::navigation_target) else {
+            continue;
+        };
+        let Some(key) = uri.strip_prefix("spotify:playlist:") else {
+            continue;
+        };
+        let Some(name) = row["name"].as_str().filter(|n| !n.trim().is_empty()) else {
+            continue;
+        };
+        if row["public"] == false || !seen.insert(key.to_owned()) {
+            continue;
+        }
+        let images = row["image_url"]
+            .as_str()
+            .filter(|url| {
+                url.starts_with("https://i.scdn.co/")
+                    || url.starts_with("https://image-cdn-ak.spotifycdn.com/")
+            })
+            .map(|url| Image {
+                url: url.into(),
+                ..Default::default()
+            })
+            .into_iter()
+            .collect();
+        items.push(Playlist {
+            id: key.into(),
+            uri,
+            name: name.into(),
+            images,
+            public: Some(true),
+            owner: Owner {
+                id: Some(id.into()),
+                display_name: body["name"].as_str().map(str::to_owned),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+    }
+    if items.is_empty()
+        && (!rows.is_empty() || body["total_public_playlists_count"].as_u64().unwrap_or(0) > 0)
+    {
+        return None;
+    }
+    Some(Page::whole(items))
+}
+
 /// Reads the name and avatar out of a profile view answer.
 fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     let text = |key: &str| {
@@ -2706,6 +2770,20 @@ mod tests {
             Some("2023-11-14T22:13:20Z")
         );
         assert_eq!(iso8601(0), None, "never recorded");
+    }
+
+    #[test]
+    fn public_shelf_filters_duplicates_and_unrelated_entries() {
+        let body = serde_json::json!({"public_playlists":[
+            {"uri":"spotify:playlist:AbC","name":"Mix"},
+            {"uri":"spotify:playlist:AbC","name":"Repeat"},
+            {"uri":"spotify:album:Bad","name":"Album"},
+            {"uri":"spotify:playlist:Secret","name":"Secret","public":false}
+        ]});
+        let page = super::parse_public_playlists(&body, "spotify").unwrap();
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].owner.id.as_deref(), Some("spotify"));
+        assert_eq!(page.items[0].name, "Mix");
     }
 
     /// The profile view gives a user's name and avatar; blanks and nulls

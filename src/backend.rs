@@ -369,6 +369,10 @@ pub enum ApiRequest {
         groups: String,
         offset: u32,
     },
+    ProfilePlaylists {
+        id: String,
+        offset: u32,
+    },
     RelatedArtists {
         id: String,
     },
@@ -642,6 +646,11 @@ pub enum ApiResponse {
         groups: String,
         offset: u32,
         result: ApiResult<Page<Album>>,
+    },
+    ProfilePlaylists {
+        id: String,
+        offset: u32,
+        result: ApiResult<Page<Playlist>>,
     },
     RelatedArtists {
         id: String,
@@ -5465,6 +5474,7 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
             Operation::PlaylistMutation(api.playlist_access(playlist_id))
         }
         ApiRequest::ArtistTopTracks { .. } => Operation::ArtistTopTracks,
+        ApiRequest::ProfilePlaylists { .. } => Operation::Catalog,
         ApiRequest::RelatedArtists { .. } => Operation::RelatedArtists,
         ApiRequest::Recommendations { .. } => Operation::UnsupportedDevelopmentMode,
         ApiRequest::Artist { .. }
@@ -5490,7 +5500,10 @@ fn observe_playlists(api: &ApiGateway, response: &ApiResponse) {
                 api.observe_playlists(playlists);
             }
         }
-        ApiResponse::MyPlaylists {
+        ApiResponse::ProfilePlaylists {
+            result: Ok(page), ..
+        }
+        | ApiResponse::MyPlaylists {
             result: Ok(page), ..
         } => api.observe_playlists(&page.items),
         ApiResponse::Playlist {
@@ -5833,6 +5846,24 @@ async fn handle(
     }
     let session_engine =
         engine.filter(|engine| same_account(&engine.session().username(), api.account().as_ref()));
+    if let ApiRequest::ProfilePlaylists { id, offset: 0 } = &request
+        && let Some(engine) = session_engine
+        && let Ok(Some(page)) = tokio::time::timeout(
+            Duration::from_secs(10),
+            session_reads::public_playlists(engine.session(), id),
+        )
+        .await
+    {
+        api.observe_playlists(&page.items);
+        return (
+            ApiResponse::ProfilePlaylists {
+                id: id.clone(),
+                offset: 0,
+                result: Ok(page),
+            },
+            Vec::new(),
+        );
+    }
     if let ApiRequest::NewReleases { generation } = request {
         let mut expired = Vec::new();
         let result =
@@ -6249,6 +6280,11 @@ async fn handle(
             result: routed!(artist_albums(&id, &groups, offset, 50)),
             id,
             groups,
+            offset,
+        },
+        ApiRequest::ProfilePlaylists { id, offset } => ApiResponse::ProfilePlaylists {
+            result: routed!(profile_playlists(&id, offset)),
+            id,
             offset,
         },
         ApiRequest::RelatedArtists { id } => ApiResponse::RelatedArtists {

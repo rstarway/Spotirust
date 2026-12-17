@@ -694,6 +694,7 @@ pub struct App {
     playlist_cache_write_in_flight: bool,
     load_generation: u64,
     pub album_pages: HashMap<String, AlbumPage>,
+    pub profile_playlists: Option<(String, PagedList<Playlist>)>,
     pub artist_pages: HashMap<String, ArtistPage>,
     /// Never reset on page eviction or account reset, so old replies cannot match.
     artist_top_tracks_generation: u64,
@@ -1491,6 +1492,7 @@ impl App {
             playlist_cache_write_in_flight: false,
             load_generation: 0,
             album_pages: HashMap::new(),
+            profile_playlists: None,
             artist_pages: HashMap::new(),
             artist_top_tracks_generation: 0,
             show_pages: HashMap::new(),
@@ -4263,6 +4265,16 @@ impl App {
                     self.refresh_queue(true);
                 }
             }
+            Page::User(id) => {
+                if self
+                    .profile_playlists
+                    .as_ref()
+                    .is_some_and(|(owner, list)| *owner == id && list.error.is_some())
+                {
+                    self.profile_playlists = None;
+                }
+                self.ensure_loaded(Page::User(id));
+            }
             Page::Settings => {}
         }
     }
@@ -4335,6 +4347,7 @@ impl App {
         self.hidden_songs_requested = false;
         self.link_request = None;
         self.artist_pages.clear();
+        self.profile_playlists = None;
         self.artist_prereleases.clear();
         self.artist_headers.clear();
         self.artist_metadata_reads.clear();
@@ -7292,6 +7305,24 @@ impl App {
                     self.request_contains(vec![format!("spotify:artist:{id}")]);
                 }
             }
+            Page::User(id) => {
+                if self
+                    .profile_playlists
+                    .as_ref()
+                    .is_none_or(|(owner, _)| owner != &id)
+                {
+                    self.profile_playlists = Some((id.clone(), PagedList::default()));
+                }
+                if self.network_reachable
+                    && self
+                        .profile_playlists
+                        .as_ref()
+                        .is_some_and(|(_, list)| !list.loaded_once && !list.loading)
+                {
+                    self.request_user_names(vec![id.clone()]);
+                    self.load_more(Page::User(id));
+                }
+            }
             Page::Show(id) => {
                 let page = self.show_pages.entry(id.clone()).or_default();
                 if page.show.needs_load() && self.network_reachable {
@@ -7815,6 +7846,16 @@ impl App {
                     }
                 }
             }
+            Page::User(id) => {
+                if let Some((owner, list)) = &mut self.profile_playlists
+                    && *owner == id
+                    && let Some(offset) = list.next_offset.filter(|_| list.can_load_more())
+                {
+                    list.loading = true;
+                    self.backend
+                        .api(ApiRequest::ProfilePlaylists { id, offset });
+                }
+            }
             Page::Show(id) => {
                 if let Some(page) = self.show_pages.get_mut(&id) {
                     let list = &mut page.episodes;
@@ -8062,6 +8103,7 @@ impl App {
                     self.play_count_reads.remove(&uri);
                 }
             }
+            Page::User(_) => self.profile_playlists = None,
             Page::Show(id) => {
                 // Refresh keeps the podcast and its episodes on screen; the
                 // new episode list replaces them when it arrives.
@@ -10688,6 +10730,18 @@ impl App {
                                 list.total = None;
                             }
                         }
+                        Err(error) => list.fail(friendly_api_error(self.locale, &error)),
+                    }
+                }
+            }
+            ApiResponse::ProfilePlaylists { id, offset, result } => {
+                if let Some((owner, list)) = &mut self.profile_playlists
+                    && *owner == id
+                    && list.loading
+                    && list.next_offset == Some(offset)
+                {
+                    match result {
+                        Ok(page) => list.absorb(offset, page),
                         Err(error) => list.fail(friendly_api_error(self.locale, &error)),
                     }
                 }
@@ -31721,6 +31775,33 @@ mod tests {
             album_group: album_group.map(str::to_string),
             ..Album::default()
         }
+    }
+
+    #[test]
+    fn only_the_current_profile_receives_public_playlists() {
+        let mut app = headless_app();
+        app.profile_playlists = Some((
+            "alice".into(),
+            PagedList {
+                loading: true,
+                ..Default::default()
+            },
+        ));
+        let answer = |id: &str| ApiResponse::ProfilePlaylists {
+            id: id.into(),
+            offset: 0,
+            result: Ok(crate::api::models::Page::whole(vec![Playlist {
+                id: id.into(),
+                ..Default::default()
+            }])),
+        };
+        app.handle_api(answer("bob"));
+        assert!(app.profile_playlists.as_ref().unwrap().1.items.is_empty());
+        app.handle_api(answer("alice"));
+        assert_eq!(
+            app.profile_playlists.as_ref().unwrap().1.items[0].id,
+            "alice"
+        );
     }
 
     #[test]
