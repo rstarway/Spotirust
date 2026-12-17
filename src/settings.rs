@@ -401,8 +401,13 @@ pub struct Settings {
     pub winamp_window: bool,
     /// Windows and X11: keep a taskbar button while the Winamp window is visible.
     pub winamp_show_taskbar: bool,
-    /// Windows and Linux: draw Spotifast's own title bar and window buttons
-    /// instead of the desktop frame.
+    /// Keep the shared profile's Spotifast preference intact. Its default
+    /// was false, even when the user never chose a system title bar.
+    #[cfg(windows)]
+    #[serde(rename = "custom_titlebar", skip_serializing_if = "Option::is_none")]
+    pub legacy_titlebar: Option<bool>,
+    /// Draw window controls in the app's top bar.
+    #[cfg_attr(windows, serde(rename = "spotirust_custom_titlebar"))]
     pub custom_titlebar: bool,
     /// Skin file or folder name. `None` selects the built-in skin.
     pub skin: Option<String>,
@@ -563,6 +568,8 @@ impl Default for Settings {
             zoom: 1.0,
             winamp_window: false,
             winamp_show_taskbar: true,
+            #[cfg(windows)]
+            legacy_titlebar: None,
             custom_titlebar: true,
             // New installs open the mini player in our own wide skin; a file
             // that says null keeps the classic one it chose.
@@ -1035,6 +1042,26 @@ impl ManualProxy {
 #[cfg(test)]
 mod tests {
     use super::Settings;
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_titlebar_defaults_to_integrated_even_with_a_spotifast_profile() {
+        assert!(Settings::default().custom_titlebar);
+        for json in ["{}", r#"{"custom_titlebar":false,"volume":37}"#] {
+            let mut settings: Settings = serde_json::from_str(json).unwrap();
+            assert!(settings.custom_titlebar);
+            for enabled in [false, true] {
+                settings.custom_titlebar = enabled;
+                let saved = settings.encode().unwrap();
+                let restored: Settings = serde_json::from_str(&saved).unwrap();
+                assert_eq!(restored.custom_titlebar, enabled);
+                if json != "{}" {
+                    assert_eq!(restored.volume, 37);
+                    assert_eq!(restored.legacy_titlebar, Some(false));
+                }
+            }
+        }
+    }
 
     #[test]
     fn new_profiles_start_dark_and_saved_choices_are_preserved() {

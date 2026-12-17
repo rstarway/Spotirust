@@ -156,11 +156,15 @@ fn signed_out_window() {
         fs::create_dir(data.join(sub)).unwrap();
     }
     fs::write(data.join("state/app.ron"), "{}").unwrap();
-    fs::write(
-        data.join("config/settings.json"),
-        format!(r#"{{"language":"{language}","keep_playing_in_background":false}}"#),
-    )
-    .unwrap();
+    let mut profile = serde_json::json!({
+        "language": language,
+        "keep_playing_in_background": false
+    });
+    // Cover a fresh profile and an inherited Spotifast default.
+    if language == "ru" {
+        profile["custom_titlebar"] = false.into();
+    }
+    fs::write(data.join("config/settings.json"), profile.to_string()).unwrap();
     // SAFETY: initialize and release on this thread. The UIA client drops first.
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap() };
     let _apartment = Apartment;
@@ -189,6 +193,22 @@ fn signed_out_window() {
         let ready = || labelled(&api, &root, connect).is_some();
         let pending = || labelled(&api, &root, ignore);
         wait_for(&mut player, connect, ready);
+        // Winit keeps WS_CAPTION and overrides WM_NCCALCSIZE. Measure the
+        // actual client area on this fresh, non-maximized test desktop.
+        let mut outer = windows::Win32::Foundation::RECT::default();
+        let mut client = windows::Win32::Foundation::RECT::default();
+        // SAFETY: UIA identified the running test window. Both outputs are writable.
+        unsafe {
+            let hwnd = root.CurrentNativeWindowHandle().unwrap();
+            assert!(!hwnd.is_invalid());
+            GetWindowRect(hwnd, &mut outer).unwrap();
+            GetClientRect(hwnd, &mut client).unwrap();
+        }
+        let frame = (outer.bottom - outer.top) - (client.bottom - client.top);
+        assert!(
+            frame.abs() <= 2,
+            "unexpected system frame height: {frame}px"
+        );
         println!(
             "QA {args:?} sign-in detected at {} ms",
             start.elapsed().as_millis()
