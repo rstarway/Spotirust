@@ -326,7 +326,7 @@ https://crates.io/api/v1/crates/document-features/0.2.12/download
 
 dpi 0.1.1  |  Apache-2.0
 https://github.com/crmne/winit/tree/87de1de06e4561e7a77a1f05ab337fbaac4adbb9
-1e881ecf2862, 6dc0e068dcf3
+6dc0e068dcf3
 
 dpi 0.1.2  |  Apache-2.0 AND MIT
 https://crates.io/api/v1/crates/dpi/0.1.2/download
@@ -3504,10 +3504,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
---- 1e881ecf2862 ---
-
-../LICENSE
 
 --- 1ecbb241444a ---
 

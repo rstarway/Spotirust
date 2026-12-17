@@ -128,6 +128,14 @@ for p in sorted(pkgs, key=lambda p: (p["name"], p["version"])):
         if p["version"] != "0.10.4":
             raise ValueError("Review the governor license")
         fs.append(Path(__file__).with_name("governor-LICENSE.txt"))
+    # Git can check out dpi/LICENSE as a text stub on Windows. The
+    # repository license is already included by files() in either case.
+    if name == "dpi" and p["source"].startswith("git"):
+        link = path / "LICENSE"
+        if link in fs and read(link) == "../LICENSE":
+            if path.parent / "LICENSE" not in fs:
+                raise ValueError("Missing dpi license target")
+            fs.remove(link)
     selected = [read(f) for f in fs]
     if name == "tr":
         for f in sorted((path / "src").glob("*.rs")):
