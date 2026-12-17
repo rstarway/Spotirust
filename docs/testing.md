@@ -1,0 +1,454 @@
+# Windows testing
+
+Start with the [standard checks](../CONTRIBUTING.md#checks). Run the following tests separately from the repository root. They use Windows components or hardware that CI does not exercise.
+
+Two library tests can open the system's default audio output. To leave that device alone, run the library suite with those two tests filtered out. Run them separately on a test machine with a known local output.
+
+```powershell
+cargo test --locked --no-default-features --lib -- --skip sink::tests::starting_without_a_device_is_an_error_not_a_panic --skip sink::tests::pause_stops_the_device_and_play_starts_it_again
+```
+
+## Local playback controls
+
+These tests use simulated devices and a loopback WebSocket. They do not open an audio output.
+
+```powershell
+cargo test --locked --no-default-features --lib local_output_only
+cargo test --locked --no-default-features --lib volume_reaches_only_the_bound_loopback_player
+cargo test --locked --no-default-features --lib pending_album_queue_cannot_survive
+```
+
+For the hardware pass, use an isolated test account with no active remote session. Check the Windows output and any per-app override before starting. Stop if the output changes.
+
+1. With Soloist paired and paused, enable **Local only until exit**. Lower the volume and confirm the new level survives a player refresh before pressing Play.
+2. Check that the position advances on this PC, seek and pause. Compare the device and position before and after opening a playlist from Discord.
+3. Close to the tray and reopen. Check that the mode is still selected. With playback paused, disconnect Soloist. A failed command must leave the player paused and clear any pending indicator.
+4. Quit and reopen. The mode should be off. Confirm the original volume can be restored while paused.
+
+## Setup and sharing
+
+Run `python packaging/windows/test-spotirust-setup.py` with Python 3.10+ and Inno Setup 6 installed under `%LOCALAPPDATA%\Programs`. This builds a test executable with the same registration code. The staged installer and uninstaller use a temporary directory and a unique registry subtree. They skip shortcuts and player launch.
+
+The test first runs the staged installer in verification mode. It checks all four payload hashes and confirms that no installation directory, link handler or startup entry appeared. The normal install must then produce the same executable, license, third-party notices and icon byte for byte. Uninstall must remove these files and preserve an unrelated file.
+
+The registry checks cover upgrades, opt-out, transaction rollback, startup set in Settings, switches between tray and windowed startup, and legacy backups shared by two copies. They also verify that custom commands and the simulated Windows app choice survive removal.
+
+Verify the release binaries, real Windows app choices and browser prompts separately.
+
+To check a public short link, set `SPOTIRUST_QA_SHARE` to its HTTPS URL and `SPOTIRUST_QA_URI` to the expected Spotify URI. Run `cargo test --no-default-features --lib live_public_share -- --ignored`. This test resolves the address without signing in or playing audio.
+
+## Link navigation
+
+These tests use local fixtures and an isolated instance channel. They do not change Windows defaults or launch Discord.
+
+```powershell
+cargo test --locked --no-default-features --lib pasted_chat_links
+cargo test --locked --no-default-features --lib multiple_pasted_links
+cargo test --locked --no-default-features --lib pasted_links_preserve_case
+cargo test --locked --no-default-features --lib chat_links_wait_for_enter
+cargo test --locked --no-default-features --lib editing_search_supersedes
+cargo test --locked --no-default-features --lib cancelling_a_share_in_search
+cargo test --locked --no-default-features --lib search_links_cannot_steal
+cargo test --locked --no-default-features --lib a_second_launch_hands_its_link
+cargo test --locked --no-default-features --lib scheme_case_does_not_change_ids
+cargo test --locked --no-default-features --lib a_forwarded_link_reveals
+cargo test --locked --no-default-features --lib interrupted_login_keeps
+cargo test --locked --no-default-features --lib pending_login_link_is_private
+cargo test --locked --no-default-features --lib windows_links::tests
+cargo test --locked --no-default-features --test windows_handoff
+```
+
+After building the Windows package into `dist`, run the same process test with the release executable.
+
+```powershell
+cargo test --locked --no-default-features --test windows_handoff -- --ignored --exact packaged_windows_launch
+```
+
+The packaged first-run check also runs this receiver test against the executable extracted from the ZIP. It checks the exact query and category after forwarding, including escaped slashes, then exercises the sign-in window with ten forwarded links per language. The cold starts include the Settings sample search through the web router. After dismissing a direct playlist link, the same playlist must open again through the router.
+
+The test copies the client and a receiver into a temporary directory. A portable marker gives the pair its own instance channel. A read-only probe confirms the receiver before the first link launch. Each valid link must enqueue exactly one navigation command. The receiver never starts playback or resolves short links. The test covers the process boundary after Windows passes an argument to the player. Browser prompts, Discord and the Windows protocol association need separate checks.
+
+Open the same playlist twice, once with the device picker open and once with the command palette open. Each link should reveal the playlist. Back should return to the previous page in one step.
+
+### Installed and extracted copies
+
+Close Spotirust and Spotifast first. Use an idle test profile with verified copies of the same build. Set `SPOTIRUST_QA_INSTALLED` and `SPOTIRUST_QA_EXTRACTED` to the absolute paths of the installed and freshly extracted `Spotirust.exe` files. Leave both directories free of portable markers.
+
+```powershell
+cargo test --locked --no-default-features --test windows_handoff -- --ignored --exact shared_install_and_zip
+```
+
+This opt-in test briefly occupies the normal per-user instance channel. Avoid other launches during the test. Both executables must read the same random marker before either can send a link. Each must then deliver exactly one playlist navigation command for both the URI and router invocation. This checks shared routing without opening the real library or exercising profile migration.
+
+### Optional web routing
+
+On a Windows profile with a supported browser selected for HTTP and HTTPS, set `SPOTIRUST_QA_WEB=1` for the installer lifecycle test. It reads the current browser identifiers. The fixture simulates an active router, checks that removal is refused, then simulates a browser selection and checks independent removal, upgrade and uninstall. The receiver checks the packaged `--route-web` invocation separately from the standard player command.
+
+To check real browser forwarding after registration, run `python packaging/windows/test-spotirust-forward.py`. This opens one tab in the recorded HTTP browser using the packaged player and a temporary loopback listener. The test checks the exact path, case and encoded query, including Unicode. Close the tab after the check. It bypasses Windows default selection and does not test HTTPS, fragments or Discord.
+
+For an end-to-end check, use a disposable profile. Select Spotirust Links for HTTPS, open a playlist from Discord, then a non-music website. Verify the player receives only the playlist and the browser receives the complete other address. Confirm that Spotify sign-in still opens in the browser. Restore the original browser before removing the router.
+
+### Store app handoff
+
+On Windows with Spotify installed from the Store, record the initial browser, SPOTIFY player and **Apps for websites → Spotify → open.spotify.com** switch. Leave **open-local.spotify.com** untouched. Accept integration in Setup and confirm HTTPS and SPOTIFY in Windows. Test a Discord playlist before and after disabling the website switch.
+
+Build `32fc669` opened the Store client while the website switch was on. With that switch off, the same Discord link opened the requested playlist in Spotirust both in the foreground and from the tray. The process ID, paused track and position stayed the same. This was an existing account. Check a fresh installation and cold start separately.
+
+During removal, restore the previous choices. Try cancelling with one browser association still active. Confirm the player remains installed. Repeat removal, restore the remaining association, and check a regular website and a playlist after removal.
+
+### Windows and browser handoff
+
+**Isolated browser check, December 17, 2026.** Chrome 159 and Edge 160 each handled eight test destinations on Windows. The offline fixture used a temporary protocol, with a different name for every case. The real Spotify association stayed unchanged.
+
+| Scenario | Chrome and Edge |
+| --- | --- |
+| Decline the external app prompt | No delivery |
+| Accept the prompt | The receiver got the exact URI, including mixed-case IDs and the encoded Cyrillic query |
+| Start the signed-out player with a playlist, track, album, artist, show, episode or Liked Songs | The sign-in screen identified the destination type |
+| Start with a search URI | The sign-in heading omitted the query |
+| Dismiss the link and launch again with the same URI | The original process showed the prompt again. Playback status remained stopped |
+
+The fixture replaced only the temporary scheme with `spotify:` and passed the URI to the packaged executable from build `3146911` in an empty profile. It did not test a Discord click, Spotify’s web page, the installed default player or navigation after sign-in. Use the following steps for the live check.
+
+1. In a disposable Windows profile, record the current player for `spotify:`. Pause playback and note the selected device.
+2. Choose links only at the end of a fresh install. Check that Setup reports the current association without opening Windows Settings. If another player remains selected, use **Windows settings** in Spotirust to select Spotirust for **SPOTIFY**. Return to Spotirust and verify that the status updates without pressing **Check again**.
+3. Open an existing public playlist link from Discord. If the browser opens, use the playlist's **…** menu and choose **Open in desktop app**. Record any browser prompt. If the command is missing, test pasting the link into search separately and mark browser handoff unverified.
+4. Verify the playlist in the existing Spotirust window, then repeat from the tray. Check that playback remains paused and the selected device stays the same.
+5. Restore the original Windows choice if you changed it manually, then select **Restore previous handler**. Verify that the original player opens the playlist.
+
+In search and Ctrl+K, submit one formatted Spotify link. Keep the case of the ID. A repeated short link should reuse its pending lookup. A search followed by a playlist in the same frame should leave the playlist open. Check the real browser prompt separately with Spotirust closed, in the tray and already visible.
+
+## Local history on a shared PC
+
+Run these checks without a Spotify account or an audio device.
+
+```powershell
+cargo test --locked --no-default-features --lib -- play_history_follows_verified_accounts reset_data_forgets_local_plays storage_shows_measured_sizes saving_from_the_ui_thread
+```
+
+For a live test, use two test accounts in a disposable Windows profile. Record a different local play for each. Check the Recent tab and the file shown under **Settings → Storage** after each switch. Clear the second account's local history and restart. The first account should still have its own local play. Distinguish local entries from recent plays supplied by Spotify. Leave any older shared `history.json` untouched.
+
+## Packaged first run
+
+Install the setup test prerequisites above and `pywin32`. Test only a trusted local build. The check runs the installer in payload verification mode and launches the player from the selected directory and ZIP. Use the same checkout that produced the candidate.
+
+```powershell
+python packaging/windows/test-spotirust-first-run.py --dist "dist/candidate"
+```
+
+Omit `--dist` to use the repository's `dist` directory. Before launching any candidate executable, the test verifies all three SHA-256 entries and [checks the full license bundle](../CONTRIBUTING.md#third-party-notices). It compares the ZIP contents with the executable and source notices and checks `--version` and `--help` against the Cargo package and product name. Matching hashes detect mixed or damaged files. They cannot establish who built the package.
+
+The test opens the extracted ZIP in Russian and a staged Inno installation in English on private Windows desktops. Both copies must contain the same executable, license and notices. The shipping installer must report matching hashes for its four embedded files and exit before installation. The staged installer omits shell integration and shortcuts. Each copy gets a temporary portable marker and empty data directory to prevent profile migration. The shipping ZIP does not include that marker.
+
+A playlist URI should bring up sign-in even with `--start-hidden`. Restarting without arguments must clear the pending link. Separate processes then forward the same HTTPS playlist twice, an artist URI, a localized album URL, a Cyrillic search with a space and the Liked Songs URI. The test checks that playback stays stopped and dismisses each prompt through Windows UI Automation. A malformed URI must leave the pending prompt visible. An unrelated website must leave it dismissed.
+
+After each copy exits, an isolated receiver checks the commands emitted by that same executable. Each valid link must produce exactly one navigation command. Invalid URLs must produce none. This also covers short links without sending them to Spotify.
+
+The test never invokes sign-in. It checks the prompt, not the destination after login. A private desktop can lack an Explorer tray, so this test does not verify the tray icon, default apps, browser routing or a real account.
+
+For a comparable performance run, set `SPOTIRUST_QA_MEASURE=1` for the test process. This replaces the mixed inputs with 20 identical HTTPS playlist handoffs and dismissals. Before and after the loop, it waits two seconds and measures CPU over five idle seconds as a percentage of one logical processor. The snapshots separate total working set, private working set and private commit. Older Windows versions may report the private working set as unavailable. Launch timings include UI Automation discovery with 250 ms polling. Each cycle logs the secondary process lifetime, the elapsed time until the pending action is detected and the separate duration of the automation call. The last number includes Windows accessibility overhead and cannot establish mouse input latency.
+
+## Sign-in layout
+
+These tests run without a desktop window or a Spotify account. Run them from the repository root.
+
+```powershell
+cargo test --locked --no-default-features --lib ui::login::layout::tests
+cargo test --locked --no-default-features --lib logo_reuses_the_current_density
+cargo test --locked --no-default-features --lib zoomed_login_keeps
+cargo test --locked --no-default-features --lib switching_intro_and_connected_library
+cargo test --locked --no-default-features --lib the_sign_in_card_fits
+cargo test --locked --no-default-features --lib first_login_copies_only_redirect
+cargo test --locked --no-default-features --lib cancelling_the_guide
+cargo test --locked --no-default-features --lib -- escape_cancels_a_ready_import escape_leaves_manual_setup
+cargo test --locked --no-default-features --lib saved_button_is_available
+```
+
+Check the startup screen at maximum zoom in the smallest window. The glow and status line should both fit. Move the window between monitors with different scaling. The logo should stay sharp. The texture test checks that egui releases the previous raster and skips uploads on unchanged frames.
+
+The geometry test covers 760×520, 1280×800 and 3840×2160 at 50–250% zoom in ten percentage point steps. The accessibility test uses the smallest logical viewport, 304×208 points. In English and Russian, the main button and manual input must be visible before scrolling. The instructions below them may scroll vertically. Escape should cancel the browser authorization wait without saving a registration.
+
+On Windows, try **Esc** while the assistant waits for the form and again while it waits for Save. Retry, choose **Set up manually** during the wait and check that the input gets focus immediately. Returning to the browser must not replace text entered in that field. Repeat with reduced motion and verify that the startup logo stays still.
+
+The **Saved, sign in** test checks the button bounds in both themes and languages at 3840×2160 and at 760×520 with 100–250% zoom. It activates the button at maximum zoom and delivers the two results out of order. Only the current attempt may start authorization. Run the following test to simulate two consecutive missed tabs and cancellation. The assistant must keep checking for a saved app without requesting a form fill.
+
+```powershell
+cargo test --locked --no-default-features --lib missing_the_saved_tab_keeps_guided_retries_read_only
+```
+
+## Browser assistant
+
+The browser and renderer runners require x64 Python 3.10+ and pywin32. They create a private desktop for each run and leave the visible desktop active.
+
+Run `python packaging/windows/test-spotirust-browser.py` with Playwright for Python, Chrome and Edge installed. The runner creates temporary profiles and serves a synthetic form in memory. Leave the browsers' accessibility flags at their defaults so the first run exercises delayed document discovery.
+
+In both browsers the runner checks empty and prefilled fields, conflicting redirects, ambiguous fields, a saved registration URL and an unrelated origin. The required-field case uses the dashboard's `(required)` labels and **Add redirect URI** button without a product picker. The agreement and Save controls must remain untouched.
+
+Three more cases cover the wait after autofill. Updating the URL and page content together must import the fixture ID. Navigating away must end the wait with an empty draft. For an address-only change, Chromium may delay the accessibility update. The assistant must either import the exact ID or stop with an empty draft when focus leaves the test window.
+
+The runner supplies a test window handle and simulates focus loss. Verify live sign-in, tab switching and the current Spotify form separately. Try **Saved, sign in** immediately after saving. Only one authorization page should open, even if the automatic check finishes at the same time.
+
+## Panel layout and animation
+
+The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.
+
+The ordering tests include a library with 2,048 artists and 2,048 saved albums. Before painting, rows should borrow their sort keys and hold no owned text or image URLs. After painting four selected rows, only those four should have navigation targets. The filtered album and podcast test checks that pinned entries still point to the correct library items after sorting.
+
+```powershell
+cargo test --locked --no-default-features --lib sidebar::shifts
+cargo test --locked --no-default-features --features demo-memory --lib sidebar::ordering_tests
+cargo test --locked --no-default-features --lib automatic_now_playing_yields
+cargo test --locked --no-default-features --lib panel_choices_survive
+cargo test --locked --no-default-features --lib narrow_library_ellipsizes
+cargo test --locked --no-default-features --lib translated_sidebar_keeps
+cargo test --locked --no-default-features --lib topbar_controls_fit_at_high_zoom
+cargo test --locked --no-default-features --lib compact_search_switches
+cargo test --locked --no-default-features --lib side_panels_reserve_the_page
+cargo test --locked --no-default-features --lib player_bar_keeps_controls_separate
+cargo test --locked --no-default-features --lib short_window_keeps_content
+cargo test --locked --no-default-features --lib now_playing_preview_only_seeks
+cargo test --locked --no-default-features --lib lyrics_keep_contrast
+cargo test --locked --no-default-features --lib long_hero_titles
+cargo test --locked --no-default-features --lib narrow_search_
+cargo test --locked --no-default-features --lib loading_home_shelves
+cargo test --locked --no-default-features --lib narrow_settings_
+cargo test --locked --no-default-features --lib settings_exclude_unavailable_milkdrop
+cargo test --locked --no-default-features --lib a_shift_shortcut
+cargo test --locked --no-default-features --lib each_half_of_a_search
+cargo test --locked --no-default-features --lib demo::tests::palette_
+```
+
+The header test checks widths from 304 to 3840 logical points at two heights, with an empty field and a long query. It compares the bounds of buttons and the input in the same accessibility update. The compact search test types Cyrillic text into an 80-point field, clears it and activates Browse.
+
+The player bar test checks 14 widths in English and Russian in both themes. It uses a paused track with long metadata and a simulated device name. The short window test renders the header, player and Connect footer together. The lyrics test clicks synthetic lines and inspects the queued actions without sending them to any device.
+
+The contrast test measures both active and upcoming lines on the default palettes. It checks a minimum ratio of 4.5 against five artwork tints and the background used when artwork is missing. Custom themes need their own checks.
+
+In the demo, open Search at 760 × 520. The first song should fit below the top result. Hover the card and click a long artist name. The link should stay clear of Play as the layout changes between one and two columns.
+
+Use `--demo-show home-loading` in a tall window to check Made for you, New releases, Recently played and Top artists. Each shelf should reserve space for its cards and expose one loading label to screen readers.
+
+The search tests cover long history entries, translated categories, filters with no matches and the artist link inside the top result. The split search test delivers playlist and catalogue replies in both orders and checks that the original playlist buffer survives. The settings test checks the page and its accessibility bounds at seven widths from 240 to 3840 logical points in Russian and English in both themes. It uses a tall canvas to include controls below the fold.
+
+For a visual check, use a paused interactive demo in an isolated Windows test profile with a notification area. The automated renderer probe disables the tray icon. Repeat in English and Russian at normal and increased display scale.
+
+1. Start with a wide window and automatic Now Playing. Drag the window edge inward until the right panel disappears, then widen it again. The saved library and queue widths should return.
+2. Open the queue and switch to Now Playing with Ctrl+K. An explicitly opened panel reserves room at the minimum window width. Collapse the library to its 72-point rail and verify that the minimum falls. Restore the window from the tray and check both panel choices.
+3. Pin a playlist with a long title. At the narrowest library width, check the title and owner against the pin and playback indicators. Verify the full title with a screen reader. Repeat in compact mode and check Home tiles while their play buttons fade in.
+4. Drag a library row across several neighbours, reverse direction and cancel. Check that the rows settle and idle redraws stop. With reduced motion enabled, the gap should move immediately.
+5. Hide the library and increase zoom. Check the caption buttons, drag the empty title bar and tab to Browse. Narrow windows put search below the caption when there is room. At minimum height the header stays on one row and the top-left menu holds Back, Forward and the library toggle. Below 420 logical points, check Listening activity and New releases in the same menu.
+6. With the library expanded, resize through 990 logical points in both directions. Automatic Now Playing should yield below this width. Repeat with the queue pinned and check that changing the header layout leaves the centre column's width reservation unchanged.
+7. Resize across 710 logical points. The player should switch between one centred transport group and two rows without growing taller. At the smallest width, hover over the cover for the track name and over the seek bar for elapsed time and duration. Verify that changing the width does not open the device picker or change playback.
+8. Use the light and dark themes with Now Playing at its narrowest width. Check the contrast of active and upcoming lyrics, the artist card, credits and queue labels. Verify that the Show button and individual lines have separate click targets.
+9. Open an artist, an album and a playlist with long names. Resize the centre column from 1280 to 240 logical points. Check that the title stays inside the header, takes at most two lines and shows the full name in a single tooltip when shortened. Verify the full name with a screen reader.
+10. In Search, hover over a long recent query and remove it. Select a category, open a song's artist link and verify that playback stays paused. Check that empty filters show a message after loading finishes.
+11. Resize Settings with the theme picker and equalizer visible. Verify that every band remains reachable and the preset name and Save button wrap separately. In a build without MilkDrop, check that its controls and shortcuts are absent. Ctrl+K should still open the command palette.
+12. Open Ctrl+K above full-screen lyrics. Escape should dismiss only the palette. Reopen it and hold Down, then paste a playlist link. The first result should stay visible. Click outside to dismiss it and confirm that Ctrl+K starts with an empty query.
+
+The palette checks use the egui accessibility tree and synthetic input at five sizes, from 304×208 to 3840×2160 logical points. They cover both languages and both default themes. The offline renderer probe below measures the top-left menu separately. It does not open the command palette.
+
+## Menu and idle redraws
+
+These headless tests use generated input and a paused demo. They do not move the Windows pointer or require a Spotify account.
+
+```powershell
+cargo test --locked --no-default-features --lib ui::app_menu::tests
+cargo test --locked --no-default-features --lib ui::card_menu::tests
+cargo test --locked --no-default-features --lib artist_view::tests
+cargo test --locked --no-default-features --lib relative_date::tests
+cargo test --locked --no-default-features --lib ellipsis_menu_stays_open
+cargo test --locked --no-default-features --features demo-memory --lib menu_probe_records_two_visible_outputs
+```
+
+Fastframe can request an extra layout pass to measure the icon column. The application should draw the page once per click, including when egui allows only one pass. Check both the first and repeat opening with the [renderer probe](#read-the-results) before drawing conclusions about native latency.
+
+Browse 1,000 different cards without activating them and check that closed context menus do not accumulate. A right-click or Shift+F10 should open the menu for the selected item. Reordering the shelf should preserve ownership. Removing the item should close the menu.
+
+On a wide artist page, repeated frames should reuse the liked count. A library append should scan only new rows. In a paused playlist, a visible relative date should request a redraw at the next change of its label. Other controls and playback checks can independently request an earlier frame.
+
+## Navigation and cache lifetime
+
+These focused tests use synthetic data. They do not require a Spotify sign-in, a native window or audio playback.
+
+```powershell
+cargo test --locked --no-default-features --lib page_scroll::tests
+cargo test --locked --no-default-features --lib page_switches_reuse_two_areas
+cargo test --locked --no-default-features --lib settings_scroll_survives
+cargo test --locked --no-default-features --lib app::eviction::tests
+cargo test --locked --no-default-features --lib -- evicted_playlist_restores linked_album_row
+cargo test --locked --no-default-features --lib tray_sweeps_keep
+cargo test --locked --no-default-features --lib late_metadata_respects
+cargo test --locked --no-default-features --lib closing_releases_the_play_count_table
+cargo test --locked --no-default-features --lib metadata_eviction_preserves
+cargo test --locked --no-default-features --lib reset_data_drops_track_requests
+cargo test --locked --no-default-features --lib reset_data_keeps_local_plays
+```
+
+The central panel reuses two egui scroll areas. Page changes reset the incoming area's gesture state. The app keeps offsets for the last 60 distinct pages. A loading placeholder has its own temporary offset. The tests count retained states and check restoration after navigation and window recreation. Use the process counters below to measure actual memory use.
+
+The track cache targets 800 entries with a window and 128 in the tray. Check after a sweep because late responses can temporarily increase the count. The smaller budget applies until the window returns. A sweep also reduces each page cache to two entries where possible. Active playback, pending edits and protected requests can keep extra pages alive.
+
+The offline tests draw the central panel with synthetic data. One saves a position near row 720 of a 1,000-track playlist, removes the page and simulates a failed first request. After recreating the egui context and returning only the first 50 tracks, the panel must restore the offset and request the distant rows. Another test starts with a saved position near row 150 in an album. A link to row 12 must survive a failed request and bring that song into view on retry.
+
+For a manual check, scroll down a long playlist, visit enough other playlists to evict the original, then return with Back. Check the first visible row after loading, including when only the first batch of tracks is available. Repeat after restoring the window from the tray and after an offline retry. Finally, leave a long album near its end and open a link to one of its first songs. The explicit link should take priority over the saved position.
+
+Artist and album metadata share a separate budget of 48 pages while open and six in the background. The client checks this budget on each reply, including requests sent before closing. The current page and pending refreshes are protected. One test delivers 64 replies after closing and checks that shared counts survive. Another evicts a synthetic 4,096-track album and checks the capacity of the play count table. A smaller table does not guarantee an immediate drop in resident memory.
+
+## Desktop artwork
+
+These tests exercise the loader and media control integration without playback. They use synthetic files and a headless egui context.
+
+```powershell
+cargo test --locked --no-default-features --lib images::media_file::tests
+cargo test --locked --no-default-features --lib images::tests::media_file_
+cargo test --locked --no-default-features --lib artwork_maintenance_does_not_wait
+cargo test --locked --no-default-features --lib the_media_controls_only_hear
+```
+
+Repeated frames should start one background file check per cover. A late reply must never replace a newer cover or restore a cleared path. The file writer wakes the current window after the final rename. A metered connection still allows cached files.
+
+The retention test completes 16 synthetic downloads of 128 KiB each. The loader should retain zero encoded bytes for media controls alone. If a visible row and an upcoming row each join a different download, it should retain 256 KiB until the window closes. These counters exclude in-flight writes, graphics allocations and other process memory. Measure the Windows working set separately.
+
+## Cover lifetime during navigation
+
+These headless checks use artificial images, the egui texture manager and the renderer allocation estimates. They do not open a window or measure GPU memory.
+
+```powershell
+cargo test --locked --no-default-features --lib rapid_scroll_reclaims
+cargo test --locked --no-default-features --lib scrolling_frees_egui
+cargo test --locked --no-default-features --lib resizing_
+cargo test --locked --no-default-features --lib revisiting_pages
+cargo test --locked --no-default-features --lib preview_lifetime
+cargo test --locked --no-default-features --lib playlist_cover_preview_survives
+```
+
+- Scroll through 640 simulated Direct3D thumbnails. The cache should retain the newest 160, including all 40 visible rows. A separate test checks the actual texture IDs egui releases.
+- Resize one cover through 32 sizes. Keep both sizes painted in the last frame and evict older ones under pressure. When a 64-pixel source is drawn at 96 pixels, larger requests should reuse its texture. A 32-pixel thumbnail should still get a smaller copy.
+- Alternate two pages 40 times. Both textures should keep their IDs until eviction. On return, a retired cover should reload from disk.
+- Replace a playlist draft and close the editor. Its JPEG should remain registered only while another draft or pending upload uses it. Clearing the artwork cache should restore a current selection.
+
+## Graphics and memory
+
+On Windows, builds without MilkDrop first try a hardware Direct3D 12 adapter that supports the window. If initialization returns an error before the app takes ownership of the window, Spotirust retries with OpenGL and remembers that fallback until exit. A renderer failure after startup does not launch a second copy of the app. MilkDrop builds use OpenGL.
+
+The renderer belongs to the window. Closing to the tray drops its device and surface while the background app continues to run. Windows and the driver can release memory several seconds later. The app does not force the working set out of RAM. Compare the long background pauses separately from rapid close and reopen cycles. The active Direct3D window can use more memory than OpenGL, especially during repeated window creation.
+
+The [Windows application manifest](../packaging/windows/spotirust.manifest) requests [Segment Heap](https://learn.microsoft.com/en-us/windows/win32/sbscs/application-manifests#heaptype) on supported Windows versions. It helps Windows release unused heap pages after window teardown. The runner reports the preference embedded in the binary. Actual support depends on the OS. The graphics allocation policy is independent of this preference.
+
+### Reproduce a session
+
+Build with the optional demo feature. Give each run a new output directory. The regular packaging script rebuilds without the demo feature.
+
+```powershell
+cargo build --release --no-default-features --locked --features demo --bin spotifast
+python packaging/windows/test-spotirust-runtime.py target/release/spotifast.exe target/probe-1280 1280x800
+```
+
+The renderer test uses a paused sample library and may download placeholder artwork. It opens the top-left menu twice with Escape between clicks, visits five pages and recreates the native window through the shell's background mode. It repeats this sequence 12 times by default. Each window must produce at least 60 visible menu frames across the two openings. The probe disables account restoration, media controls, the tray icon and startup registration. It tests the window lifecycle independently of the notification area.
+
+For memory analysis, build the optional instrumented binary. Use the same binary and artwork for the native and headless controls. The instrumented allocator adds overhead, so use the ordinary demo build for timing comparisons.
+
+```powershell
+cargo build --release --no-default-features --locked --features demo-memory --bin spotifast
+$probe = "packaging/windows/test-spotirust-runtime.py"
+$exe = "target/release/spotifast.exe"
+python $probe $exe target/probe-cold 1280x800 --cycles 36
+python $probe $exe target/home-dx 1280x800 --home --rest-seconds 10 --require-dx12 --require-gpu-release --warm-from target/probe-cold
+python $probe $exe target/home-gl 1280x800 --home --rest-seconds 10 --no-dx12 --warm-from target/probe-cold
+python $probe $exe target/home-ui 1280x800 --home --rest-seconds 10 --headless --warm-from target/probe-cold
+python $probe $exe target/probe-warm 1280x800 --cycles 36 --warm-from target/probe-cold
+python $probe $exe target/probe-rest 1280x800 --cycles 5 --rest-seconds 10 --warm-from target/probe-cold
+python $probe $exe target/probe-baseline 1280x800 --cycles 36 --warm-from target/probe-cold --default-pools
+python $probe $exe target/probe-control 1280x800 --headless --warm-from target/probe-cold
+python $probe $exe target/probe-dx12 3840x2160 --require-dx12 --warm-from target/probe-cold
+python $probe $exe target/probe-fallback 1280x800 --cycles 2 --no-dx12 --warm-from target/probe-cold
+python $probe $exe target/probe-resize --resize --cycles 4 --require-dx12 --warm-from target/probe-dx12
+```
+
+`--home` opens Home with a paused queue for one window lifetime. It skips menu input and page changes. Use a fresh output directory for each repeat. Read the idle, hidden and settled rows in `cycles.csv`. This control produces no menu timings. It cannot be combined with `--cycles` or `--resize`.
+
+### Compare two Home builds
+
+Build each revision with `cargo build --locked --release --no-default-features --features demo-memory --bin spotifast`. Save each executable under a different name. Use only trusted local demo builds. The script runs both executables on a private Windows desktop. Use an earlier completed demo run with a populated artwork cache for `--warm-from`.
+
+```powershell
+python packaging/windows/compare-spotirust-home.py target/before.exe target/after.exe target/paired-home --warm-from target/probe-cold --pairs 4 --rest-seconds 6
+```
+
+Use a new output directory for each comparison. Add `--size 3840x2160` for 4K. The script reverses launch order after each pair and requires the same adapter, client dimensions and scaled artwork byte count. Both builds must release dedicated and shared GPU memory after the window closes.
+
+Read `comparison.csv` for each run and the console for medians. Compare `private_ws_MiB` for private resident RAM, `private_MiB` for private commit and `rust_bytes` for live allocations tracked by the Rust allocator. The settled phase includes a further 16 seconds after the hidden phase. Check per-run logs and the range of values before attributing a small change to the patch.
+
+
+`--warm-from` copies only cached artwork from another demo run. Each run starts a fresh process. The headless control draws the same egui views without opening a native window. It bypasses the native shell and presentation, so the difference covers more than the graphics driver. On a PC with Direct3D 12 hardware, `--require-dx12` checks the selected renderer in every window. The separate `--no-dx12` test rejects adapters in the demo selector and checks that fallback happens exactly once. It still runs adapter detection, which can affect early samples.
+
+### Verify the artwork budget on Direct3D 12
+
+The artwork cache targets 20 MiB of encoded images and GPU copies. A visible screen can exceed that target. The last painted covers stay resident across idle pauses. Eviction removes older, offscreen covers first.
+
+The current egui-wgpu renderer uploads a single RGBA8 level. The Direct3D 12 backend places each texture and its bind group's sampler index buffer in separate allocations. The estimate rounds each resource to [default D3D12 placement alignment](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_desc#remarks). OpenGL uses the mipmapped image estimate. Recheck both assumptions after a renderer upgrade.
+
+On a Windows system with a hardware Direct3D 12 adapter and allocator reports, run the offline GPU test.
+
+```powershell
+cargo test --locked --no-default-features --features demo-memory --test dx12_artwork -- --ignored --nocapture
+```
+
+The test uploads 640 synthetic 32×32 images through egui, evicts offscreen artwork and drops the remaining images. It reports live allocator bytes at each step. Subtract the final reading from the full and trimmed readings to isolate the cover allocations. The initial reading may include pending renderer uploads. The test does not open a window or contact Spotify.
+
+### Separate memory growth from delayed reclamation
+
+Use the same artwork, adapter and executable for a short and a long pause. The default pause is two seconds. `--rest-seconds` accepts 2 through 60 and applies both to the open window after navigation and to the background interval after close. The first and last cycles still include 16 additional seconds in the background. Give the run enough time to finish.
+
+Compare active Rust allocations, heap commit, private resident pages and process commit across cycles. If the working set rises, check whether it stays high in the final background interval. Repeat with `--headless` to remove native windows and GPU work. A stable Rust counter alone cannot rule out memory retained by native libraries.
+
+The `opening` phase starts with a request for the next window. Separating this interval keeps initialization CPU time out of the previous background sample. For timing comparisons, run benchmarks sequentially after compilation finishes. Exclude the first window when comparing restore times.
+
+### Check resize behavior
+
+Omit the size argument when using `--resize`. A fixed capture pins both window limits. During each pause, the resize test requests the minimum size, tries 1920×1080 and 3840×2160 within the Windows tracking limits, then returns to the observed minimum and the original size. The sidebar and right panel can raise the minimum width. Check the actual dimensions in `process.csv`.
+
+The runner confirms each step before sending the next one. These samples appear as `resize` in `cycles.csv`. The app still logs this period as `idle` in the raw timeline. Exclude resize sessions from idle usage comparisons. A successful sequence verifies size changes and window recreation. Check visual continuity and pointer response separately.
+
+### Compare allocation policies
+
+Use the same instrumented executable, resolution, cycle count and artwork for both runs. Compare `probe-warm` and `probe-baseline` on a machine with hardware Direct3D 12. Verify the selected renderer in both logs. Repeat at 3840×2160 with a cache populated at that size. Record the adapter, driver, scale and any competing system load.
+
+The normal Direct3D configuration sets the initial and maximum suballocation block size to 4 MiB. This keeps short bursts of artwork uploads from growing subsequent blocks. Larger resources can use dedicated allocations. The setting does not cap total graphics memory. The instrumented build accepts `--default-pools` through the Python runner to select wgpu's previous `MemoryUsage` policy and require Direct3D 12.
+
+### Read the results
+
+- `frames.csv` reports times in microseconds. `first_draw_us` ends at the first completed egui frame. The first cycle starts when the probe is initialized. Later cycles start at the request to reopen.
+- `first_output_us` and `repeat_output_us` run from the synthetic pointer release to the first egui output containing the visible command row for each opening. An invisible sizing pass cannot end the measurement. OS input delivery, GPU rendering and monitor presentation require separate measurement.
+- `open_us` sums UI work across all layout passes of the first frame showing the menu. `draw_p95_us` covers visible menu frames. The interval columns report the 95th percentile and maximum time between consecutive visible frames within each opening. The gap between openings is excluded.
+- `idle_draws` counts completed frames after the first second of the visible pause and before the close deadline. Compare it with `rest_seconds` and the CPU counters. Exclude resize tests and headless controls from idle rendering comparisons.
+- `allocator.csv` contains live and reserved bytes, block counts and allocation counts after the menu and navigation phases. It is absent when allocator reports are unavailable. Compare these numbers with operating system counters separately. Some resources are outside the allocator.
+- `process.csv` records process and GPU counters throughout the run. `private` measures private commit. GPU shared memory has a different meaning from shareable CPU pages.
+- `residency.csv` groups resident pages by mapping type and image name. [QueryWorkingSet](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-psapi_working_set_block) identifies pages that can be shared. An image name only accounts for the image mapping itself. Private allocations made by that module can reside elsewhere.
+- `cycles.csv` combines medians from the end of each pause with a residency snapshot and end-of-phase cache counts. The first and last cycles include an extra 16-second background interval. The runner checks that encoded covers, estimated texture bytes and table row copies reach zero after window teardown. The `scaled_bytes` estimate depends on the renderer. Compare it with allocator samples and avoid comparing it directly with older builds that counted only image pixels and mipmaps.
+- The optional meter tracks live Rust allocation requests and [default Windows heap statistics](https://learn.microsoft.com/en-us/windows/win32/api/heapapi/nf-heapapi-heapsummary). These overlap. Heap commit also includes allocator overhead and unused space. None of these measures should be added to the working set.
+
+For a longer check of page and cache lifetimes in isolation run
+
+```powershell
+cargo test --locked --no-default-features --lib offline_navigation_memory_probe -- --ignored --nocapture
+```
+
+This test draws 150,000 frames across 50,000 page visits and recreates the egui context 1,000 times. Its working set includes the test runtime and excludes the native renderer.
+
+### Wide window checks
+
+Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1080 and 3840×2160. The main column uses up to 1425 logical points, the width of eight cards with seven gaps. Settings uses up to 802 points including borders. The side panels keep their own widths.
+
+- Compare the first shortcut and the first card on Home. Their containers should align. The card artwork is inset.
+- Scroll past the header on Artist, Playlist and Album. The sticky controls should follow the list while the background fills the panel. Try the wheel over the empty space beside the list.
+- With a 4K preview, repeat Search, Settings and Home at 125%, 150%, 200% and 250% app zoom. Check that long labels stay clear of playback controls. A native Windows DPI change still requires a separate display test.
+
+### Visual previews on Windows
+
+Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Use Python 3.11 or newer with uv. Start the optional local MCP server with `uv run --script packaging/windows/qa_mcp.py` over standard input and output. It does not listen on a network port or ship with the player.
+
+- `preview` renders a fresh demo profile on a private Windows desktop. Choose a screen, English or Russian, window size and theme. Set `zoom_percent` to 100, 125, 150, 200 or 250 to change only the temporary profile. The default capture delay is 1700 ms. Use `delay_ms=5000` to recheck placeholders while a build is running or when capturing at 4K. The menu preset simulates a click inside egui. Playback and device names are sample data. The Windows settings screen reads the current associations.
+- `installer_preview` renders the final wizard page using Inno Setup 6 and the isolated registration fixture. It supplies the answer to the link prompt, leaves the launch checkbox clear and never opens Settings.
+- `link_status` reads the effective Windows handlers for HTTP, HTTPS and Spotify and checks for the saved browser executables. It returns no local paths and launches nothing. An executable on disk does not guarantee a successful launch.
+- `verify_handoff` checks the current `dist/Spotirust.exe` against a disposable receiver. Build the Windows package first. This checks navigation after the player receives a URL. It does not change Windows defaults or click a link in Discord.

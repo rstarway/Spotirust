@@ -1,0 +1,969 @@
+//! The artist page.
+
+use std::sync::Arc;
+
+use crate::api::models::{Artist, PlayableItem, pick_image};
+use crate::app::App;
+use crate::i18n::{Locale, gettext, ngettext, pgettext};
+use crate::model::{Action, DiscographyFilter, Loadable, Page, RowContext};
+use crate::theme::{self, Icon};
+use crate::util;
+
+use super::collection::{HeroArt, hero_images};
+use super::widgets::{self, TrackRow};
+
+/// Draws the artist page and keeps discography loading placeholders in place.
+pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    if !app.artist_pages.contains_key(id) {
+        app.ensure_loaded(Page::Artist(id.to_string()));
+    }
+    let Some(mut page) = app.artist_pages.remove(id) else {
+        return;
+    };
+    let preview =
+        super::loading_preview(ui.ctx(), id, &page.artist, || app.known_artist(id).cloned());
+    let palette = app.palette;
+    let locale = app.locale;
+    match &page.artist {
+        Loadable::Loaded(artist) => {
+            artist_hero(app, ui, artist, preview.as_deref());
+            artist_actions(app, ui, artist);
+            // The same overview supplies both play counts and the upcoming release.
+            app.actions
+                .push(Action::RequestPlayCounts(artist.uri.clone()));
+            // Popular (+ "Liked Songs by artist" side card on wide screens, matching Spotify Desktop).
+            let liked_by_artist = if ui.available_width() >= 900.0 {
+                let liked = &app.library.liked;
+                page.view.liked_count(
+                    liked.revision,
+                    &liked.items,
+                    |revision| app.liked_view_extends(revision),
+                    |item| {
+                        item.track.artists.iter().any(|a| {
+                            a.id.as_deref() == Some(artist.id.as_str())
+                                || a.name.eq_ignore_ascii_case(&artist.name)
+                        })
+                    },
+                )
+            } else {
+                0
+            };
+            let render_popular_tracks = |app: &mut App, ui: &mut egui::Ui| {
+                widgets::shelf_heading(ui, &palette, &gettext(locale, "Popular"));
+                ui.add_space(4.0);
+                match &page.top_tracks {
+                    Loadable::Loaded(tracks) if !tracks.is_empty() => {
+                        let uris: Arc<[String]> = tracks
+                            .iter()
+                            .map(|track| track.uri.clone())
+                            .collect::<Vec<_>>()
+                            .into();
+                        let context = RowContext::Uris(uris);
+                        let limit = if page.show_all_top { tracks.len() } else { 5 };
+                        let show_plays = app.has_play_counts(&artist.uri);
+                        let render_top = |ui: &mut egui::Ui, app: &mut App| {
+                            for (index, track) in tracks.iter().take(limit).enumerate() {
+                                let item = PlayableItem::Track(track.clone());
+                                widgets::track_row(
+                                    ui,
+                                    app,
+                                    TrackRow {
+                                        index,
+                                        number: Some(index + 1),
+                                        item: &item,
+                                        context: &context,
+                                        show_cover: !app.settings.tracklist_compact,
+                                        show_album: false,
+                                        added_at: None,
+                                        added_by: None,
+                                        show_added_by: false,
+                                        show_plays,
+                                        compact: false,
+                                        thin: app.settings.tracklist_compact,
+                                        shift: 0.0,
+                                        picked: false,
+                                        picked_songs: &[],
+                                        picked_positions: &[],
+                                        position: None,
+                                    },
+                                );
+                            }
+                        };
+                        if !app.network_reachable {
+                            ui.add_enabled_ui(false, |ui| {
+                                ui.multiply_opacity(0.55);
+                                render_top(ui, app);
+                            });
+                        } else {
+                            render_top(ui, app);
+                        }
+                        if tracks.len() > 5 {
+                            ui.add_space(6.0);
+                            if theme::soft_button(
+                                ui,
+                                &palette,
+                                None,
+                                &if page.show_all_top {
+                                    gettext(locale, "Show less")
+                                } else {
+                                    gettext(locale, "See more")
+                                },
+                                false,
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::ToggleShowAllTop(id.to_string()));
+                            }
+                        }
+                    }
+                    Loadable::Loaded(_) => {
+                        theme::subtle(ui, &palette, &gettext(locale, "No popular songs to show."));
+                    }
+                    Loadable::Loading | Loadable::NotLoaded => {
+                        widgets::skeleton_rows(ui, &palette, app.locale, 5)
+                    }
+                    Loadable::Failed(error) => {
+                        let error = error.clone();
+                        widgets::error_row(ui, app, &error, None);
+                    }
+                }
+            };
+
+            if liked_by_artist > 0 {
+                let total_w = ui.available_width();
+                let right_w = 280.0_f32.min(total_w * 0.30);
+                let left_w = (total_w - right_w - 28.0).max(400.0);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 28.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(left_w);
+                        render_popular_tracks(app, ui);
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(right_w);
+                        artist_liked_card(app, ui, artist, liked_by_artist);
+                    });
+                });
+            } else {
+                render_popular_tracks(app, ui);
+            }
+            ui.add_space(20.0);
+
+            if let Some(upcoming) = app.artist_prereleases.get(&artist.uri).cloned()
+                && upcoming.is_upcoming(jiff::Timestamp::now().as_second())
+            {
+                upcoming_release(app, ui, &upcoming);
+                ui.add_space(32.0);
+            }
+
+            // Discography.
+            widgets::shelf_heading(ui, &palette, &gettext(locale, "Discography"));
+            ui.add_space(6.0);
+            let labels: Vec<_> = DiscographyFilter::ALL
+                .iter()
+                .map(|f| (*f, f.label(locale)))
+                .collect();
+            let options: Vec<(DiscographyFilter, &str)> = labels
+                .iter()
+                .map(|(filter, label)| (*filter, label.as_ref()))
+                .collect();
+            if let Some(filter) = widgets::chips(ui, &palette, &options, page.filter) {
+                app.actions.push(Action::SetDiscographyFilter {
+                    artist_id: id.to_string(),
+                    filter,
+                });
+            }
+            ui.add_space(10.0);
+            // Reserve the previous list's height while a new category loads.
+            // Its cards disappear immediately so they always match the chip.
+            let playing_context = app.playing_context_uri();
+            let card_art = app.art_px(widgets::CARD_ART);
+            let list = page.albums.get(page.filter.groups());
+            let loading = list.is_none_or(|list| !list.loaded_once && list.error.is_none());
+            let previous = page.view.discography_size;
+            let discography = ui.scope(|ui| {
+                if loading {
+                    ui.set_min_height(previous.map_or(0.0, |(height, _)| height));
+                }
+                match list {
+                    Some(list) if !loading => {
+                        let albums = page.view.albums(
+                            page.filter.groups(),
+                            list.revision,
+                            list.items.iter().map(|album| album.name.as_str()),
+                        );
+                        widgets::grid(ui, |ui| {
+                            for &index in albums {
+                                let album = &list.items[index];
+                                let subtitle = format!(
+                                    "{} • {}",
+                                    album.year().unwrap_or(""),
+                                    app.album_kind_label(album)
+                                );
+                                let context_here =
+                                    playing_context.as_deref() == Some(album.uri.as_str());
+                                let playing_here = context_here && app.believed_playing();
+                                let card = widgets::card(
+                                    ui,
+                                    app,
+                                    pick_image(&album.images, card_art),
+                                    &album.name,
+                                    subtitle.trim_start_matches(" • "),
+                                    widgets::CardCover::square(playing_here),
+                                );
+                                if card.play {
+                                    if context_here {
+                                        app.actions.push(Action::TogglePlay);
+                                    } else {
+                                        app.actions.push(Action::PlayContext {
+                                            uri: album.uri.clone(),
+                                            offset_uri: None,
+                                            offset_index: None,
+                                        });
+                                    }
+                                }
+                                if card.clicked {
+                                    app.actions
+                                        .push(Action::Open(Page::Album(album.id.clone())));
+                                }
+                                super::card_menu::show(
+                                    ui,
+                                    &card.response,
+                                    ("discography-menu", &album.uri),
+                                    |ui| {
+                                        widgets::context_menu_items(
+                                            ui,
+                                            app,
+                                            &album.uri,
+                                            &album.name,
+                                            None,
+                                        )
+                                    },
+                                );
+                            }
+                        });
+                        if list.loading {
+                            widgets::loading_row(ui, &palette, app.locale);
+                        } else if let Some(error) = &list.error {
+                            let error = error.clone();
+                            widgets::error_row(ui, app, &error, None);
+                        } else if list.items.is_empty() {
+                            theme::subtle(
+                                ui,
+                                &palette,
+                                &gettext(locale, "Nothing in this category."),
+                            );
+                        } else if list.can_load_more() {
+                            ui.add_space(8.0);
+                            if theme::soft_button(
+                                ui,
+                                &palette,
+                                None,
+                                &gettext(locale, "Load more"),
+                                false,
+                            )
+                            .clicked()
+                            {
+                                app.actions
+                                    .push(Action::LoadMoreArtistAlbums(id.to_string()));
+                            }
+                        }
+                        albums.len()
+                    }
+                    _ => {
+                        let count = previous.map_or(6, |(_, count)| count.max(1));
+                        widgets::grid(ui, |ui| {
+                            widgets::skeleton_cards_filling(
+                                ui,
+                                &palette,
+                                app.locale,
+                                count,
+                                false,
+                                previous.map_or(0.0, |(height, _)| height),
+                            )
+                        });
+                        count
+                    }
+                }
+            });
+            if !loading {
+                page.view.discography_size =
+                    Some((discography.response.rect.height(), discography.inner));
+            }
+            ui.add_space(20.0);
+
+            // Related.
+            if let Loadable::Loaded(related) = &page.related
+                && !related.is_empty()
+            {
+                let artist_label = gettext(locale, "Artist");
+                let title = gettext(locale, "Fans also like");
+                widgets::shelf(ui, &palette, "related", &title, |ui| {
+                    for artist in related {
+                        let context_here = playing_context.as_deref() == Some(artist.uri.as_str());
+                        let playing_here = context_here && app.believed_playing();
+                        let card = widgets::card(
+                            ui,
+                            app,
+                            pick_image(&artist.images, card_art),
+                            &artist.name,
+                            &artist_label,
+                            widgets::CardCover::portrait(playing_here),
+                        );
+                        if card.play {
+                            if context_here {
+                                app.actions.push(Action::TogglePlay);
+                            } else {
+                                app.actions.push(Action::PlayContext {
+                                    uri: artist.uri.clone(),
+                                    offset_uri: None,
+                                    offset_index: None,
+                                });
+                            }
+                        }
+                        if card.clicked {
+                            app.actions
+                                .push(Action::Open(Page::Artist(artist.id.clone())));
+                        }
+                        super::card_menu::show(
+                            ui,
+                            &card.response,
+                            ("related-artist-menu", &artist.uri),
+                            |ui| {
+                                widgets::context_menu_items(
+                                    ui,
+                                    app,
+                                    &artist.uri,
+                                    &artist.name,
+                                    None,
+                                )
+                            },
+                        );
+                    }
+                });
+            }
+            ui.add_space(24.0);
+            artist_about_section(app, ui, artist);
+        }
+        Loadable::Loading | Loadable::NotLoaded => {
+            if let Some(artist) = &preview {
+                artist_hero(app, ui, artist, None);
+            } else {
+                ui.add_space(40.0);
+            }
+            if !app.network_reachable {
+                widgets::empty_state(
+                    ui,
+                    &palette,
+                    Icon::WifiOff,
+                    &gettext(app.locale, "You're offline"),
+                    &gettext(
+                        app.locale,
+                        "Spotifast will reconnect automatically when your connection returns.",
+                    ),
+                );
+            } else {
+                if let Some(artist) = &preview {
+                    ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
+                }
+                widgets::skeleton_rows(ui, &palette, app.locale, 5);
+            }
+        }
+        Loadable::Failed(error) => {
+            let error = error.clone();
+            if let Some(artist) = &preview {
+                artist_hero(app, ui, artist, None);
+            } else {
+                ui.add_space(40.0);
+            }
+            if !app.network_reachable
+                || error.contains("network error")
+                || error.contains("Network connection error")
+            {
+                widgets::empty_state(
+                    ui,
+                    &palette,
+                    Icon::WifiOff,
+                    &gettext(app.locale, "You're offline"),
+                    &gettext(
+                        app.locale,
+                        "Spotifast will reconnect automatically when your connection returns.",
+                    ),
+                );
+            } else {
+                if let Some(artist) = &preview {
+                    ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
+                }
+                widgets::error_row(ui, app, &error, Some(Page::Artist(id.to_string())));
+            }
+        }
+    }
+    app.artist_pages.insert(id.to_string(), page);
+}
+
+fn upcoming_release(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    release: &crate::prerelease::UpcomingRelease,
+) {
+    let palette = app.palette;
+    let heading = gettext(app.locale, "Release countdown");
+    widgets::shelf_heading(ui, &palette, &heading);
+    ui.add_space(12.0);
+    let album_label = gettext(app.locale, "Album");
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width().min(440.0), 96.0),
+        egui::Sense::click(),
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("{heading}: {}", release.name),
+        )
+    });
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    ui.painter().rect_filled(
+        rect,
+        theme::RADIUS as f32,
+        if response.hovered() || response.has_focus() {
+            palette.surface_hover
+        } else {
+            egui::Color32::TRANSPARENT
+        },
+    );
+    let cover = egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 4.0), egui::Vec2::splat(88.0));
+    widgets::paint_cover(
+        ui,
+        &palette,
+        pick_image(&release.images, app.art_px(88.0)),
+        cover,
+        4.0,
+        Icon::Music,
+        Some(app.backend.art()),
+    );
+    let left = cover.right() + 12.0;
+    let right = rect.right() - 12.0;
+    for (text, y, font, color) in [
+        (
+            release.name.as_str(),
+            28.0,
+            theme::semibold(16.0),
+            palette.text,
+        ),
+        (
+            album_label.as_ref(),
+            52.0,
+            theme::regular(13.0),
+            palette.secondary,
+        ),
+    ] {
+        let galley = widgets::ellipsized(ui, text, font, color, (right - left).max(1.0), 1);
+        let x = if galley.job.halign == egui::Align::RIGHT {
+            right
+        } else {
+            left
+        };
+        ui.painter()
+            .galley(egui::pos2(x, rect.top() + y), galley, color);
+    }
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(&release.name)
+        .clicked()
+    {
+        app.actions.push(Action::OpenLink(release.uri.clone()));
+    }
+}
+
+fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Option<&Artist>) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let byline = artist_byline(locale, artist, app.play_counts.get(&artist.uri).copied());
+    let images = hero_images(
+        &artist.images,
+        preview.map(|artist| artist.images.as_slice()),
+        false,
+        HeroArt::of(app),
+    );
+    let wide_header = app.artist_headers.get(&artist.uri).cloned();
+    let url = wide_header.as_deref().or(images.image).or(images.previous);
+    // Use the wide landscape hero banner whenever Pathfinder returned a
+    // dedicated `headerImage`, or when the primary artist image is landscape.
+    let is_wide_banner = wide_header.is_some()
+        || artist
+            .images
+            .first()
+            .and_then(|img| Some((img.width? as f32, img.height? as f32)))
+            .is_some_and(|(w, h)| h > 0.0 && w / h > 1.35);
+
+    let pad = widgets::PAGE_PADDING;
+    let inner_w = ui.available_width();
+    let side = (inner_w * 0.32).clamp(76.0, 188.0).round();
+    let height = if is_wide_banner {
+        (inner_w * 0.4).clamp(208.0, 292.0)
+    } else {
+        (side + 48.0).max(184.0)
+    };
+    let (alloc_rect, _) = ui.allocate_exact_size(egui::vec2(inner_w, height), egui::Sense::hover());
+    // Keep the text aligned with the track list and let the banner fill the panel.
+    let rect = egui::Rect::from_min_max(
+        egui::pos2(alloc_rect.left() - pad, alloc_rect.top() - 12.0),
+        egui::pos2(alloc_rect.right() + pad, alloc_rect.bottom()),
+    );
+    if is_wide_banner {
+        let rect = rect
+            .with_min_x(ui.clip_rect().left())
+            .with_max_x(ui.clip_rect().right());
+        widgets::paint_cover(
+            ui,
+            &palette,
+            url,
+            rect,
+            0.0,
+            Icon::User,
+            Some(app.backend.art()),
+        );
+        let scrim_rect = egui::Rect::from_min_max(
+            egui::pos2(rect.left(), rect.top() + height * 0.25),
+            rect.right_bottom(),
+        );
+        widgets::paint_vertical_gradient(
+            ui,
+            scrim_rect,
+            egui::Color32::TRANSPARENT,
+            egui::Color32::from_black_alpha(205),
+        );
+    }
+
+    // Portraits share the page gradient so the color continues behind the actions.
+    let text_left = if is_wide_banner {
+        rect.left() + pad
+    } else {
+        let avatar_rect = egui::Rect::from_min_size(
+            egui::pos2(rect.left() + pad, rect.bottom() - 24.0 - side),
+            egui::Vec2::splat(side),
+        );
+        ui.painter().add(
+            egui::epaint::Shadow {
+                offset: [0, 8],
+                blur: 28,
+                spread: 0,
+                color: egui::Color32::from_black_alpha(if palette.dark { 130 } else { 55 }),
+            }
+            .as_shape(avatar_rect, egui::CornerRadius::same((side * 0.5) as u8)),
+        );
+        widgets::paint_cover(
+            ui,
+            &palette,
+            url,
+            avatar_rect,
+            side * 0.5,
+            Icon::User,
+            Some(app.backend.art()),
+        );
+        avatar_rect.right() + if inner_w < 500.0 { 16.0 } else { 24.0 }
+    };
+
+    // Keep text high-contrast on both dark wide photo banners and light-theme gradient headers.
+    let hero_fg = if is_wide_banner {
+        egui::Color32::WHITE
+    } else {
+        palette.text
+    };
+    let hero_sub = if is_wide_banner {
+        egui::Color32::from_white_alpha(230)
+    } else {
+        palette.secondary
+    };
+    let max_title_w = (rect.right() - pad - text_left).max(1.0);
+
+    // Anchor the metadata to the portrait baseline and lay out the title above it.
+    let mut y = rect.bottom() - 24.0;
+    if !byline.is_empty() {
+        let stats = byline
+            .iter()
+            .map(|(value, _)| value.as_str())
+            .collect::<Vec<_>>()
+            .join("  •  ");
+        let galley = widgets::ellipsized(
+            ui,
+            &stats,
+            theme::medium(if max_title_w < 420.0 { 13.0 } else { 14.0 }),
+            hero_sub,
+            max_title_w,
+            2,
+        );
+        y -= galley.size().y;
+        if galley.elided {
+            ui.interact(
+                egui::Rect::from_min_size(egui::pos2(text_left, y), galley.size()),
+                ui.scope_id().with("artist-stats"),
+                egui::Sense::hover(),
+            )
+            .on_hover_text(stats);
+        }
+        ui.painter()
+            .galley(egui::pos2(text_left, y), galley, hero_sub);
+        y -= 10.0;
+    }
+
+    let sizes = [68.0, 56.0, 44.0, 34.0, 26.0, 22.0];
+    let start = if height < 200.0 {
+        2
+    } else if height < 226.0 {
+        1
+    } else {
+        0
+    };
+    let title_galley = super::collection::hero_title(
+        ui,
+        &artist.name,
+        hero_fg,
+        max_title_w,
+        &sizes[start..],
+        20.0,
+    );
+    y -= title_galley.size().y;
+    let title_pos = egui::pos2(text_left, y) - title_galley.rect.min.to_vec2();
+    let title = ui.interact(
+        egui::Rect::from_min_size(egui::pos2(text_left, y), title_galley.size()),
+        ui.scope_id().with("artist-title"),
+        egui::Sense::hover(),
+    );
+    title.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), &artist.name)
+    });
+    if title_galley.elided || title_galley.text() != artist.name {
+        title.on_hover_text(&artist.name);
+    }
+    ui.painter().galley(title_pos, title_galley, hero_fg);
+    y -= 10.0;
+
+    // The Artist payload does not report verification status.
+    let label = widgets::ellipsized(
+        ui,
+        &gettext(locale, "Artist"),
+        theme::semibold(13.5),
+        hero_fg,
+        max_title_w,
+        1,
+    );
+    ui.painter()
+        .galley(egui::pos2(text_left, y - label.size().y), label, hero_fg);
+
+    ui.add_space(16.0);
+}
+
+/// Monthly listeners, which Spotify's playback session reads with the
+/// popular songs' play counts, then followers and genres.
+fn artist_byline(
+    locale: Locale,
+    artist: &Artist,
+    monthly_listeners: Option<u64>,
+) -> Vec<(String, Option<Page>)> {
+    let mut byline = Vec::new();
+    if let Some(listeners) = monthly_listeners {
+        byline.push((
+            ngettext(
+                locale,
+                // Translators: {count} is the number of people who listened
+                // to an artist in the last 28 days, as Spotify counts them.
+                "{count} monthly listener",
+                "{count} monthly listeners",
+                u32::try_from(listeners).unwrap_or(u32::MAX),
+            )
+            .replace("{count}", &util::format_count(listeners)),
+            None,
+        ));
+    }
+    if let Some(followers) = &artist.followers {
+        byline.push((
+            ngettext(
+                locale,
+                // Translators: {count} is the number of people who follow an artist.
+                "{count} follower",
+                "{count} followers",
+                u32::try_from(followers.total).unwrap_or(u32::MAX),
+            )
+            .replace("{count}", &util::format_count(followers.total)),
+            None,
+        ));
+    }
+    if !artist.genres.is_empty() {
+        byline.push((
+            artist
+                .genres
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join(", "),
+            None,
+        ));
+    }
+    byline
+}
+
+fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let following = app.is_saved(&artist.uri).unwrap_or(false);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 18.0;
+        if app.play_pending(&artist.uri) {
+            theme::circle_spinner(
+                ui,
+                56.0,
+                palette.accent,
+                palette.on_accent,
+                &gettext(locale, "Starting…"),
+            );
+        } else if theme::circle_button(
+            ui,
+            Icon::PlayFilled,
+            56.0,
+            palette.accent,
+            palette.accent_hover,
+            palette.on_accent,
+            &gettext(locale, "Play"),
+        )
+        .clicked()
+        {
+            app.actions.push(Action::PlayContext {
+                uri: artist.uri.clone(),
+                offset_uri: None,
+                offset_index: None,
+            });
+        }
+        if theme::pill_button(
+            ui,
+            &palette,
+            &if following {
+                pgettext(locale, "artist", "Following")
+            } else {
+                pgettext(locale, "artist", "Follow")
+            },
+            false,
+        )
+        .clicked()
+        {
+            app.actions.push(Action::ToggleSaved(artist.uri.clone()));
+        }
+        let more = theme::icon_button(
+            ui,
+            Icon::Ellipsis,
+            26.0,
+            palette.secondary,
+            palette.text,
+            &gettext(locale, "More"),
+        );
+        fastframe_ui::Menu::new().show(&more, |ui| {
+            widgets::context_menu_items(ui, app, &artist.uri, &artist.name, None)
+        });
+    });
+    ui.add_space(20.0);
+}
+
+fn artist_liked_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist, liked_count: usize) {
+    let palette = app.palette;
+    let is_ru = app.locale.tag().starts_with("ru");
+    let heading = if is_ru {
+        "Тебе понравилось"
+    } else {
+        "Liked Songs"
+    };
+    widgets::shelf_heading(ui, &palette, heading);
+    ui.add_space(10.0);
+
+    let count_text = if is_ru {
+        if liked_count == 1 {
+            "1 трек".to_string()
+        } else {
+            format!("{liked_count} треков")
+        }
+    } else if liked_count == 1 {
+        "You've liked 1 song".to_string()
+    } else {
+        format!("You've liked {liked_count} songs")
+    };
+    let by_text = if is_ru {
+        format!("Автор: {}", artist.name)
+    } else {
+        format!("By {}", artist.name)
+    };
+
+    let row = ui.horizontal(|ui| {
+        let (art_rect, _) = ui.allocate_exact_size(egui::Vec2::splat(76.0), egui::Sense::hover());
+        let art_url = pick_image(&artist.images, app.art_px(76.0));
+        widgets::paint_cover(
+            ui,
+            &palette,
+            art_url,
+            art_rect,
+            art_rect.width() * 0.5,
+            Icon::User,
+            Some(app.backend.art()),
+        );
+        // Green circular heart badge in bottom-right corner, matching Spotify Desktop.
+        let badge_center = egui::pos2(art_rect.max.x - 12.0, art_rect.max.y - 12.0);
+        ui.painter()
+            .circle_filled(badge_center, 14.0, palette.accent);
+        ui.painter()
+            .circle_stroke(badge_center, 14.0, egui::Stroke::new(2.0, palette.panel));
+        theme::paint_icon(
+            ui,
+            Icon::HeartFilled,
+            egui::Rect::from_center_size(badge_center, egui::Vec2::splat(20.0)),
+            13.0,
+            egui::Color32::WHITE,
+        );
+
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.add_space(14.0);
+            ui.spacing_mut().item_spacing.y = 3.0;
+            theme::text(ui, &count_text, theme::bold(15.0), palette.text);
+            theme::text(ui, &by_text, theme::regular(13.0), palette.secondary);
+        });
+    });
+
+    let resp = row.response.interact(egui::Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        app.actions.push(Action::Open(Page::LikedSongs));
+    }
+}
+
+fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
+    let palette = app.palette;
+    let is_ru = app.locale.tag().starts_with("ru");
+    let heading = if is_ru {
+        "Об исполнителе"
+    } else {
+        "About"
+    };
+    let listeners = app.play_counts.get(&artist.uri).copied();
+    let followers = artist
+        .followers
+        .as_ref()
+        .map(|f| f.total)
+        .filter(|&n| n > 0);
+    if listeners.is_none() && followers.is_none() && artist.genres.is_empty() {
+        return;
+    }
+
+    widgets::shelf_heading(ui, &palette, heading);
+    ui.add_space(10.0);
+
+    let card_w = ui.available_width().min(680.0);
+    let card_h = 280.0_f32;
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(card_w, card_h), egui::Sense::hover());
+    let art_url = app
+        .artist_headers
+        .get(&artist.uri)
+        .map(String::as_str)
+        .or_else(|| pick_image(&artist.images, app.art_px(card_w)));
+
+    widgets::paint_cover(
+        ui,
+        &palette,
+        art_url,
+        rect,
+        10.0,
+        Icon::User,
+        Some(app.backend.art()),
+    );
+    // Dark bottom scrim so listener stats & genres are crisp and legible.
+    let scrim_rect = egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.max.y - 150.0), rect.max);
+    widgets::paint_vertical_gradient(
+        ui,
+        scrim_rect,
+        egui::Color32::TRANSPARENT,
+        egui::Color32::from_black_alpha(220),
+    );
+    if resp.hovered() {
+        ui.painter().rect_filled(
+            rect,
+            egui::CornerRadius::same(10),
+            egui::Color32::from_white_alpha(12),
+        );
+    }
+
+    let mut y = rect.max.y - 24.0;
+    if !artist.genres.is_empty() {
+        let genres = artist
+            .genres
+            .iter()
+            .take(4)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" • ");
+        ui.painter().text(
+            egui::pos2(rect.min.x + 22.0, y),
+            egui::Align2::LEFT_BOTTOM,
+            genres,
+            theme::regular(13.5),
+            egui::Color32::from_white_alpha(200),
+        );
+        y -= 24.0;
+    }
+    if let Some(count) = listeners {
+        let line = if is_ru {
+            format!("{} слушателей за месяц", util::format_count(count))
+        } else {
+            format!("{} monthly listeners", util::format_count(count))
+        };
+        ui.painter().text(
+            egui::pos2(rect.min.x + 22.0, y),
+            egui::Align2::LEFT_BOTTOM,
+            line,
+            theme::bold(17.0),
+            egui::Color32::WHITE,
+        );
+    } else if let Some(count) = followers {
+        let line = if is_ru {
+            format!("{} подписчиков", util::format_count(count))
+        } else {
+            format!("{} followers", util::format_count(count))
+        };
+        ui.painter().text(
+            egui::pos2(rect.min.x + 22.0, y),
+            egui::Align2::LEFT_BOTTOM,
+            line,
+            theme::bold(17.0),
+            egui::Color32::WHITE,
+        );
+    }
+    ui.add_space(16.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::models::Followers;
+
+    #[test]
+    fn the_byline_leads_with_monthly_listeners_once_spotify_gives_them() {
+        let artist = Artist {
+            followers: Some(Followers { total: 1_200 }),
+            genres: vec!["indie".into()],
+            ..Artist::default()
+        };
+        let texts = |listeners| {
+            artist_byline(Locale::English, &artist, listeners)
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            texts(Some(8_123_456)),
+            ["8,123,456 monthly listeners", "1,200 followers", "indie"]
+        );
+        assert_eq!(texts(None), ["1,200 followers", "indie"]);
+    }
+}

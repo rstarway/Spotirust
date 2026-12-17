@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Spotirust · Personal setup",
+  "version": "0.1.0",
+  "description": "Fill blank personal app fields on the Spotify Developer Dashboard when requested.",
+  "action": {
+    "default_popup": "setup.html",
+    "default_title": "Spotirust"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://developer.spotify.com/dashboard", "https://developer.spotify.com/dashboard/*"],
+      "js": ["dashboard.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,287 @@
+# Windows memory use
+
+## Spotirust and Spotifast on the same PC
+
+On 15 December 2026 we compared [Spotirust 0.1.0](https://github.com/rstarway/Spotirust/commit/b9bbf3b) and [Spotifast 0.18.0](https://github.com/crmne/spotifast/commit/7a1ea4083723e237a96d580bd89741eef745c67a) on a GeForce RTX 4070 SUPER. Spotirust used more private RAM with the window open. It used about 70% less after 17 seconds in the background at 1280×800.
+
+| Private working set, MiB | Spotifast | Spotirust | Difference |
+| --- | ---: | ---: | ---: |
+| Home · 1280×800 | 59.8 | 73.6 | +13.9 |
+| Home · 2 seconds after closing | 56.3 | 53.7 | −2.6 |
+| Home · 17 seconds after closing | 56.1 | 16.9 | −39.1 |
+| Artist · 1280×800 | 60.9 | 75.2 | +14.3 |
+| Home · 3840×2160 | 67.4 | 89.4 | +22.0 |
+| Home · 3840×2160, 17 seconds after closing | 63.4 | 17.3 | −46.1 |
+
+The [110 samples](memory-windows-2026-12-15.csv) include total working set, private commit and separate GPU counters. Differences use unrounded values. At 1280×800 the total working sets on Home were 116.3 and 141.8 MiB respectively. Dedicated GPU memory was 25.8 and 34.6 MiB while open, then 3.6 and 0 MiB in the background. At 4K the open windows used 122.3 and 93.6 MiB of dedicated GPU memory.
+
+### Method and limits
+
+Both Windows x64 builds used `cargo build --release --no-default-features --locked --features demo --bin spotifast`. Each ran on a private desktop with a fresh demo profile, the same 44 cached images, Russian UI and the paused `--demo-show playing-next` fixture. We passed `--demo-page home` or `--demo-page artist:art0` and fixed the window size with `--demo-size`. Logs confirmed OpenGL for Spotifast and Direct3D 12 for Spotirust. The comparison covers each client's default graphics path.
+
+Two changes in disposable source copies kept the test isolated. Demo mode used the screenshot settings that disable media controls, sign-in restoration, autostart and tray integration. The shell returned `Closed::Hide` for a closed offline demo so its normal background loop could run without an Explorer icon. We sent WM_CLOSE to the test window and checked that it disappeared while the process remained alive. These measurements exclude real account sync, audio playback and the tray icon itself.
+
+We sampled private resident pages with QueryWorkingSet, total working set and commit with GetProcessMemoryInfo, and graphics memory with Windows GPU Process Memory counters. Each open value is the median at 6–10 seconds after the window appeared. Background values use one sample at 2 seconds and the median at 15–19 seconds after closing. Home at 1280×800 uses the median of three fresh processes per client. The artist and 4K rows each use one process per client. Builds ran in the background during parts of the test. These figures cannot establish a leak or identify an allocation site.
+
+### Same executable, different renderer
+
+On the same PC we ran three more rounds of the paused Home fixture at 1280×800. Each round launched three fresh processes in a different order. The two Spotirust runs used the same experimental executable with a startup switch for OpenGL. The build included Vulkan support for a separate experiment. Logs confirmed the selected renderer in every run. These figures describe a development snapshot before the sidebar changes in `f411307`.
+
+| Median, MiB | Private RAM open | Private RAM after close | Dedicated GPU open | Dedicated GPU after close |
+| --- | ---: | ---: | ---: | ---: |
+| Spotifast 0.18.0 · OpenGL | 59.88 | 56.87 | 25.83 | 3.63 |
+| Spotirust · OpenGL | 61.32 | 57.14 | 25.78 | 3.64 |
+| Spotirust · Direct3D 12 | 73.73 | 16.85 | 34.63 | 0.00 |
+
+The [63 samples](renderer-comparison.csv) cover seconds 6–9 after opening and seconds 2, 10 and 11 after closing. The table uses the median of each run's open samples and the median of its last two closed samples, then the median across runs. A release build ran in parallel. GPU counters are reported separately because shared graphics memory can overlap process memory.
+
+Switching Spotirust from OpenGL to Direct3D 12 added 12.41 MiB while open and saved 40.29 MiB after closing. At second 9, private pages in private memory regions accounted for 11.39 MiB of the difference. Private pages in executable and DLL mappings accounted for another 1.02 MiB. The region breakdown cannot distinguish driver allocations from application heaps. With both clients on OpenGL the open gap was 1.44 MiB. Keep Direct3D 12 as the default while investigating the active device and its allocations.
+
+### Direct3D 12 descriptor capacity
+
+We repeated the same paused Home workload with three values of `max_non_sampler_bindings` in the experimental executable. Each limit had three fresh processes. We rotated the order and used the same sample times as the renderer comparison.
+
+| Descriptors | Private RAM open, MiB | Private commit open, MiB | Dedicated GPU open, MiB | Private RAM after close, MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 32,768 | 74.23 | 139.85 | 34.63 | 17.18 |
+| 8,192 | 74.69 | 138.90 | 33.88 | 18.09 |
+| 2,048 | 73.65 | 136.34 | 33.69 | 16.99 |
+
+The smallest heap saved 0.94 MiB of dedicated GPU memory. The open private working sets overlapped across all three settings. Keep 32,768 descriptors for concurrent uploads and in-flight frames. Smaller heaps do not explain the observed difference between renderers.
+
+## Home card preparation
+
+Made for you, Your top mixes, New releases and Your top artists now borrow their lists from Home. Each shelf reads the current playback context once. A menu command copies the details it needs only when activated.
+
+On 16 December 2026 a standalone Windows x64 harness compared the debug libraries before and after this change, starting from `6ab38e0`. It called `ui::home::show` in an offline 1280×800 egui context with demo data. Each process warmed up for 50 frames and measured the next 300. Eight pairs alternated launch order after compilation finished.
+
+| Median across eight processes | Before | After |
+| --- | ---: | ---: |
+| Rust allocation requests in bytes per frame | 185,931 | 164,172 |
+| Median frame preparation | 0.515 ms | 0.484 ms |
+| 95th percentile frame preparation | 0.754 ms | 0.700 ms |
+
+The counter sums allocation sizes and the requested new size on reallocation. It includes temporary buffers and excludes native allocations. The test measures CPU work without a renderer. It cannot establish how much resident RAM the Windows app saves.
+
+### Home in a native Windows window
+
+On 16 December 2026 we ran [24 paused Home sessions](home-memory-windows.csv) on the same RTX 4070 SUPER with Direct3D 12, Russian labels and 44 cached images. We used the [paired comparison](testing.md#compare-two-home-builds) with six-second rest intervals. Both instrumented release builds used `demo-memory`. A separate production build ran during the 1280×800 series. The 4K series ran without compilation.
+
+| Window | Revision | Runs | Median private RAM open, MiB | Range, MiB | Median after settling, MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1280×800 | 6ab38e0 | 4 | 74.72 | 73.61–75.38 | 17.62 |
+| 1280×800 | c11f230 | 4 | 75.36 | 74.55–77.46 | 17.52 |
+| 3840×2160 | 6ab38e0 | 8 | 85.29 | 83.47–89.35 | 17.79 |
+| 3840×2160 | c11f230 | 8 | 85.82 | 83.10–90.51 | 17.30 |
+
+Private RAM here means private resident pages. The first four 4K pairs put the newer build 3.81 MiB higher. Reversing the initial order for four more pairs put it 0.46 MiB lower. Across all eight pairs the medians of live Rust allocations differed by only 417 bytes at 4K. The lower allocation volume per frame did not translate into a measurable reduction in resident memory.
+
+The probe reported zero idle redraws in every session. Median dedicated GPU memory was 34.63 MiB at 1280×800 and 93.64 MiB at 4K for both revisions. Dedicated and shared GPU memory returned to zero after each close. The demo excludes audio, real account updates and the tray icon.
+
+## Home track preparation
+
+Home now selects 16 distinct recent tracks before copying metadata. Top songs and recommendations keep every URI in playback order, including duplicates. They copy metadata for the first 10 and 20 rows respectively and move those tracks into the row widgets.
+
+An isolated debug experiment counted allocation requests while preparing all three lists once. The harness used the same synthetic tracks in every list, each with a unique ID, URI, title, artist and album. It excluded fixture creation, rendering, images and network access. The old path cloned the full lists, then cloned each displayed song again for the two row sections. The new path used the selection helpers from `51ba686`.
+
+| Tracks per list | Allocation calls before → after | Bytes requested before → after |
+| ---: | ---: | ---: |
+| 50 | 1,387 → 433 | 125,766 → 46,246 |
+| 1,000 | 23,237 → 2,333 | 2,428,516 → 135,446 |
+
+These are cumulative requests in the isolated preparation step. Most of the copies used to disappear within the frame. The figures cannot predict a drop in the process working set. The 1,000-track case is a stress fixture. Run `cargo test --locked --no-default-features --lib ui::home::tests` to check the display limits, selection order and complete playback queue.
+
+### Paused Home in the Windows app
+
+We ran the [Home control](testing.md#graphics-and-memory) on the same RTX 4070 SUPER. Each instrumented demo binary ran three times per renderer at 1280×800 with the same 44 cached images. We used a nine-second rest and the normal 16-second settling period. The [process and cache samples](home-memory.csv) label the original track preparation `baseline` and the limited copies `bounded`. OpenGL used the fallback path, including an unsuccessful Direct3D adapter selection. Compilation continued in the background.
+
+| Median of three runs, MiB | Private RAM open | Private RAM settled | Live Rust requests open | Default heap allocated open |
+| --- | ---: | ---: | ---: | ---: |
+| Direct3D 12 before | 74.32 | 16.72 | 5.44 | 26.60 |
+| Direct3D 12 after | 74.55 | 16.95 | 5.44 | 28.46 |
+| OpenGL before | 63.79 | 59.21 | 5.98 | 18.11 |
+| OpenGL after | 63.27 | 58.04 | 5.98 | 18.07 |
+
+No run recorded extra idle draws after the first second. The working sets overlap across versions. The reduction in temporary allocations did not translate into a measurable reduction in steady RAM here. The first OpenGL launch of each binary used 116.93 and 117.16 MiB respectively, with 93.02 and 93.11 MiB still resident after closing. The later OpenGL launches stayed below 64 MiB while open. All six Direct3D runs released dedicated and shared GPU memory after closing.
+
+The default heap includes allocations outside Rust. Its allocated bytes and the resident private pages measure different things and must not be added together. The larger Direct3D heap warrants a trace of native allocations. Neither the live Rust counters nor the descriptor experiment identifies the responsible allocation sites.
+
+## Cover processing
+
+[Build 98432b2](https://github.com/rstarway/Spotirust/commit/98432b2) releases the original cover as soon as the thumbnail is ready. RGB covers pass directly to egui. For RGBA covers the conversion reuses the pixel buffer.
+
+| Square input → output | Peak before, MiB | Peak after, MiB |
+| --- | ---: | ---: |
+| RGB 640 → 640 | 4.30 | 2.73 |
+| RGB 2048 → 640 | 30.36 | 18.36 |
+| RGBA 2048 → 640 | 36.31 | 22.25 |
+| RGB 2048 → 96 | 12.41 | 12.11 |
+
+An isolated release-mode probe counted live bytes requested from Rust's system allocator above the pre-image baseline. It included the decoded input, temporary buffers and output, excluding compressed file decoding, allocator overhead and GPU uploads. We compared the output pixels with b9bbf3b for RGB and RGBA inputs at both sizes, each scaled to 96 and 640 pixels and blurred at 256 pixels. All 12 comparisons matched.
+
+The savings occur while processing artwork. Across three new Home launches at 1280×800 the median private working set was 75.2 MiB. Two more runs alternating b9bbf3b and 98432b2 gave 73.71 → 73.72 and 74.51 → 73.93 MiB. This does not establish a steady-state improvement.
+
+With three menu cycles per build, the median of the per-cycle p95 frame intervals was 4.14 ms before and 3.99 ms after. These are application timings on a private desktop. They do not measure display latency. One 4K run timed out waiting for a 300×130 window to disappear after closing. A repeat completed at 89.2 MiB open and 17.1 MiB in the background. The first timeout remains unexplained.
+
+An [eight-cycle repeat](cover-restore-cycles.csv) with three-second pauses reproduced the [quick restore behavior](#why-quick-restores-can-look-expensive). Private resident memory after navigation rose from 89.7 to 109.9 MiB. Private commit went from 160.4 to 160.1 MiB. The estimated cover texture size stayed at 5,439,488 bytes while open and dropped to zero on every close. The final background sample reached 18.4 MiB. The [menu timings](cover-restore-frames.csv) include two idle redraws over eight pauses.
+
+### Resizing a cover
+
+When a sweep finds several sizes of a visible cover, it keeps every size painted in the last frame and the most recently used intermediate size for a quick reversal. The existing age and memory limits still apply. The test `resize_releases_intermediate_sizes_below_the_artwork_budget` simulates a 64-pixel thumbnail and a square cover growing from 256 to 640 pixels in 32-pixel steps. The estimated Direct3D 12 texture footprint drops from 12 to 3.25 MiB, retaining the 64, 608 and 640 pixel copies. A separate egui test verifies that the old texture is freed and reversing the resize reuses the previous texture ID.
+
+Window resizing alone can leave a cover at a fixed size. In three Windows demo cycles from 760×520 to 3660×1940 and back, the estimated texture savings were 0, 0 and 0.25 MiB. A finer sweep through 14 steps showed no change. These figures describe cached textures, not process RAM.
+
+### Renderer check after the resize change
+
+On 15 December 2026 we ran four cycles of [build 147ab52](https://github.com/rstarway/Spotirust/commit/147ab52) at 1280×800 with 44 cached images and three-second pauses. The first and last cycles included an extra 16 seconds in the background. The OpenGL run used the simulated Direct3D initialization failure. A release build ran in parallel.
+
+| Private working set, MiB | First open after navigation | Fourth open | Final background |
+| --- | ---: | ---: | ---: |
+| Direct3D 12 | 88.9 | 102.8 | 17.0 |
+| OpenGL fallback | 122.1 | 103.1 | 94.0 |
+
+The window caches reported zero encoded bytes, texture bytes and row bytes on every close. OpenGL held substantially more background RAM than in the earlier run below. The cause remains open. The two runs differ in build and instrumentation.
+
+## Earlier renderer tests
+
+On 14 December 2026 we ran the [0.1.0 development build](https://github.com/rstarway/Spotirust/commit/08463950a85d56255307e0554e0565e131dfd3bc) on Windows x64 with a GeForce RTX 4070 SUPER and NVIDIA driver 621.47. The demo used a paused track, a sample library and 44 cached images. We used the same executable and artwork for every row.
+
+## What stays in RAM
+
+All values are in MiB. The **private working set** counts resident pages unique to Spotirust. The **total working set** includes shareable pages such as mapped libraries. The last column tracks dedicated graphics memory separately.
+
+| Renderer and window | Phase | Private working set | Total working set | Dedicated GPU |
+| --- | --- | ---: | ---: | ---: |
+| Direct3D 12 · 1280×800 | Open | 82.5 | 152.4 | 42.6 |
+| Direct3D 12 · 1280×800 | After 2 s | 59.7 | 110.1 | 0.0 |
+| Direct3D 12 · 1280×800 | After 17 s | 18.0 | 68.8 | 0.0 |
+| Direct3D 12 · 3840×2160 | Open | 88.7 | 158.6 | 105.6 |
+| Direct3D 12 · 3840×2160 | After 2 s | 62.8 | 113.7 | 0.0 |
+| Direct3D 12 · 3840×2160 | After 17 s | 17.4 | 68.3 | 0.0 |
+| OpenGL · 1280×800 | Open | 66.4 | 125.8 | 29.8 |
+| OpenGL · 1280×800 | After 2 s | 60.4 | 119.8 | 3.6 |
+| OpenGL · 1280×800 | After 17 s | 58.9 | 118.3 | 3.6 |
+
+The window releases its renderer when it closes. Windows and the graphics driver can take several seconds to return memory. In every background sample, the counters for encoded artwork, scaled artwork and track rows were zero. Disk caches remain available for the next window.
+
+The figures are medians from three open windows, three early background samples and two longer waits after the first and last close. The early and late private memory snapshots are taken about 2 and 17 seconds after closing. The other counters use the final samples of each phase. See [counter definitions](testing.md#read-the-results).
+
+The probe runs on an isolated desktop with account restoration, media controls, the tray icon and startup registration disabled. It exercises the same window teardown used by close to tray. Allocation tracking adds overhead. A signed-in session with playback, different drivers or a larger library can use more memory.
+
+## Why quick restores can look expensive
+
+We repeated the 1280×800 test with [build 86ea381](https://github.com/rstarway/Spotirust/commit/86ea3818b1ac9045ccc3ce1dc0a9a4ec9725dd85), the same GPU and 44 cached images. Each cycle opened the menu twice, visited five pages, paused, closed the window and paused again. The first and last cycles included another 16 seconds in the background.
+
+| Direct3D 12 run | First open | Last open | Last close | After the extra wait |
+| --- | ---: | ---: | ---: | ---: |
+| 12 cycles with 3-second pauses | 92.7 | 111.7 | 86.3 | 17.8 |
+| 3 cycles with 10-second pauses | 86.5 | 86.6 | 18.4 | 18.4 |
+
+These are private working sets in MiB. The last close column samples about one second before the regular pause ends. In all five background intervals long enough to observe it, private commit fell below 40 MiB about six seconds after closing. The shorter pauses usually ended before that drop. Dedicated GPU usage reached zero in every background sample. The five-cycle headless control stayed between 13.7 and 14.1 MiB while open.
+
+The timing depends on the system. These measurements do not identify which native component retained the pages or predict memory use during playback. To reproduce them, use the commands below with `--cycles 12 --rest-seconds 3`, then `--cycles 3 --rest-seconds 10`. For the control, use `--headless --cycles 5 --rest-seconds 3` without `--require-dx12`.
+
+### Why the Windows build releases the device on close
+
+On 15 December 2026 a standalone wgpu probe on the same PC reproduced part of the growth without a window or Spotirust data. Creating and dropping five Direct3D 12 devices raised the private working set measured just after device creation from 45.1 to 59.4 MiB. Seven seconds after the last drop it measured 4.8 MiB. Rebuilding the egui renderer five times on one device stayed close to 48 MiB. These results identify a repeatable trigger. They cannot distinguish driver allocations from runtime allocations.
+
+We compared the shipping behavior with two experimental builds that kept the device for up to four seconds after a rapid second close. Each ran eight 1280×800 cycles with two-second pauses, 44 cached images and no concurrent build. The [cycle measurements](rapid-restore-comparison.csv) cover the first frame drawn by the app and the interval between menu frames. Timings below are medians for cycles 4–8, when the prototypes reused a device. They exclude display latency. Memory is the private working set in cycle 8.
+
+| Device policy | First draw | Menu interval p95 | Open | Short pause | Long pause |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Release on close | 227.4 ms | 4.00 ms | 113.3 MiB | 87.0 MiB | 17.6 MiB |
+| Reuse, one frame in flight | 23.7 ms | 7.06 ms | 108.4 MiB | 103.6 MiB | 18.0 MiB |
+| Reuse, two frames in flight | 23.4 ms | 4.17 ms | 115.2 MiB | 106.3 MiB | 18.4 MiB |
+
+Both prototypes held about 21.9 MiB of dedicated GPU memory during quick closes. The larger queue also produced a 22.3 ms menu interval in one cycle. The faster first draw did not justify the cost in background memory and frame pacing. Neither prototype is enabled in the release build.
+
+## Repeat the test
+
+Use the [Windows build prerequisites](../README.md#build-from-source), x64 Python 3.10 or later and pywin32. Run from the repository root with fresh output directories. The first run populates the demo artwork cache at 4K. Record how many images were available locally before comparing runs.
+
+```powershell
+cargo build --release --locked --no-default-features --features demo-memory --bin spotifast
+$probe = "packaging/windows/test-spotirust-runtime.py"
+$exe = "target/release/spotifast.exe"
+$seed = "target/seed-4k"
+python $probe $exe $seed 3840x2160 --cycles 1 --require-dx12
+$common = @("--warm-from", $seed, "--cycles", "3", "--rest-seconds", "3")
+python $probe $exe target/dx12-1280 1280x800 --require-dx12 @common
+python $probe $exe target/dx12-4k 3840x2160 --require-dx12 @common
+python $probe $exe target/gl-1280 1280x800 --no-dx12 @common
+python $probe $exe target/quick-restore 1280x800 --cycles 8 --rest-seconds 2 --require-dx12 --require-gpu-release --warm-from $seed
+```
+
+Use `--require-gpu-release` on a machine where the Windows GPU counters work and the driver releases all graphics memory on close. It checks for measured usage while open and zero dedicated and shared bytes in the last three samples of each background interval. A failure on another driver warrants checking `process.csv` before drawing conclusions about leaks.
+
+Each cycle opens the top-left menu twice and visits Home, a playlist, an album, Liked Songs and an artist five times each. The app then pauses with the window open, closes it and waits in the background. The OpenGL test simulates unavailable Direct3D 12 and checks that fallback happens once per process.
+
+In each `cycles.csv`, group by `phase` and take the median of `private_ws_MiB`, `working_MiB` and `dedicated_MiB`. Use `idle` for the open window, `hidden` for the first background interval and `settled` for the longer wait. The similarly named `private_MiB` column measures private commit, which includes pages outside RAM.
+
+`private-blocks.csv` groups private resident pages in Windows `MEM_PRIVATE` regions by allocation base. Each location has a run-local number. Compare snapshots within one run using `cycle`, `phase` and `location`. A missing location contributes zero resident bytes. Windows can reuse a location, so a matching number cannot prove that the original allocation survived. The sum matches the `private_bytes` column for the `private` row in `residency.csv`. Private pages in mapped files and images are counted separately there.
+
+On 15 December 2026 we ran six cycles of build 98432b2 at 1280×800 with three-second pauses. Private working set with Direct3D 12 rose from 89.2 to 108.9 MiB. The two locations with the largest increases accounted for 17.1 MiB of the change. Neither had resident pages left at the final background snapshot, when the process used 17.1 MiB. In the headless control the open samples started at 14.0 MiB and ended at 13.8 MiB. These measurements narrow the investigation to the native window path. They do not identify a specific allocator or driver.
+
+## Packaged sign-in window
+
+On 14 December 2026 we tested the [Windows executable](https://github.com/rstarway/Spotirust/commit/0c0487e2c152b82fb8fdbb16c9c9cd6dbd21911e) with empty profiles on private desktops. The first snapshot follows a restart with no pending link. The second follows 20 launches that passed a playlist link to the same window. We dismissed each link through Windows UI Automation. Playback stayed stopped at the checkpoints.
+
+| Copy | Private working set (MiB) | Total working set (MiB) | Private commit (MiB) | Idle CPU (% of one logical processor) |
+| --- | ---: | ---: | ---: | ---: |
+| ZIP, Russian | 66.68 → 66.86 | 140.34 → 140.79 | 126.04 → 126.12 | 0.00 → 0.31 |
+| Staged install, English | 66.54 → 66.86 | 140.04 → 140.62 | 125.02 → 125.23 | 0.00 → 0.00 |
+
+Private commit includes memory that may be on disk. Each CPU sample spans five seconds after a two-second settling period. The [first-run test](testing.md#packaged-first-run) uses a temporary portable profile for each copy and skips shell registration. The results describe a signed-out window under automation. They do not predict memory use during playback or establish long-term stability.
+
+## Large collections
+
+On Windows x64, hiding one track used to copy every loaded row in the playlist. Each row occupied 640 bytes before counting heap allocations for titles, artists and artwork URLs. For 10,000 loaded rows, the duplicate vector alone cost at least 6.10 MiB. The UI now checks visibility in the current playlist when preparing playback and drawing rows. A track stays available in other playlists.
+
+The app keeps up to two tables. Each table owns its filtered indices, playback positions and URI lists. Eviction drops the cache's references. An active playback queue can still own its copy of a shared reference. Liked Songs uses the account context when available and builds a fallback URI list only when necessary.
+
+### Filter timing
+
+On 16 December 2026 a local optimized Rust harness compared the filter loop from `f344b4f` with the reusable buffer on the same 10,000 rows from `make_large_tracks`. In the mixed case, every second track had a Russian title. Each round ran nine queries against each implementation, alternating which ran first. All result indices matched.
+
+| Track titles | Previous | Reusable buffer |
+| --- | ---: | ---: |
+| English | 2.85 ms | 0.54 ms |
+| English and Russian | 3.86 ms | 1.65 ms |
+
+Values are the median of 21 rounds, each averaged over nine queries. The harness measured filtering alone, excluding sorting, rendering, network requests and window events. These figures do not measure keypress latency or the process working set.
+
+## Repeated navigation without a renderer
+
+On 14 December 2026 the [Windows library test](https://github.com/rstarway/Spotirust/blob/fc8116d19d246221a4e18c9a5dbde26f70b13b31/src/demo.rs#L2676) ran 1,000 cycles in a separate process. Each cycle visited Home, a playlist, an artist, an album and Liked Songs ten times each. It rendered three egui frames per visit and recreated the UI context after each cycle. The mock player stayed paused. The table row cache reported zero retained bytes at every teardown.
+
+The table shows median **total working set** in the debug test process, measured immediately before and after dropping the UI. This test has no native window, GPU surface or tray icon. Use the [renderer measurements](https://github.com/rstarway/Spotirust/blob/main/docs/performance.md#what-stays-in-ram) for the cost of a rendered window.
+
+| Cycles | After navigation | After dropping the UI |
+| --- | ---: | ---: |
+| 1–100 | 70.81 MiB | 66.49 MiB |
+| 101–200 | 71.40 MiB | 67.26 MiB |
+| 401–500 | 72.08 MiB | 67.93 MiB |
+| 701–800 | 72.57 MiB | 68.33 MiB |
+| 901–1,000 | 72.28 MiB | 68.00 MiB |
+
+From cycles 101–200 to 901–1,000, the median changed by +0.88 MiB after navigation and +0.74 MiB after teardown. The full run covered 50,000 page visits and 150,000 frames. It cannot rule out leaks during longer playback or in a graphics driver.
+
+### After bounding the collection view cache
+
+On 16 December 2026 the same probe completed 1,000 cycles in the debug build with the `demo-memory` feature. All 1,000 teardowns left zero bytes in the table cache. The mock player remained paused. The table reports median total working set in MiB.
+
+| Cycles | After navigation | After dropping the UI |
+| --- | ---: | ---: |
+| 1–100 | 71.45 | 66.85 |
+| 101–200 | 72.29 | 67.26 |
+| 401–500 | 72.96 | 68.31 |
+| 701–800 | 73.38 | 67.94 |
+| 901–1,000 | 72.70 | 68.25 |
+
+The last block was 0.41 MiB above cycles 101–200 during navigation and 0.99 MiB above them after teardown. The probe ran alongside a release build. It checks cache lifetime under repeated navigation. It does not isolate a change in native window memory.
+
+Run the test alone so other tests cannot affect the process counters.
+
+```powershell
+cargo test --locked --no-default-features --features demo-memory --lib demo::tests::offline_navigation_memory_probe -- --ignored --exact --nocapture --test-threads=1
+```
