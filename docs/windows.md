@@ -9,7 +9,13 @@ Use **Ctrl+K** to find a command, playlist or artist. **Ctrl+M** toggles the flo
 
 ### Updates
 
-Under **Settings → About**, **Release notes** opens [Spotirust releases](https://github.com/rstarway/Spotirust/releases) and **Source code** opens the project repository. Install updates manually. For an installed copy, run the new Spotirust installer. For a portable copy, quit the app and extract the new archive to the same folder.
+**From Beta 1** — quit Spotirust from the tray, then run the Beta 2 installer once using the same Windows account. Leave your old installation in place. Setup finds its folder and keeps your sign-in, library cache and link choices. You can turn the Windows title bar back on by disabling **Custom title bar**.
+
+**Starting with Beta 2** — installed copies check [GitHub Releases](https://github.com/rstarway/Spotirust/releases) on launch and daily while running. Beta builds include newer prereleases. Spotirust verifies the publisher signature on the checksum list and the SHA-256 digest of the installer before applying it. The installer itself does not have a Windows Authenticode signature.
+
+When the download is ready, select the update indicator and **Restart to update**, or fully quit and reopen the player later. Closing to the tray keeps the current version running. The update helper backs up the executable and restores it if installation fails or the new version fails to confirm startup. This only rolls back the executable. It does not undo changes to the profile or installer inventory.
+
+Use **Settings → Updates** to turn off automatic checks or automatic installation. **Settings → About** includes a manual check. For the portable ZIP, quit Spotirust and extract the new archive manually.
 
 ### Graphics and startup
 
@@ -109,6 +115,14 @@ If you open a second copy, it shows the existing registration and lets you selec
 The router supports common desktop browsers including Chrome, Edge, Firefox, Brave and Vivaldi. Registration requires a supported browser for both protocols. If the previous browser fails to start, Spotirust asks before trying Edge. If neither browser can start, it offers to open Windows Default apps. Choose a browser for HTTP and HTTPS and click the link again. Unsupported pages such as an artist’s full discography stay in the browser. Choose your browser again in Windows before removing Spotirust or changing the browser used for forwarding. To register a different browser, remove Spotirust Links in the client and add it again after changing your defaults.
 
 Links inside a browser or an app with its own browser may never reach Windows. The router cannot handle those clicks. No browser extension is installed.
+
+**From an open browser tab**
+
+1. Choose Spotirust as the SPOTIFY handler in Windows.
+2. In Spotirust, open **Settings → Windows apps and links → Add a browser bookmark**. Drag the green button on the local setup page to your bookmarks bar.
+3. On an open.spotify.com track, album, artist, playlist, show or episode page, click the bookmark. Confirm the browser prompt if it appears. The bookmark sends the item ID and type to the Windows handler without tracking parameters. It does nothing on other domains.
+
+Some browsers or site security settings can block bookmark scripts. In that case paste the address into Spotirust search. To remove the shortcut, delete the bookmark in your browser.
 
 **Without routing**
 

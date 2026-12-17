@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotirust · Browser</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#fff;background:radial-gradient(ellipse at 50% 0,#12442b,transparent 65%),#0a0a0a;font:16px/1.5 system-ui;min-height:100vh;padding:7vh 18px}
+main{background:#151515;margin:auto;max-width:620px;border-radius:20px;padding:clamp(22px,6vw,48px)}
+b{color:#1ed760}h1{font-size:clamp(26px,5vw,36px);line-height:1.15}ol{padding-left:22px}li{margin:14px 0}
+a{display:inline-block;background:#1ed760;color:#000;font-weight:700;text-decoration:none;padding:13px 22px;border-radius:50px;cursor:grab}
+a:focus,a:hover{outline:2px solid white;outline-offset:4px}small{display:block;color:#b8b8b8;margin-top:22px}#msg{color:#ffcb86}
+</style>
+<main>
+<b>Spotirust</b>
+<h1>Open Spotify pages in the app</h1>
+<ol>
+<li>Show your bookmarks bar with <strong>Ctrl + Shift + B</strong> if hidden.</li>
+<li>Drag the green button below onto the bookmarks bar.</li>
+<li>Visit a track, artist, album, playlist, show or episode on open.spotify.com. Click the saved bookmark and confirm the browser prompt if asked.</li>
+</ol>
+<a id="bookmark" draggable="true">Open in Spotirust</a>
+<p id="msg" role="status"></p>
+<small>Choose Spotirust for SPOTIFY in Windows first. The bookmark reads only the current Spotify page address when clicked. No extension, clipboard access or background monitoring.</small>
+</main>
+<script>
+const ru = document.documentElement.lang === 'ru';
+const button = document.querySelector('#bookmark');
+if (ru) {
+  document.documentElement.lang = 'ru';
+  document.querySelector('h1').textContent = 'Открывай страницы Spotify в приложении';
+  document.querySelector('ol').innerHTML = '<li>Если панель закладок скрыта, нажми <strong>Ctrl + Shift + B</strong>.</li><li>Перетащи зелёную кнопку на панель закладок.</li><li>Открой трек, исполнителя, альбом, плейлист, подкаст или выпуск на open.spotify.com. Нажми сохранённую закладку и подтверди переход, если браузер спросит.</li>';
+  button.textContent = 'Открыть в Spotirust';
+  document.querySelector('small').textContent = 'Сначала выбери Spotirust для протокола SPOTIFY в Windows. Закладка читает только адрес текущей страницы Spotify при нажатии. Без расширения, доступа к буферу обмена и фонового наблюдения.';
+}
+function openSpotifyPage() {
+  if (location.origin !== 'https://open.spotify.com') return;
+  const path = location.pathname.replace(/^\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?/, '').replace(/\/$/, '');
+  const match = /^(track|album|artist|playlist|show|episode|prerelease)\/([a-zA-Z0-9]+)$/.exec(path);
+  if (match) location.href = 'spotify:' + match[1] + ':' + match[2];
+  else if (path === 'collection/tracks') location.href = 'spotify:collection:tracks';
+  else alert(navigator.language.startsWith('ru') ? 'Открой страницу трека, альбома или плейлиста.' : 'Open a track, album or playlist page.');
+}
+button.href = 'javascript:' + encodeURIComponent('(' + openSpotifyPage.toString() + ')()');
+button.onclick = e => {
+  e.preventDefault();
+  document.querySelector('#msg').textContent = ru ? 'Перетащи кнопку на панель закладок вверху браузера.' : 'Drag this button to the bookmarks bar at the top of your browser.';
+};
+</script>
+</html>

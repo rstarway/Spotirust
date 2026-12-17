@@ -25,7 +25,7 @@ pub use fastframe_update::{
     CHECK_INTERVAL, DownloadState, Installation, Kind, Manager, Prepared, Release, Source,
     Unsupported, Updater,
 };
-use fastframe_update::{MacConfig, ManagedUpdate, ReqwestTransport, UpdateConfig};
+use fastframe_update::{ManagedUpdate, ReqwestTransport, UpdateConfig};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -39,25 +39,30 @@ type UpdaterCache = Mutex<Option<(crate::settings::ProxyConfig, Updater)>>;
 static UPDATER: UpdaterCache = Mutex::new(None);
 
 pub const CONFIG: UpdateConfig = UpdateConfig {
-    macos: MacConfig {
-        bundle_ids: &["rocks.spotifast.Spotifast"],
-        executable_names: &["Spotifast"],
-        legacy_bundle_names: &[],
-    },
-    // Releases publish an Ed25519 signature for checksums.txt. Require it
-    // before downloading an update, using the release workflow's public key.
-    publisher_key: Some(include_str!("../assets/update-public-key.hex")),
-    // Releases build their AppImages before publishing, so the signed
-    // checksums.txt lists them (#737): an AppImage replaces itself with the
-    // next one.
-    appimage: true,
-    ..UpdateConfig::new(
-        "crmne/spotifast",
-        "Spotifast",
-        "spotifast",
-        env!("CARGO_PKG_VERSION"),
-    )
+    publisher_key: Some(include_str!("../assets/spotirust-update-key.hex")),
+    prereleases: fastframe_update::Prereleases::WhenRunningPrerelease,
+    ..UpdateConfig::new("rstarway/Spotirust", "Spotirust", "spotirust", VERSION)
 };
+
+/// Only Inno installations can accept a silent upgrade. Never install over
+/// an extracted ZIP, a development build or a portable testing profile.
+pub fn installed() -> bool {
+    static INSTALLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *INSTALLED.get_or_init(|| {
+        cfg!(windows)
+            && std::env::current_exe().is_ok_and(|exe| {
+                exe.file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("Spotirust.exe"))
+                    && exe.parent().is_some_and(|dir| {
+                        !dir.join("spotifast-portable.txt").exists()
+                            && !dir.join("spotirust-portable.txt").exists()
+                            && fastframe_dirs::marker(dir, "spotirust", "installer", |p| {
+                                std::fs::read_to_string(p).ok()
+                            })
+                    })
+            })
+    })
+}
 
 /// An updater on Spotifast's HTTP client, through the configured proxy.
 pub fn updater(proxy: &crate::settings::ProxyConfig) -> anyhow::Result<Updater> {
@@ -436,12 +441,18 @@ mod tests {
         CONFIG.validate().unwrap();
     }
 
-    /// An AppImage may replace itself only because the release workflow
-    /// builds the AppImages into the signed checksums.txt;
-    /// packaging/test-release-names.py checks that side.
     #[test]
-    fn appimages_update_themselves() {
-        const { assert!(CONFIG.appimage) };
+    fn beta_updates_use_only_the_spotirust_channel() {
+        assert_eq!(CONFIG.repository, "rstarway/Spotirust");
+        assert_eq!(CONFIG.slug, "spotirust");
+        assert_ne!(
+            CONFIG.publisher_key.unwrap().trim(),
+            include_str!("../assets/update-public-key.hex").trim()
+        );
+        assert_eq!(
+            offer("0.1.0-beta.3", true, Some("0.1.0-beta.2")),
+            Offer::Automatic
+        );
     }
 
     /// A start with nothing downloaded starts as usual.

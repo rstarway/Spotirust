@@ -184,6 +184,7 @@ def main(dist, stage=None):
             archive.extractall(portable)
         verify_payload(portable, expected)
         installer_files = {**expected, "spotifast.ico": HERE / "spotifast.ico"}
+        installer_files["spotirust-installer.txt"] = HERE / "spotirust-installer.txt"
         setup["verify_installer"](dist / "Spotirust-Setup.exe", work, installer_files)
         verify_cli(binary, version)
         verify_cli(portable / binary.name, version)

@@ -452,3 +452,16 @@ Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Us
 - `installer_preview` renders the final wizard page using Inno Setup 6 and the isolated registration fixture. It supplies the answer to the link prompt, leaves the launch checkbox clear and never opens Settings.
 - `link_status` reads the effective Windows handlers for HTTP, HTTPS and Spotify and checks for the saved browser executables. It returns no local paths and launches nothing. An executable on disk does not guarantee a successful launch.
 - `verify_handoff` checks the current `dist/Spotirust.exe` against a disposable receiver. Build the Windows package first. This checks navigation after the player receives a URL. It does not change Windows defaults or click a link in Discord.
+
+## Windows update releases
+
+Use a fresh build directory for each release. After the packaged first-run test, run
+`python packaging/windows/test-spotirust-upgrade.py <beta1-exe> <candidate-exe>`
+from a checkout with the Beta 1 commit. The test compiles isolated installers with a random AppId and temporary shortcut locations. It installs Beta 1 to a custom directory and upgrades without passing a destination.
+
+On the publisher's Windows account, use Python with pywin32 and cryptography.
+Run `python packaging/windows/sign-update.py --dist <build-directory>` after verifying the build. The Ed25519 private key is protected by Windows DPAPI outside the checkout. Never replace the public key without an update signed by the previous key that establishes trust in its successor.
+
+Build `cargo build --locked --no-default-features --example windows_update_probe`. Copy the example to an empty temporary folder as `Spotirust.exe` with `packaging/windows/spotirust-installer.txt` beside it. Run the copy with the absolute path to the `signed` folder. This stages a verified download without launching the installer and checks rejection of altered signatures, manifests and payloads.
+
+Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.

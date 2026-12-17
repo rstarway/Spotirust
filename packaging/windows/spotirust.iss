@@ -11,8 +11,11 @@
 AppId={{8F6D7B3C-2E94-4A11-9D3E-6B9F2E4A10C9}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-VersionInfoVersion={#MyAppVersion}
-VersionInfoProductVersion={#MyAppVersion}
+#define NumericVersion GetVersionNumbersString("..\..\target\release\spotifast.exe")
+VersionInfoVersion={#NumericVersion}
+VersionInfoProductVersion={#NumericVersion}
+UsePreviousAppDir=yes
+DisableDirPage=auto
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
@@ -105,7 +108,7 @@ english.RestorePlayer=If you chose Spotirust for SPOTIFY in Windows, you can sel
 russian.ReturnToRemoval=Вернитесь сюда после выбора в Windows. Нажмите «ОК», чтобы продолжить удаление, или «Отмена», чтобы остановиться.
 english.ReturnToRemoval=Return here after making your choice in Windows. Select OK to continue removal or Cancel to stop.
 [Tasks]
-Name: "desktopicon"; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Check: OfferDesktopIcon; Description: "{cm:TaskDesktop}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "keepintegration"; Description: "{cm:TaskKeep}"; GroupDescription: "{cm:Integration}"; Check: WizardSilent; Flags: exclusive
 Name: "spotifyproto"; Description: "{cm:TaskProtocol}"; GroupDescription: "{cm:Integration}"; Check: WizardSilent; Flags: exclusive unchecked
 Name: "replacespotify"; Description: "{cm:TaskReplace}"; GroupDescription: "{cm:Integration}"; Check: WizardSilent; Flags: exclusive unchecked
@@ -114,6 +117,7 @@ Name: "replacespotify"; Description: "{cm:TaskReplace}"; GroupDescription: "{cm:
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\target\release\spotifast.exe"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
+Source: "spotirust-installer.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "spotifast.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
@@ -169,6 +173,12 @@ begin
     Result := #13#10 + Uppercase(Scheme) + ' → ' + Name;
 end;
 
+// An upgrade leaves existing shortcuts alone, including a deleted icon.
+function OfferDesktopIcon: Boolean;
+begin
+  Result := not FileExists(ExpandConstant('{app}\{#MyAppExeName}'));
+end;
+
 // The packaging script checks the exact compressed files. Exit before
 // creating the wizard, writing settings or launching any payload.
 procedure CheckPayload(const Name: String);
@@ -185,6 +195,7 @@ begin
   CheckPayload('LICENSE.txt');
   CheckPayload('THIRD-PARTY-NOTICES.txt');
   CheckPayload('{#MyAppExeName}');
+  CheckPayload('spotirust-installer.txt');
   CheckPayload('spotifast.ico');
 end;
 

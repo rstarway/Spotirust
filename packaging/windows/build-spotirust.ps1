@@ -120,6 +120,7 @@ try {
         'THIRD-PARTY-NOTICES.txt' = (Get-FileHash -LiteralPath $notices).Hash
     }
     Test-SpotirustArchive -Archive $archive -Expected $expected
+    $expected['spotirust-installer.txt'] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'spotirust-installer.txt')).Hash
     $expected['spotifast.ico'] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'spotifast.ico')).Hash
     Test-SpotirustInstaller -Setup $setup -Expected $expected
     Write-Output 'Verified installer and ZIP contents against the build.'

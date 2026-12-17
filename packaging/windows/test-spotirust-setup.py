@@ -45,7 +45,7 @@ def stage(work, app, scope, *, payload_only=None):
                     dest / "spotifast.exe")
     for name in ("LICENSE", "THIRD-PARTY-NOTICES.txt"):
         shutil.copyfile(ROOT / name, work / name)
-    for asset in ("spotifast.ico", "spotify_icon.png"):
+    for asset in ("spotifast.ico", "spotify_icon.png", "spotirust-installer.txt"):
         shutil.copyfile(WINDOWS / asset, win / asset)
     src = (WINDOWS / "spotirust.iss").read_text(encoding="utf-8-sig")
     # Only a fresh, accepted installation may offer an automatic handoff.
@@ -69,6 +69,7 @@ def stage(work, app, scope, *, payload_only=None):
         # A first-run fixture installs the actual executable. Never run
         # its integration commands during installation or removal.
         code = ""
+        before = before.replace(" Check: OfferDesktopIcon;", "")
     replacements = {
         "AppId": "SpotirustQA-" + app.name[-32:],
         "DefaultDirName": str(app),
@@ -80,6 +81,8 @@ def stage(work, app, scope, *, payload_only=None):
         key = line.partition("=")[0]
         if key in replacements:
             line = key + "=" + replacements.pop(key)
+        if line.startswith("#define NumericVersion "):
+            line = '#define NumericVersion "0.1.0.0"'
         if line.startswith("#define MyAppVersion "):
             line = '#define MyAppVersion "0.1.0"'
         out.append(line)
@@ -231,6 +234,7 @@ def exercise(root, setup, app):
         (app / "LICENSE.txt", ROOT / "LICENSE"),
         (app / "THIRD-PARTY-NOTICES.txt", ROOT / "THIRD-PARTY-NOTICES.txt"),
         (app / "spotifast.ico", WINDOWS / "spotifast.ico"),
+        (app / "spotirust-installer.txt", WINDOWS / "spotirust-installer.txt"),
     )
 
     # Verify the installer itself without entering the installation path.

@@ -3132,21 +3132,20 @@ impl App {
     fn handle_backend_events(&mut self, events: Vec<Event>) {
         for event in events {
             // Offline, as in demo mode, disk-only audio clearing, colours
-            // read from cover art and local update checks still come through.
+            // read from cover art and in-flight update results still come through.
             if self.offline
                 && !matches!(
                     &event,
                     Event::Accent { .. } | Event::AudioCacheCleared(_) | Event::ArtCacheCleared(_)
                 )
-                && (self.update_source.is_github()
-                    || !matches!(
-                        &event,
-                        Event::UpdateChecked { .. }
-                            | Event::UpdateSupport(_)
-                            | Event::UpdateProgress { .. }
-                            | Event::UpdateDownloaded(_)
-                            | Event::UpdateInstalling(_)
-                    ))
+                && !matches!(
+                    &event,
+                    Event::UpdateChecked { .. }
+                        | Event::UpdateSupport(_)
+                        | Event::UpdateProgress { .. }
+                        | Event::UpdateDownloaded(_)
+                        | Event::UpdateInstalling(_)
+                )
             {
                 continue;
             }
@@ -4012,6 +4011,17 @@ impl App {
                         .collect();
                     for id in artists {
                         self.request_artist_top_tracks(&id);
+                    }
+                    if let Page::Artist(id) = self.page().clone()
+                        && let Some(page) = self.artist_pages.get_mut(&id)
+                        && let Some(list) = page.albums.get_mut(page.filter.groups())
+                        && list.items.is_empty()
+                        && list.error.is_some()
+                        && !list.loading
+                    {
+                        list.reset();
+                        let filter = page.filter;
+                        self.load_artist_albums(&id, filter);
                     }
                     // The session reads Spotify's own feed of new releases,
                     // which the Web API stand-in only approximates.
@@ -7329,6 +7339,7 @@ impl App {
         if !list.loaded_once && list.can_load_more() {
             list.loading = true;
             self.backend.api(ApiRequest::ArtistAlbums {
+                full_catalog: false,
                 id: id.to_string(),
                 groups: filter.groups().to_string(),
                 offset: 0,
@@ -9616,7 +9627,9 @@ impl App {
                 }
                 let changed = result.is_ok();
                 self.home.refresh_failed |= !changed;
-                self.home.new_releases.refresh(result);
+                self.home
+                    .new_releases
+                    .refresh(result.map_err(|error| friendly_api_error(self.locale, &error)));
                 if self.home.new_releases_loading {
                     self.home.new_releases_loading = false;
                     self.home_answered(changed);
@@ -10654,6 +10667,7 @@ impl App {
                 }
             }
             ApiResponse::ArtistAlbums {
+                preview,
                 id,
                 groups,
                 offset,
@@ -10665,7 +10679,15 @@ impl App {
                 if let Some(page) = self.artist_pages.get_mut(&id) {
                     let list = page.albums.entry(groups).or_default();
                     match result {
-                        Ok(albums) => list.absorb(offset, albums),
+                        Ok(albums) => {
+                            list.absorb(offset, albums);
+                            if preview {
+                                // Replace the overview from catalog offset zero.
+                                // The two sources do not share an ordering.
+                                list.next_offset = Some(0);
+                                list.total = None;
+                            }
+                        }
                         Err(error) => list.fail(friendly_api_error(self.locale, &error)),
                     }
                 }
@@ -14735,8 +14757,12 @@ impl App {
                 let list = page.albums.entry(groups.clone()).or_default();
                 if let Some(offset) = list.next_offset.filter(|_| list.can_load_more()) {
                     list.loading = true;
-                    self.backend
-                        .api(ApiRequest::ArtistAlbums { id, groups, offset });
+                    self.backend.api(ApiRequest::ArtistAlbums {
+                        full_catalog: !list.items.is_empty() || offset > 0,
+                        id,
+                        groups,
+                        offset,
+                    });
                 }
             }
             Action::SetDiscographyFilter { artist_id, filter } => {
@@ -15717,10 +15743,9 @@ impl App {
         }
     }
 
-    /// Only the local demo feed supports in-app updates. The inherited
-    /// GitHub feed and its signing key belong to Spotifast.
+    /// Demo feeds are isolated from the installed Windows channel.
     pub(crate) fn supports_in_app_updates(&self) -> bool {
-        !self.update_source.is_github()
+        !self.update_source.is_github() || crate::updates::installed()
     }
 
     fn check_for_updates(&mut self, manual: bool) {
@@ -17209,7 +17234,16 @@ fn friendly_page_error(locale: Locale, error: &crate::api::ApiError) -> String {
 }
 
 fn friendly_api_error(locale: Locale, error: &crate::api::ApiError) -> String {
-    if error.is_network() {
+    if matches!(
+        error,
+        crate::api::ApiError::QuotaExhausted | crate::api::ApiError::RateLimited
+    ) {
+        if locale == Locale::Russian {
+            "Spotify временно ограничил запросы. Попробуй позже.".into()
+        } else {
+            "Spotify has temporarily limited requests. Try again later.".into()
+        }
+    } else if error.is_network() {
         gettext(locale, "Network connection error. Check your connection.").into_owned()
     } else {
         error.to_string()
@@ -31690,6 +31724,34 @@ mod tests {
     }
 
     #[test]
+    fn catalog_quota_keeps_the_artist_preview_until_a_full_page_arrives() {
+        use crate::api::models::Page as ApiPage;
+        let mut app = headless_app();
+        app.artist_pages
+            .insert("artist".into(), ArtistPage::default());
+        let reply = |preview, result| ApiResponse::ArtistAlbums {
+            id: "artist".into(),
+            groups: "album".into(),
+            preview,
+            offset: 0,
+            result,
+        };
+        let early = web_album("spotify:album:first", "album", Some("album"));
+        app.handle_api(reply(true, Ok(ApiPage::whole(vec![early.clone()]))));
+        app.handle_api(reply(false, Err(crate::api::ApiError::QuotaExhausted)));
+        let list = &app.artist_pages["artist"].albums["album"];
+        assert_eq!(list.items[0].uri, early.uri);
+        assert!(list.can_load_more());
+        assert_eq!(list.next_offset, Some(0));
+        let full = web_album("spotify:album:other", "album", Some("album"));
+        app.handle_api(reply(false, Ok(ApiPage::whole(vec![full, early]))));
+        let list = &app.artist_pages["artist"].albums["album"];
+        assert_eq!(list.items.len(), 2);
+        assert!(list.is_complete());
+        assert!(list.error.is_none());
+    }
+
+    #[test]
     fn precise_album_types_are_requested_only_for_web_singles_and_once_per_uri() {
         use crate::api::models::{Page as ApiPage, SavedAlbum};
 
@@ -31734,6 +31796,7 @@ mod tests {
         app.artist_pages
             .insert("artist".into(), ArtistPage::default());
         app.handle_api(ApiResponse::ArtistAlbums {
+            preview: false,
             id: "artist".into(),
             groups: "album,single,compilation,appears_on".into(),
             offset: 0,

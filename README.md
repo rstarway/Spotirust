@@ -21,9 +21,11 @@
 
 ## Download for Windows x64
 
-**[Installer](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.1/Spotirust-0.1.0-Windows-x64-Setup.exe)** · [Portable ZIP](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.1/Spotirust-0.1.0-Windows-x64-Portable.zip) · [Checksums](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.1/SHA256SUMS.txt) · [Beta 1 release notes](https://github.com/rstarway/Spotirust/releases/tag/v0.1.0-beta.1)
+**[Installer](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2/spotirust-v0.1.0-beta.2-x86_64-pc-windows-msvc-setup.exe)** · [Portable ZIP](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2/spotirust-v0.1.0-beta.2-x86_64-pc-windows-msvc.zip) · [Checksums](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2/checksums.txt) · [Beta 2 release notes](https://github.com/rstarway/Spotirust/releases/tag/v0.1.0-beta.2)
 
-This unsigned beta requires Spotify Premium and a registration for your account. Read [first sign-in](#first-sign-in) before installing. Spotirust is an independent fork of [Spotifast](https://github.com/crmne/spotifast).
+**Coming from Beta 1?** Quit Spotirust from the tray and run Setup once. It upgrades the existing installation. Starting with Beta 2, installed copies can [download and apply verified updates](docs/windows.md#updates). ZIP users update manually.
+
+The installer has no Windows Authenticode signature. This beta requires Spotify Premium and a registration for your account. Read [first sign-in](#first-sign-in) before installing. Spotirust is an independent fork of [Spotifast](https://github.com/crmne/spotifast).
 
 ## Why Spotirust
 

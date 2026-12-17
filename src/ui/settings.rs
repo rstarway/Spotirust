@@ -1116,13 +1116,29 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         };
         if needle.is_empty()
             || title.to_lowercase().contains(&needle)
-            || "spotify: spotirust discord router browser браузер ссылки маршрутизатор протокол основной плеер по умолчанию default player"
+            || "spotify: spotirust discord router browser bookmark закладка закладки браузер ссылки маршрутизатор протокол основной плеер по умолчанию default player"
                 .contains(&needle)
         {
             any_visible = true;
             section(ui, &palette, title, |ui| {
                 windows_links(app, ui, false);
                 ui.add_space(10.0);
+                let ru = locale == crate::i18n::Locale::Russian;
+                let label = if ru { "Добавить закладку для браузера" } else { "Add a browser bookmark" };
+                if theme::link(ui, label, theme::medium(14.0), palette.accent).clicked() {
+                    let path = app.dirs.cache.join("spotirust-browser.html");
+                    let mut html = include_str!("../../packaging/windows/browser.html").to_owned();
+                    if ru {
+                        html = html.replacen("lang=\"en\"", "lang=\"ru\"", 1);
+                    }
+                    if fastframe_file::write(&path, html).is_ok()
+                        && let Some(file) = path.to_str()
+                    {
+                        app.actions.push(Action::OpenUrl(file.to_owned()));
+                    } else {
+                        app.toast_error(if ru { "Не удалось создать страницу закладки." } else { "Could not create the bookmark page." });
+                    }
+                }
             });
         }
     }

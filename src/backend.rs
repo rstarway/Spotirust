@@ -364,6 +364,7 @@ pub enum ApiRequest {
         generation: u64,
     },
     ArtistAlbums {
+        full_catalog: bool,
         id: String,
         groups: String,
         offset: u32,
@@ -636,6 +637,7 @@ pub enum ApiResponse {
         result: ApiResult<Vec<Track>>,
     },
     ArtistAlbums {
+        preview: bool,
         id: String,
         groups: String,
         offset: u32,
@@ -5604,21 +5606,22 @@ async fn followed_artist_releases(api: &ApiGateway) -> ApiResult<Vec<Album>> {
     artists.truncate(crate::new_releases::FALLBACK_ARTISTS);
     let catalog = api.client_for(Operation::Catalog).await?;
     let _permit = catalog.background_permit().await;
-    let mut reads = tokio::task::JoinSet::new();
-    for artist in artists {
-        let catalog = Arc::clone(&catalog);
-        reads.spawn(async move {
-            catalog
-                .artist_albums(&artist.id, "album,single", 0, NEW_RELEASES_PER_ARTIST)
-                .await
-        });
-    }
+    // Stop scheduling work on a quota or login error instead of starting
+    // up to 50 catalog requests at once.
+    use futures_util::{StreamExt as _, stream};
+    let mut reads = stream::iter(artists)
+        .map(|artist| {
+            let catalog = Arc::clone(&catalog);
+            async move {
+                catalog
+                    .artist_albums(&artist.id, "album,single", 0, NEW_RELEASES_PER_ARTIST)
+                    .await
+            }
+        })
+        .buffer_unordered(3);
     let mut pages = Vec::new();
     let mut failure = None;
-    while let Some(joined) = reads.join_next().await {
-        let Ok(result) = joined else {
-            continue;
-        };
+    while let Some(result) = reads.next().await {
         match result {
             Ok(page) => pages.push(page.items),
             // One artist gone answers alone; a rate limit, quota or lost
@@ -5627,7 +5630,6 @@ async fn followed_artist_releases(api: &ApiGateway) -> ApiResult<Vec<Album>> {
                 let stop = !matches!(error, ApiError::Status { .. } | ApiError::Decode(_));
                 failure.get_or_insert(error);
                 if stop {
-                    reads.abort_all();
                     break;
                 }
             }
@@ -6240,7 +6242,10 @@ async fn handle(
             result: routed!(artist_top_tracks(&id)),
             id,
         },
-        ApiRequest::ArtistAlbums { id, groups, offset } => ApiResponse::ArtistAlbums {
+        ApiRequest::ArtistAlbums {
+            id, groups, offset, ..
+        } => ApiResponse::ArtistAlbums {
+            preview: false,
             result: routed!(artist_albums(&id, &groups, offset, 50)),
             id,
             groups,
@@ -6673,7 +6678,12 @@ fn session_read(request: &ApiRequest) -> Option<SessionRead<'_>> {
     Some(match request {
         ApiRequest::RelatedArtists { id } => SessionRead::RelatedArtists { id },
         ApiRequest::ArtistTopTracks { id, .. } => SessionRead::ArtistTop { id },
-        ApiRequest::ArtistAlbums { id, groups, offset } => SessionRead::ArtistAlbums {
+        ApiRequest::ArtistAlbums {
+            id,
+            groups,
+            offset,
+            full_catalog: false,
+        } => SessionRead::ArtistAlbums {
             id,
             groups,
             offset: *offset,
@@ -6697,7 +6707,7 @@ fn session_read(request: &ApiRequest) -> Option<SessionRead<'_>> {
 enum SessionAnswer {
     RelatedArtists(ApiResult<Vec<Artist>>),
     ArtistTop(ApiResult<Vec<Track>>),
-    ArtistAlbums(ApiResult<Page<Album>>),
+    ArtistAlbums(ApiResult<session_reads::ArtistReleases>),
     Header(Box<ApiResult<Playlist>>),
     Rows(ApiResult<Page<PlaylistItem>>),
     Library(ApiResult<Vec<Playlist>>),
@@ -6720,14 +6730,18 @@ fn session_response(request: &ApiRequest, answer: SessionAnswer) -> Option<ApiRe
                 result,
             }
         }
-        (ApiRequest::ArtistAlbums { id, groups, offset }, SessionAnswer::ArtistAlbums(result)) => {
-            ApiResponse::ArtistAlbums {
-                id: id.clone(),
-                groups: groups.clone(),
-                offset: *offset,
-                result,
-            }
-        }
+        (
+            ApiRequest::ArtistAlbums {
+                id, groups, offset, ..
+            },
+            SessionAnswer::ArtistAlbums(result),
+        ) => ApiResponse::ArtistAlbums {
+            preview: result.as_ref().is_ok_and(|r| r.preview),
+            id: id.clone(),
+            groups: groups.clone(),
+            offset: *offset,
+            result: result.map(|r| r.page),
+        },
         (ApiRequest::Playlist { id, generation }, SessionAnswer::Header(result)) => {
             ApiResponse::Playlist {
                 id: id.clone(),

@@ -372,16 +372,19 @@ pub struct Settings {
     /// menu-bar app, whose menu-bar icon is the way back (#837).
     pub mac_show_in_dock: bool,
     /// Ask GitHub once a day whether a newer release exists.
+    #[serde(rename = "spotirust_check_for_updates")]
     pub check_for_updates: bool,
     /// A newer release on the same major version downloads in the
     /// background and installs at the next start (fastframe-update's
     /// `policy`). Replaces `download_updates_automatically`, which only
     /// downloaded and was off by default; that key is no longer read, so
     /// every copy starts with this on.
+    #[serde(rename = "spotirust_update_automatically")]
     pub update_automatically: bool,
     /// The newest version that ran on this computer, so a person who went
     /// back to an older one is not updated past it on its own.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "spotirust_newest_run")]
     pub newest_run: Option<String>,
     /// Context URIs and the local Liked Songs key, in pin order.
     pub pinned_contexts: Vec<String>,
@@ -557,7 +560,7 @@ impl Default for Settings {
             tray_icon: TrayIcon::Colour,
             mac_notch_widget: false,
             mac_show_in_dock: true,
-            check_for_updates: false,
+            check_for_updates: true,
             update_automatically: true,
             newest_run: None,
             pinned_contexts: Vec::new(),

@@ -134,11 +134,9 @@ fn query() -> serde_json::Value {
 /// such as episodes or event notices, are passed over; an answer without the
 /// feed at all is an error rather than an empty shelf.
 fn parse(body: &serde_json::Value) -> Result<Vec<Album>, ApiError> {
-    if body.get("errors").is_some_and(|errors| {
+    let incomplete = body.get("errors").is_some_and(|errors| {
         !errors.is_null() && errors.as_array().is_none_or(|errors| !errors.is_empty())
-    }) {
-        return Err(response_error());
-    }
+    });
     let items = body
         .pointer("/data/whatsNewFeedItems/items")
         .and_then(|items| items.as_array())
@@ -160,6 +158,9 @@ fn parse(body: &serde_json::Value) -> Result<Vec<Album>, ApiError> {
         {
             albums.push(album);
         }
+    }
+    if incomplete && albums.is_empty() {
+        return Err(response_error());
     }
     Ok(newest_first(albums))
 }
@@ -317,6 +318,20 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_partial_feed_keeps_usable_releases_but_not_a_false_empty() {
+        let album = feed_item(
+            "spotify:album:3333333333333333333333",
+            "Release",
+            "ALBUM",
+            "2026-10-02T00:00:00Z",
+        );
+        let mut feed = json!({"errors":[{"message":"missing artwork"}],"data":{"whatsNewFeedItems":{"items":[null,album]}}});
+        assert_eq!(parse(&feed).unwrap()[0].name, "Release");
+        feed["data"]["whatsNewFeedItems"]["items"] = json!([]);
+        assert!(parse(&feed).is_err());
     }
 
     #[test]

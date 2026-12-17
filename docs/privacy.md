@@ -4,6 +4,7 @@ Spotirust uses your Spotify account to show your library and control playback. T
 
 ## What leaves your PC
 
+- **GitHub** receives version checks and update downloads from installed Windows copies starting with Beta 2. Requests include your IP address and app version. Turn off automatic checks and installation under **Settings → Updates**. See [Windows updates](windows.md#updates).
 - **Spotify** handles sign-in in your browser. The Windows setup assistant can inspect the active Spotify developer page in Chrome or Edge, fill empty fields and read the saved application's public ID from the address. You decide whether to accept the terms and save. You can [set up manually](windows.md#personal-setup-on-windows) instead.
 - **Spotify and its media hosts** receive requests for your profile, library, searches, artwork, available devices and playback. Changes you make to playlists or saved tracks can appear on other devices connected to your account.
 - **Spotirust Links** is optional on Windows. If you choose it for HTTP or HTTPS, Windows passes all external addresses for that protocol to the router. It checks them locally, sends supported Spotify destinations to the player and passes other sites to your previous browser. It saves browser identifiers for forwarding. To disable it, [choose your browser again](windows.md#opening-a-link-from-discord).

@@ -119,7 +119,7 @@ pub async fn artist_albums(
     id: &str,
     groups: &str,
     offset: u32,
-) -> Result<Page<Album>, Failure> {
+) -> Result<ArtistReleases, Failure> {
     if offset > 0 {
         return Err(Failure::Retry(anyhow::anyhow!(
             "artist overview has no cursor"
@@ -148,97 +148,87 @@ pub async fn artist_albums(
         .await
         .map_err(|e| Failure::Retry(e.into()))?;
 
-    let _disc = body
-        .pointer("/data/artistUnion/discography")
-        .ok_or_else(|| Failure::Retry(anyhow::anyhow!("missing artist discography")))?;
+    parse_artist_releases(&body, id, groups)
+}
+
+#[derive(Debug)]
+pub struct ArtistReleases {
+    pub page: Page<Album>,
+    pub preview: bool,
+}
+
+fn parse_artist_releases(
+    body: &serde_json::Value,
+    id: &str,
+    groups: &str,
+) -> Result<ArtistReleases, Failure> {
+    let uri = format!("spotify:artist:{id}");
     let artist_name = body
         .pointer("/data/artistUnion/profile/name")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("")
-        .to_string();
-
-    let want_album = groups.contains("album");
-    let want_single = groups.contains("single");
-    let want_comp = groups.contains("compilation");
-    let want_appears_on = groups.contains("appears_on");
-
-    // Pathfinder stores `appears_on` under `/data/artistUnion/relatedContent/appearsOn/items`,
-    // separate from `/data/artistUnion/discography/{albums,singles,compilations}`.
-    let mut section_ptrs: Vec<(&str, &str)> = Vec::new();
-    if want_album {
-        section_ptrs.push(("/data/artistUnion/discography/albums/items", "album"));
-    }
-    if want_single {
-        section_ptrs.push(("/data/artistUnion/discography/singles/items", "single"));
-    }
-    if want_comp {
-        section_ptrs.push((
-            "/data/artistUnion/discography/compilations/items",
-            "compilation",
-        ));
-    }
-    if want_appears_on {
-        section_ptrs.push((
-            "/data/artistUnion/relatedContent/appearsOn/items",
-            "appears_on",
-        ));
-    }
-    if section_ptrs.is_empty() {
-        section_ptrs.push(("/data/artistUnion/discography/albums/items", "album"));
-        section_ptrs.push(("/data/artistUnion/discography/singles/items", "single"));
-        section_ptrs.push((
-            "/data/artistUnion/discography/compilations/items",
-            "compilation",
-        ));
-    }
-
+        .unwrap_or_default();
+    let mut preview = false;
     let mut items = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    for (ptr, group_name) in section_ptrs {
-        let Some(entries) = body.pointer(ptr).and_then(serde_json::Value::as_array) else {
-            return Err(Failure::Retry(anyhow::anyhow!(
-                "artist overview omitted {group_name}"
-            )));
+    for group_name in groups.split(',') {
+        let path = match group_name {
+            "album" => "/data/artistUnion/discography/albums",
+            "single" => "/data/artistUnion/discography/singles",
+            "compilation" => "/data/artistUnion/discography/compilations",
+            "appears_on" => "/data/artistUnion/relatedContent/appearsOn",
+            _ => continue,
         };
-        let section = ptr.trim_end_matches("/items");
-        if body
-            .pointer(section)
+        let section = body.pointer(path);
+        let entries = section
+            .and_then(|v| v.get("items"))
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice);
+        let total = section
             .and_then(|v| v.get("totalCount"))
-            .and_then(|v| v.as_u64())
-            .is_some_and(|n| n > entries.len() as u64)
-        {
-            // Never mix overview ordering with Web API offsets. Let the
-            // existing quota-aware router paginate this entire category.
-            return Err(Failure::Retry(anyhow::anyhow!(
-                "partial {group_name} overview"
-            )));
-        }
-        for entry in entries {
+            .and_then(serde_json::Value::as_u64);
+        preview |=
+            entries.is_none() || total.is_none_or(|n| n > entries.unwrap_or_default().len() as u64);
+        let entries = entries.unwrap_or_default();
+        let latest = body
+            .pointer("/data/artistUnion/discography/latest")
+            .filter(|release| {
+                release
+                    .get("type")
+                    .and_then(serde_json::Value::as_str)
+                    .is_some_and(|kind| {
+                        kind.eq_ignore_ascii_case(group_name)
+                            || (group_name == "single" && kind.eq_ignore_ascii_case("EP"))
+                    })
+            });
+        for entry in entries.iter().chain(latest) {
             let releases = entry
                 .pointer("/releases/items")
                 .and_then(serde_json::Value::as_array);
-            let iter: Vec<&serde_json::Value> = match releases {
-                Some(list) => list.iter().collect(),
-                None => vec![entry],
-            };
-            for rel in iter {
+            let releases = releases.map_or(std::slice::from_ref(entry), Vec::as_slice);
+            preview |= releases.is_empty();
+            for rel in releases {
                 let Some(rel_uri) = rel.get("uri").and_then(serde_json::Value::as_str) else {
+                    preview = true;
                     continue;
                 };
-                let rel_id = rel
-                    .get("id")
-                    .and_then(serde_json::Value::as_str)
-                    .or_else(|| rel_uri.rsplit(':').next())
-                    .unwrap_or("")
-                    .to_string();
-                if rel_id.is_empty() || !seen.insert(rel_id.clone()) {
+                let Some(rel_id) = rel_uri
+                    .strip_prefix("spotify:album:")
+                    .filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_alphanumeric()))
+                else {
+                    preview = true;
                     continue;
-                }
-                let name = rel
+                };
+                let Some(name) = rel
                     .get("name")
                     .and_then(serde_json::Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
+                    .filter(|v| !v.trim().is_empty())
+                else {
+                    preview = true;
+                    continue;
+                };
+                if !seen.insert(rel_id) {
+                    continue;
+                }
                 let album_type = rel
                     .get("type")
                     .and_then(serde_json::Value::as_str)
@@ -278,9 +268,9 @@ pub async fn artist_albums(
                     .and_then(|v| u32::try_from(v).ok())
                     .unwrap_or(0);
                 items.push(Album {
-                    id: rel_id,
+                    id: rel_id.to_string(),
                     uri: rel_uri.to_string(),
-                    name,
+                    name: name.to_string(),
                     album_type: Some(album_type),
                     album_group: Some(group_name.to_string()),
                     release_date,
@@ -288,7 +278,7 @@ pub async fn artist_albums(
                     artists: vec![ArtistRef {
                         id: Some(id.to_string()),
                         uri: Some(uri.clone()),
-                        name: artist_name.clone(),
+                        name: artist_name.to_owned(),
                     }],
                     images,
                     ..Default::default()
@@ -296,13 +286,13 @@ pub async fn artist_albums(
             }
         }
     }
-    let total = items.len() as u32;
-    Ok(Page {
-        items,
-        total,
-        limit: 50,
-        offset: 0,
-        next: None,
+    if preview && items.is_empty() {
+        return Err(Failure::Retry(anyhow::anyhow!("missing artist releases")));
+    }
+    items.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+    Ok(ArtistReleases {
+        page: Page::whole(items),
+        preview,
     })
 }
 
@@ -2282,6 +2272,31 @@ fn iso8601(timestamp_ms: i64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn artist_preview_keeps_partial_sections_and_latest_without_duplicates() {
+        let latest = serde_json::json!({"uri":"spotify:album:latest","type":"SINGLE","name":"New","date":{"year":2026}});
+        let body = serde_json::json!({"data":{"artistUnion":{"discography":{
+            "latest": latest,
+            "albums":{"totalCount":12,"items":[{"releases":{"items":[
+                {"uri":"spotify:album:a","name":"Earlier","date":{"year":2025}}
+            ]}}]},
+            "singles":{"totalCount":1,"items":[latest]}
+        }}}});
+        let all =
+            super::parse_artist_releases(&body, "artist", "album,single,compilation").unwrap();
+        assert!(all.preview);
+        assert_eq!(all.page.items.len(), 2);
+        assert_eq!(all.page.items[0].name, "New");
+        let albums = super::parse_artist_releases(&body, "artist", "album").unwrap();
+        assert_eq!(albums.page.items.len(), 1);
+        assert_eq!(albums.page.items[0].name, "Earlier");
+        assert!(
+            !super::parse_artist_releases(&body, "artist", "single")
+                .unwrap()
+                .preview
+        );
+        assert!(super::parse_artist_releases(&body, "artist", "compilation").is_err());
+    }
 
     #[test]
     fn only_queue_entries_without_a_name_are_looked_up() {

@@ -623,8 +623,21 @@ pub(crate) fn run() -> eframe::Result<()> {
         log::warn!("unable to set the Dock icon: {error}");
     }
     let mut settings = settings::Settings::load(&dirs.settings_file());
-    // A cached upstream update can outlive the fork installation.
-    // Spotirust releases are installed only by the Spotirust installer.
+    // After acquiring the instance slot, before starting audio or the UI.
+    // Never retry on a failed handoff or before confirming a new version.
+    if guarded
+        && launch.receipt.is_none()
+        && launch.error.is_none()
+        && settings.update_automatically
+        && spotifast::updates::installed()
+        && spotifast::updates::install_kept(
+            true,
+            settings.newest_run.as_deref(),
+            relaunch_arguments(link.as_deref(), cli.device_name.as_deref(), cli.verbose),
+        )
+    {
+        return Ok(());
+    }
     if let Some(name) = cli.device_name {
         settings.device_name = name;
     }
@@ -683,7 +696,9 @@ pub(crate) fn run() -> eframe::Result<()> {
         app.mini_open = true;
     }
     if guarded {
-        app.remember_newest_run();
+        if spotifast::updates::installed() {
+            app.remember_newest_run();
+        }
         app.enable_desktop_themes();
     }
     #[cfg(feature = "demo")]
@@ -1044,7 +1059,6 @@ impl MiniWindow {
 
 /// What the new version starts with after an update installed at start:
 /// the link this launch opens and the options that change the session.
-#[cfg(test)]
 fn relaunch_arguments(link: Option<&str>, device_name: Option<&str>, verbose: bool) -> Vec<String> {
     let mut arguments = Vec::new();
     if let Some(name) = device_name {

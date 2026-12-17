@@ -247,6 +247,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                         } else if let Some(error) = &list.error {
                             let error = error.clone();
                             widgets::error_row(ui, app, &error, None);
+                            if list.can_load_more()
+                                && theme::soft_button(
+                                    ui,
+                                    &palette,
+                                    None,
+                                    &gettext(locale, "Retry"),
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                app.actions
+                                    .push(Action::LoadMoreArtistAlbums(id.to_string()));
+                            }
                         } else if list.items.is_empty() {
                             theme::subtle(
                                 ui,
