@@ -4,11 +4,13 @@ Windows x64 · [Beta 2.1 baseline](https://github.com/rstarway/Spotirust/tree/6b
 
 A listener switching clients should find a familiar control in the expected place, get the expected result and return to the same position. Track visual fidelity and behavior separately. An accurate screenshot alone cannot establish that a feature works.
 
+Start with the [screen and interaction inventory](desktop-inventory.md) for individual test paths. The [motion study](desktop-motion.md) covers the right rail, Home paging, artist layout, metadata and keyboard conflicts.
+
 ## What we compared
 
 The reference set includes two 2560 × 1440 captures and a live Russian-language Spotify Desktop session (Store package 1.309.2055.0, roughly 1442 × 867). Spotirust observations include Beta 2 at 1488 × 848 and Beta 2.1 at about 1843 × 848. These are different window sizes. Dimensions are approximate physical pixels in the captures. Source constants use logical points. Calibrate DPI, zoom and pane widths before measuring errors. Data, experiments and content availability can vary between accounts.
 
-**Paired** means both clients were observed, possibly on different builds or content. **Source** means at least one side still needs a live comparison. **Pending** means the interaction or data contract still needs verification. No playback, device transfer, account changes or library writes were part of the comparison. The review does not establish exact animation timings.
+**Paired** means both clients were observed, possibly on different builds or content. **Source** means at least one side still needs a live comparison. **Pending** means the interaction or data contract still needs verification. No playback, device transfer, account changes or library writes were part of the comparison. Three additional stills and a 60 fps clip establish the panel geometry and approximate entry timing. Carousel click timing remains unverified.
 
 ## Highest-impact differences
 
