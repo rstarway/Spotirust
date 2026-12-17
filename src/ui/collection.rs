@@ -3345,33 +3345,33 @@ fn playlist_hero<'a>(
     collaborative: bool,
 ) {
     let mut byline = byline;
-    if let Some((name, target)) = byline.first_mut()
-        && let Some(owner) = playlist
-            .owner
-            .id
-            .as_deref()
-            .filter(|id| crate::link::user_id(id))
-            .or_else(|| {
-                playlist
-                    .owner
-                    .uri
-                    .as_deref()?
-                    .strip_prefix("spotify:user:")
-                    .filter(|id| crate::link::user_id(id))
-            })
+    let owner = playlist
+        .owner
+        .id
+        .as_deref()
+        .filter(|id| crate::link::user_id(id))
+        .or_else(|| {
+            playlist
+                .owner
+                .uri
+                .as_deref()?
+                .strip_prefix("spotify:user:")
+                .filter(|id| crate::link::user_id(id))
+        });
+    if let Some((_, target)) = byline.first_mut()
+        && let Some(id) = owner
     {
-        *target = Some(Page::User(owner.to_owned()));
-        if !name.is_empty() && name != owner && !app.user_names.contains_key(owner) {
-            app.set_user_name(owner.into(), Some(name.clone()));
+        *target = Some(Page::User(id.to_owned()));
+        // A library preview can supply a name before the profile lookup.
+        // Leave the cache entry pending until the avatar arrives with the name.
+        if !app.user_names.contains_key(id) {
+            app.request_user_names(vec![id.to_owned()]);
         }
     }
     // The slot always shows: the official app draws the placeholder circle
     // as soon as the page opens, before (and instead of) a picture.
     let avatar = Some(
-        match playlist
-            .owner
-            .id
-            .as_deref()
+        match owner
             .and_then(|id| app.user_images.get(id))
             .and_then(|image| image.as_deref())
         {
@@ -4098,6 +4098,27 @@ mod tests {
         assert_eq!(owner_name(&app, &playlist), "Alice");
         playlist.owner.display_name = Some("Alice Smith".into());
         assert_eq!(owner_name(&app, &playlist), "Alice Smith");
+    }
+
+    #[test]
+    fn playlist_preview_name_does_not_suppress_avatar_lookup() {
+        let mut app = test_app();
+        let playlist = Playlist {
+            owner: crate::api::models::Owner {
+                id: Some("spotify".into()),
+                display_name: Some("Spotify".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            playlist_loading_hero(&mut app, ui, &playlist)
+        });
+        output.textures_delta.clear();
+        assert_eq!(owner_name(&app, &playlist), "Spotify");
+        assert_eq!(app.user_names.get("spotify"), Some(&None));
     }
 
     /// Hovering an album's year, shows the whole date it
