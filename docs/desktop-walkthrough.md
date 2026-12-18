@@ -51,7 +51,7 @@ The windows had different visibility, panel sizes and histories. Shared pages ca
 
 ## Delivery order
 
-1. **Home and shell** — remove the wide-screen constraint for Home only, match tile density and implement arrow paging. Test the final partial row, keyboard, Back and no unintended playback. Record the missing reference arrow click before tuning easing.
+1. **Home and shell** — remove the wide-screen constraint for Home only, match tile density and implement arrow paging. Test the final partial row, keyboard, Back and no unintended playback. Use the [measured stride](desktop-followup.md) and record motion timing before tuning easing.
 2. **Panel and collection behavior** — implement the measured right rail, contextual title and retained scroll. Route Ctrl+F locally and fix the playlist metadata path. Verify one playlist across two layouts.
 3. **Content coverage** — prioritize podcast discovery, release filters and profile pagination. Gate optional features using [data availability](parity-data.md). Recheck [visual targets](parity-visual.md) after each change.
 4. **Open evidence** — match the same pane widths and zoom, inspect remaining nested menus and owner-only flows, validate media and account-changing actions with disposable fixtures, and run accessibility, 4K and resource checks. The [full inventory](desktop-inventory.md) remains the checklist. This walkthrough does not certify every route.

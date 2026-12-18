@@ -37,8 +37,8 @@ In `src/ui/home.rs` shortcut height is 48 points and the gap is 8. In `src/ui/wi
 
 1. Give each shelf stable state keyed by account, page and section identity. Use the same dimensions for loaded cards and placeholders. Allow captions to occupy two lines. Retain the partial next cover and fade only the overflowing edge.
 2. Keep horizontal gestures and drag autoscroll. Hide the horizontal scrollbar. Give the overlay arrows their own focusable hit targets above cards. Never start playback from an arrow click. Expose a previous arrow only when there is content to the left. Focus must remain reachable without hover.
-3. **Provisional behavior** — advance by the number of whole visible cards, align the first uncovered card, clamp the last page and recompute after resize. Retain a visible item as anchor when the library toggles. Keep Show all independent of paging.
-4. **Missing capture** — the screenshot shows the arrow. The recording demonstrates changes in column width. It does not show a complete arrow click. Capture next, previous, repeated presses, final page and horizontal trackpad gestures before fixing the page stride, duration, easing or hover delay.
+3. **Live check** — in a 918 px center column with five visible cards the first click advanced three pitches. The next click clamped to the last ~47 pixels. Previous moved three pitches back. Preserve the edge remainder. Keep Show all independent and retain a visible item when the library toggles.
+4. **Remaining measurements** — [settled positions](desktop-followup.md) establish the stride at one width. Capture additional widths, timing, interruption and horizontal gestures before fixing the general rule or easing.
 5. Check empty, one-card, exact-fit and one-pixel overflow rows, repeated section titles, long RU/EN captions, keyboard navigation, wheel propagation and Back. Offscreen covers should not all decode on a single click.
 
 ## Now Playing, top to bottom
@@ -85,7 +85,7 @@ Use disposable data for any shortcut that changes the library or signs out. Avoi
 
 ## Order of work
 
-1. Record the missing interactions and establish identical zoom, panel widths and scroll positions. Save anonymized measurements only.
+1. Record the remaining interactions and establish identical zoom, panel widths and scroll positions. Save anonymized measurements only.
 2. Build the Home shelf behind a per-surface style, then the right rail and reveal. Check geometry, input and idle redraws independently.
 3. Resolve playback context and lay out the existing cards. Add optional cards only after the data and playback checks pass.
 4. Align the artist and library details, then repeat the [release matrix](desktop-parity.md). Compare memory, frame times and request counts before and after each stage. A screenshot cannot certify interactions.

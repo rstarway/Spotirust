@@ -1,0 +1,220 @@
+--- a/src/app.rs
++++ b/src/app.rs
+@@ -39676,4 +39676,217 @@
+     }
+
++    #[test]
++    fn audit_failed_feed_should_stay_failed() {
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        a.open(Page::NewReleases);
++        let first = a.home.new_releases_generation;
++        for _ in 0..4 {
++            if !a.home.new_releases_loading {
++                break;
++            }
++            a.handle_api(ApiResponse::NewReleases {
++                generation: a.home.new_releases_generation,
++                result: Err(crate::api::ApiError::RateLimited),
++            });
++        }
++        assert_eq!(a.home.new_releases_generation, first);
++        assert!(matches!(a.home.new_releases, Loadable::Failed(_)));
++    }
++
++    fn audit_render(a: &mut App) {
++        let ctx = egui::Context::default();
++        let mut output = ctx.run_ui(Default::default(), |ui| {
++            crate::ui::new_releases::page(a, ui)
++        });
++        output.textures_delta.clear();
++    }
++
++    #[test]
++    fn audit_failed_tracks_should_stay_failed() {
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.home.new_releases = Loadable::Loaded(vec![release("a")]);
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        a.open(Page::NewReleases);
++        let first = a.home.new_release_tracks_generation;
++        a.handle_api(ApiResponse::NewReleaseTracks {
++            generation: first,
++            result: Err(crate::api::ApiError::RateLimited),
++        });
++        audit_render(&mut a);
++        assert_eq!(a.home.new_release_tracks_generation, first);
++    }
++
++    #[test]
++    fn audit_refresh_should_replace_rows() {
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.home.new_releases = Loadable::Loaded(vec![release("a")]);
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        a.open(Page::NewReleases);
++        for id in ["a", "b"] {
++            if id == "b" {
++                a.home.new_releases = Loadable::Loaded(vec![release("b")]);
++                a.load_new_release_page(false);
++                audit_render(&mut a);
++            }
++            a.handle_api(ApiResponse::NewReleaseTracks {
++                generation: a.home.new_release_tracks_generation,
++                result: Ok(vec![Track {
++                    uri: format!("spotify:track:{id}"),
++                    name: id.into(),
++                    ..Default::default()
++                }]),
++            });
++            audit_render(&mut a);
++            let g = a.home.new_release_tracks_generation;
++            let rows = crate::ui::collection::table_items_hit(
++                &a,
++                &Page::NewReleases,
++                g,
++                g,
++                a.user_names_revision,
++            )
++            .unwrap();
++            assert_eq!(rows[0].0.uri(), format!("spotify:track:{id}"));
++        }
++    }
++
++    #[test]
++    fn audit_playlist_failure_should_allow_track_paging() {
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        let serial = searching(&mut a, "test");
++        let mut cat = catalogue_answer();
++        let tracks = cat.tracks.as_mut().unwrap();
++        tracks.limit = 10;
++        tracks.total = 20;
++        tracks.next = Some("next".into());
++        a.handle_api(ApiResponse::Search {
++            query: "test".into(),
++            serial,
++            result: Ok(cat),
++        });
++        a.handle_api(ApiResponse::SearchPlaylists {
++            query: "test".into(),
++            serial,
++            result: Err(crate::api::ApiError::RateLimited),
++        });
++        a.search.filter = SearchFilter::Songs;
++        assert_eq!(
++            a.search.results.get().unwrap().next_offset("track"),
++            Some(10)
++        );
++        assert_eq!(a.can_load_more_search(), Some(("track", 10)));
++    }
++
++    #[test]
++    fn audit_failed_album_footer_should_wait_for_retry() {
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        a.open(Page::Albums);
++        a.library.albums.fail("fixture".to_string());
++        a.actions.clear();
++        let ctx = egui::Context::default();
++        let mut output = ctx.run_ui(Default::default(), |ui| {
++            crate::ui::library::show(&mut a, ui, Page::Albums)
++        });
++        output.textures_delta.clear();
++        assert!(
++            !a.actions
++                .iter()
++                .any(|action| matches!(action, Action::LoadMore(Page::Albums)))
++        );
++    }
++
++    #[test]
++    fn audit_show_refresh_should_reject_older_continuation() {
++        use crate::api::models::{Episode, Page as ApiPage, Show};
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        let page = Page::Show("show".into());
++        a.open(page.clone());
++        let episodes = |id: &str, offset: u32| ApiPage {
++            items: vec![Episode {
++                id: id.into(),
++                uri: format!("spotify:episode:{id}"),
++                ..Default::default()
++            }],
++            total: 2,
++            limit: 1,
++            offset,
++            next: (offset == 0).then(|| "next".into()),
++        };
++        let show = |id: &str| ApiResponse::Show {
++            id: "show".into(),
++            result: Ok(Show {
++                id: "show".into(),
++                episodes: Some(episodes(id, 0)),
++                ..Default::default()
++            }),
++        };
++        a.handle_api(show("first"));
++        a.load_more(page.clone());
++        assert!(a.show_pages["show"].episodes.loading);
++        a.apply(Action::Reload(page), &egui::Context::default());
++        a.handle_api(show("fresh"));
++        assert_eq!(a.show_pages["show"].episodes.items[0].id, "fresh");
++        a.handle_api(ApiResponse::ShowEpisodes {
++            id: "show".into(),
++            offset: 1,
++            result: Ok(episodes("obsolete", 1)),
++        });
++        assert_eq!(a.show_pages["show"].episodes.items.len(), 1);
++    }
++
++    #[test]
++    fn audit_repeated_cursor_should_stop() {
++        use crate::api::models::{Artist, CursorPage, Cursors};
++        let mut a = headless_app();
++        a.network_reachable = true;
++        a.auth = AuthStatus::Connected {
++            username: "fixture".into(),
++        };
++        for _ in 0..3 {
++            a.load_more(Page::Artists);
++            if !a.library.artists.loading {
++                break;
++            }
++            a.handle_api(ApiResponse::FollowedArtists {
++                after: a.library.artists.after.clone(),
++                result: Ok(CursorPage {
++                    items: vec![Artist {
++                        uri: "spotify:artist:a".into(),
++                        ..Default::default()
++                    }],
++                    cursors: Some(Cursors {
++                        after: Some("same".into()),
++                        before: None,
++                    }),
++                    ..CursorPage::default()
++                }),
++            });
++        }
++        assert_eq!(a.library.artists.items.len(), 1);
++        assert!(a.library.artists.complete || a.library.artists.error.is_some());
++    }
++
+     /// #907: the page reads the songs of the releases on the shelf, once,
+     /// and again when the shelf brings other releases.

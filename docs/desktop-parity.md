@@ -8,6 +8,8 @@ Start with the [screen and interaction inventory](desktop-inventory.md) for indi
 
 ## Latest review
 
+The [follow-up audit](desktop-followup.md) includes seven reproducible regression tests, an observed discography limit and a 1,000-cycle stress run. Check the [catalog](parity-catalog.md), [Windows lifecycle](parity-windows.md) and [accessibility](parity-accessibility.md) findings before release.
+
 The [Windows walkthrough](desktop-walkthrough.md) records the paired playlist and filter checks, menu differences and a process snapshot. Use the [visual targets](parity-visual.md), [data review](parity-data.md) and [resource checks](parity-performance.md) together when implementing each stage.
 
 ## What we compared
@@ -110,7 +112,7 @@ The inventory follows all 17 variants of `src/model.rs::Page`. A source review e
 
 The installed picker under Settings → Appearance → Language was inspected through its last row. System is a preference. There are 17 locales including English. The remaining choices require scrolling, with a subtle scrollbar. Make the overflow visible, allow type-ahead and open near the selected item.
 
-- The 16 catalogs under `assets/i18n` each matched 937 distinct template IDs with nonempty, non-fuzzy translations in a static check. This says nothing about text outside the template, translation quality or glyph coverage.
+- The 16 catalogs under `assets/i18n` each matched 943 distinct context and message ID pairs with nonempty, non-fuzzy translations in a static check. This says nothing about text outside the template, translation quality or glyph coverage.
 - Move direct Russian/English branches in `ui/collection.rs`, `search.rs`, `settings.rs`, `login.rs` and `topbar.rs` into gettext. Regenerate the template, compare placeholders and plural forms and test language persistence. Include installer and updater strings in a separate inventory.
 - Exercise English, German, Spanish, French, Italian, Dutch, Polish, Brazilian and European Portuguese, Swedish, Turkish, Russian, Ukrainian, Japanese, Korean and both Chinese scripts. Check fallback fonts, mixed-direction titles, narrow menus, text scaling, high contrast, screen-reader labels and keyboard-only operation.
 
