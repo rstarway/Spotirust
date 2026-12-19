@@ -3232,6 +3232,10 @@ msgstr "Nog {time} • {show}"
 msgid "New • {show}"
 msgstr "Nieuw • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "Alles weergeven"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "Je topartiesten"

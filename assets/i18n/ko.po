@@ -3172,6 +3172,10 @@ msgstr "{time} 남음 • {show}"
 msgid "New • {show}"
 msgstr "새 에피소드 • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "모두 표시"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "내 인기 아티스트"

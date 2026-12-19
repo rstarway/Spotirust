@@ -9,10 +9,10 @@ use crate::api::models::{
 };
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::{Action, Loadable, Page, RowContext, TopPeriod};
+use crate::model::{Action, HomeSection, Loadable, Page, RowContext, TopPeriod};
 use crate::theme::{self, Icon};
 
-use super::widgets::{self, TrackRow};
+use super::widgets::{self, ShelfHeading, TrackRow};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum HomeFilter {
@@ -120,13 +120,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     match filter {
         HomeFilter::All => {
             if app.settings.home.made_for_you.visible {
-                made_for_you(app, ui);
-                top_mixes(app, ui);
+                shelf(app, ui, HomeSection::MadeForYou);
+                shelf(app, ui, HomeSection::TopMixes);
             }
             new_releases(app, ui);
-            recently_played(app, ui);
+            shelf(app, ui, HomeSection::Recent);
             podcasts(app, ui);
-            top_artists(app, ui);
+            shelf(app, ui, HomeSection::TopArtists);
             top_tracks(app, ui);
             if app.settings.home.recommendations.visible {
                 recommendations(app, ui);
@@ -134,12 +134,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         }
         HomeFilter::Music => {
             if app.settings.home.made_for_you.visible {
-                made_for_you(app, ui);
-                top_mixes(app, ui);
+                shelf(app, ui, HomeSection::MadeForYou);
+                shelf(app, ui, HomeSection::TopMixes);
             }
             new_releases(app, ui);
-            recently_played(app, ui);
-            top_artists(app, ui);
+            shelf(app, ui, HomeSection::Recent);
+            shelf(app, ui, HomeSection::TopArtists);
             top_tracks(app, ui);
             if app.settings.home.recommendations.visible {
                 recommendations(app, ui);
@@ -175,10 +175,9 @@ struct Tile {
     page: Page,
     uri: Option<String>,
     liked: bool,
-    owned_playlist: Option<Playlist>,
-    /// A song played on its own, which the tile plays and whose menu it
-    /// offers, rather than a playlist, album or artist.
-    song: Option<crate::api::models::Track>,
+    /// Index in the current history for a standalone track. Tiles only live
+    /// through this draw pass. Copy the full track if its menu actually opens.
+    song: Option<usize>,
 }
 
 /// Keep compact windows usable and use the larger two-row layout on wide Home pages.
@@ -211,7 +210,6 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
         page: Page::LikedSongs,
         uri: collection.clone(),
         liked: true,
-        owned_playlist: None,
         song: None,
     };
     let playlist_tile = |playlist: &Playlist| Tile {
@@ -220,15 +218,17 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
         page: Page::Playlist(playlist.id.clone()),
         uri: Some(playlist.uri.clone()),
         liked: false,
-        owned_playlist: app
-            .user_id()
-            .is_some_and(|id| playlist.owned_by(id))
-            .then(|| playlist.clone()),
         song: None,
     };
-    let mut tiles: Vec<Tile> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for play in app.home.recently_played.get().into_iter().flatten() {
+    let mut tiles = Vec::<Tile>::with_capacity(TILES);
+    for (index, play) in app
+        .home
+        .recently_played
+        .get()
+        .into_iter()
+        .flatten()
+        .enumerate()
+    {
         if tiles.len() == TILES {
             break;
         }
@@ -248,7 +248,6 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
                     page: Page::Album(album.id.clone()),
                     uri: Some(uri.to_string()),
                     liked: false,
-                    owned_playlist: None,
                     song: None,
                 }),
             Some((uri, id)) if uri.starts_with("spotify:artist:") => {
@@ -258,7 +257,6 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
                     page: Page::Artist(artist.id.clone()),
                     uri: Some(uri.to_string()),
                     liked: false,
-                    owned_playlist: None,
                     song: None,
                 })
             }
@@ -269,7 +267,6 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
                     page: Page::Show(show.id.clone()),
                     uri: Some(uri.to_string()),
                     liked: false,
-                    owned_playlist: None,
                     song: None,
                 })
             }
@@ -284,12 +281,11 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
                     page: Page::Album(album.id.clone()),
                     uri: Some(track.uri.clone()),
                     liked: false,
-                    owned_playlist: None,
-                    song: Some(track.clone()),
+                    song: Some(index),
                 }),
         };
         if let Some(tile) = tile
-            && seen.insert(tile.page.clone())
+            && !tiles.iter().any(|other| other.page == tile.page)
         {
             tiles.push(tile);
         }
@@ -299,7 +295,7 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
         if tiles.len() == TILES {
             break;
         }
-        if seen.insert(tile.page.clone()) {
+        if !tiles.iter().any(|other| other.page == tile.page) {
             tiles.push(tile);
         }
     }
@@ -345,7 +341,6 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     page,
                     uri,
                     liked,
-                    owned_playlist,
                     song,
                 }) = tiles.get(row * columns + column)
                 else {
@@ -485,21 +480,17 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                 }
                 if !liked && let Some(uri) = uri {
                     super::card_menu::show(ui, &response, ("quick-access-menu", uri), |ui| {
-                        match song {
-                            Some(track) => widgets::item_menu(
-                                ui,
-                                app,
-                                &PlayableItem::Track(track.clone()),
-                                None,
-                                None,
-                            ),
-                            None => widgets::context_menu_items(
-                                ui,
-                                app,
-                                uri,
-                                name,
-                                owned_playlist.as_ref(),
-                            ),
+                        if let Some(index) = song {
+                            recent_menu(ui, app, *index);
+                        } else {
+                            let owned = match page {
+                                Page::Playlist(id) => app.known_playlist(id).filter(|playlist| {
+                                    app.user_id().is_some_and(|user| playlist.owned_by(user))
+                                }),
+                                _ => None,
+                            };
+                            let actions = widgets::context_menu_actions(ui, app, uri, name, owned);
+                            app.actions.extend(actions);
                         }
                     });
                 }
@@ -611,61 +602,185 @@ fn context_cards<'a>(
     }
 }
 
-fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    if matches!(&app.home.made_for_you, Loadable::Loaded(items) if items.is_empty()) {
-        return;
+fn section_title(app: &App, section: HomeSection) -> std::borrow::Cow<'static, str> {
+    match section {
+        HomeSection::MadeForYou => gettext(app.locale, "Made for you"),
+        HomeSection::TopMixes => gettext(app.locale, "Your top mixes"),
+        HomeSection::TopArtists => gettext(app.locale, "Your top artists"),
+        HomeSection::Recent => gettext(app.locale, "Recently played"),
     }
+}
+
+// Use the same card renderer and context menus for a shelf and its full grid.
+// Keep indices for history so only an open menu needs to copy a track.
+enum SectionItems {
+    MadeForYou,
+    TopMixes,
+    TopArtists,
+    Recent(Vec<usize>),
+}
+
+fn section_items(
+    app: &App,
+    section: HomeSection,
+    expanded: bool,
+) -> Loadable<Option<SectionItems>> {
+    fn items<T>(
+        rows: &Loadable<Vec<T>>,
+        present: impl FnOnce(&[T]) -> Option<SectionItems>,
+    ) -> Loadable<Option<SectionItems>> {
+        match rows {
+            Loadable::Loaded(rows) if rows.is_empty() => Loadable::Loaded(None),
+            Loadable::Loaded(rows) => Loadable::Loaded(present(rows)),
+            Loadable::Failed(message) => Loadable::Failed(message.clone()),
+            Loadable::Loading | Loadable::NotLoaded => Loadable::Loading,
+        }
+    }
+    let home = &app.home;
+    match section {
+        HomeSection::MadeForYou => items(&home.made_for_you, |_| Some(SectionItems::MadeForYou)),
+        HomeSection::TopMixes => items(&home.top_mixes, |_| Some(SectionItems::TopMixes)),
+        HomeSection::TopArtists => items(&home.top_artists, |_| Some(SectionItems::TopArtists)),
+        HomeSection::Recent => items(&home.recently_played, |rows| {
+            let recent = recent_indices(rows, if expanded { usize::MAX } else { 16 });
+            (!recent.is_empty()).then_some(SectionItems::Recent(recent))
+        }),
+    }
+}
+
+fn section_cards(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    layout: widgets::CardLayout,
+    items: &SectionItems,
+) {
     let mut actions = Vec::new();
-    widgets::home_shelf(
-        ui,
-        &palette,
-        app.locale,
-        "made-for-you",
-        &gettext(app.locale, "Made for you"),
-        false,
-        |ui, layout| match &app.home.made_for_you {
-            Loadable::Loaded(items) => context_cards(
-                app,
-                ui,
-                layout,
-                "home-made_for_you-menu",
-                items.iter().map(HomeCard::Playlist),
-                &mut actions,
-            ),
-            Loadable::Failed(error) => {
-                widgets::error_row(ui, app, &error.clone(), Some(Page::Home))
+    match items {
+        SectionItems::MadeForYou | SectionItems::TopMixes => {
+            let (source, menu) = if matches!(items, SectionItems::MadeForYou) {
+                (&app.home.made_for_you, "home-made_for_you-menu")
+            } else {
+                (&app.home.top_mixes, "home-top_mixes-menu")
+            };
+            if let Some(playlists) = source.get() {
+                context_cards(
+                    app,
+                    ui,
+                    layout,
+                    menu,
+                    playlists.iter().map(HomeCard::Playlist),
+                    &mut actions,
+                );
             }
-            _ => layout.placeholders(ui, &palette, app.locale, false),
-        },
-    );
+        }
+        SectionItems::TopArtists => {
+            if let Some(artists) = app.home.top_artists.get() {
+                context_cards(
+                    app,
+                    ui,
+                    layout,
+                    "home-top_artists-menu",
+                    artists.iter().map(HomeCard::Artist),
+                    &mut actions,
+                );
+            }
+        }
+        SectionItems::Recent(indices) => recent_cards(app, ui, layout, indices),
+    }
     app.actions.extend(actions);
 }
 
-fn top_mixes(app: &mut App, ui: &mut egui::Ui) {
-    let Some(items) = app.home.top_mixes.get().filter(|items| !items.is_empty()) else {
+fn shelf(app: &mut App, ui: &mut egui::Ui, section: HomeSection) {
+    let items = section_items(app, section, false);
+    let linked = matches!(items, Loadable::Loaded(Some(_)));
+    // Top mixes is an optional companion to Made for you, loaded with it.
+    if matches!(items, Loadable::Loaded(None)) || (section == HomeSection::TopMixes && !linked) {
         return;
+    }
+    let id = match section {
+        HomeSection::MadeForYou => "made-for-you",
+        HomeSection::TopMixes => "top-mixes",
+        HomeSection::Recent => "recent",
+        HomeSection::TopArtists => "top-artists",
     };
-    let mut actions = Vec::new();
-    widgets::home_shelf(
+    let palette = app.palette;
+    let title = section_title(app, section);
+    let name = if section == HomeSection::MadeForYou
+        && linked
+        && app.home.made_for_you_personalized
+        && ui.available_width() >= 500.0
+    {
+        app.user
+            .as_ref()
+            .and_then(|u| u.display_name.as_deref())
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    } else {
+        None
+    };
+    let heading = match name.as_deref() {
+        Some(name) => ShelfHeading::Personalized {
+            label: &title,
+            name,
+        },
+        None if linked => ShelfHeading::Link(&title),
+        None => ShelfHeading::Plain(&title),
+    };
+    let open = widgets::home_shelf(
         ui,
-        &app.palette,
+        &palette,
         app.locale,
-        "top-mixes",
-        &gettext(app.locale, "Your top mixes"),
-        false,
-        |ui, layout| {
-            context_cards(
-                app,
-                ui,
-                layout,
-                "home-top_mixes-menu",
-                items.iter().map(HomeCard::Playlist),
-                &mut actions,
-            )
+        id,
+        heading,
+        |ui, layout| match items {
+            Loadable::Loaded(Some(items)) => section_cards(app, ui, layout, &items),
+            Loadable::Failed(message) => widgets::error_row(ui, app, &message, Some(Page::Home)),
+            _ => layout.placeholders(ui, &palette, app.locale, section == HomeSection::TopArtists),
         },
     );
-    app.actions.extend(actions);
+    if open {
+        app.actions.push(Action::Open(Page::HomeSection(section)));
+    }
+}
+
+pub(crate) fn section_page(app: &mut App, ui: &mut egui::Ui, section: HomeSection) {
+    let palette = app.palette;
+    ui.add_space(12.0);
+    theme::text(
+        ui,
+        section_title(app, section),
+        theme::bold(28.0),
+        palette.text,
+    );
+    ui.add_space(12.0);
+    match section_items(app, section, true) {
+        Loadable::Loaded(Some(items)) => widgets::CardLayout::section_grid(ui, |ui, layout| {
+            section_cards(app, ui, layout, &items)
+        }),
+        Loadable::Loaded(None) => {
+            theme::text(
+                ui,
+                gettext(app.locale, "Nothing here yet."),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+        Loadable::Failed(message) => {
+            widgets::error_row(ui, app, &message, Some(Page::HomeSection(section)))
+        }
+        _ if !app.network_reachable => {
+            theme::text(
+                ui,
+                gettext(app.locale, "You're offline"),
+                theme::regular(14.0),
+                palette.secondary,
+            );
+        }
+        _ => widgets::CardLayout::section_grid(ui, |ui, layout| {
+            layout.placeholders(ui, &palette, app.locale, section == HomeSection::TopArtists)
+        }),
+    }
 }
 
 fn new_releases(app: &mut App, ui: &mut egui::Ui) {
@@ -679,8 +794,7 @@ fn new_releases(app: &mut App, ui: &mut egui::Ui) {
         &palette,
         app.locale,
         "new-releases",
-        &gettext(app.locale, "New releases"),
-        true,
+        ShelfHeading::Link(&gettext(app.locale, "New releases")),
         |ui, layout| match &app.home.new_releases {
             Loadable::Loaded(items) => context_cards(
                 app,
@@ -702,132 +816,67 @@ fn new_releases(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn top_artists(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    if matches!(&app.home.top_artists, Loadable::Loaded(items) if items.is_empty()) {
-        return;
-    }
-    let mut actions = Vec::new();
-    widgets::home_shelf(
-        ui,
-        &palette,
-        app.locale,
-        "top-artists",
-        &gettext(app.locale, "Your top artists"),
-        false,
-        |ui, layout| match &app.home.top_artists {
-            Loadable::Loaded(items) => context_cards(
-                app,
-                ui,
-                layout,
-                "home-top_artists-menu",
-                items.iter().map(HomeCard::Artist),
-                &mut actions,
-            ),
-            Loadable::Failed(error) => {
-                widgets::error_row(ui, app, &error.clone(), Some(Page::Home))
-            }
-            _ => layout.placeholders(ui, &palette, app.locale, true),
-        },
-    );
-    app.actions.extend(actions);
-}
-
-fn recent_tracks(history: &[PlayHistory]) -> Vec<Track> {
+fn recent_indices(history: &[PlayHistory], limit: usize) -> Vec<usize> {
     let mut seen = std::collections::HashSet::new();
     history
         .iter()
-        .map(|entry| &entry.track)
-        .filter(|track| track.id.as_deref().is_some_and(|id| seen.insert(id)))
-        .take(16)
-        .cloned()
+        .enumerate()
+        .filter_map(|(index, entry)| {
+            let id = entry.track.id.as_deref()?;
+            (!id.is_empty() && seen.insert(id)).then_some(index)
+        })
+        .take(limit)
         .collect()
 }
 
-fn recently_played(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let tracks = match &app.home.recently_played {
-        Loadable::Loaded(history) => recent_tracks(history),
-        Loadable::Loading | Loadable::NotLoaded => {
-            widgets::home_shelf(
-                ui,
-                &palette,
-                app.locale,
-                "recent",
-                &gettext(app.locale, "Recently played"),
-                false,
-                |ui, layout| layout.placeholders(ui, &palette, app.locale, false),
-            );
-            return;
-        }
-        Loadable::Failed(message) => {
-            let message = message.clone();
-            widgets::home_shelf(
-                ui,
-                &palette,
-                app.locale,
-                "recent",
-                &gettext(app.locale, "Recently played"),
-                false,
-                |ui, _layout| {
-                    widgets::error_row(ui, app, &message, Some(Page::Home));
-                },
-            );
-            return;
-        }
-    };
-    if tracks.is_empty() {
-        return;
+fn recent_menu(ui: &mut fastframe_ui::MenuUi<'_>, app: &mut App, index: usize) {
+    if let Some(row) = app
+        .home
+        .recently_played
+        .get()
+        .and_then(|rows| rows.get(index))
+    {
+        let item = PlayableItem::Track(row.track.clone());
+        widgets::item_menu(ui, app, &item, None, None);
     }
-    widgets::home_shelf(
-        ui,
-        &palette,
-        app.locale,
-        "recent",
-        &gettext(app.locale, "Recently played"),
-        false,
-        |ui, layout| {
-            for track in &tracks {
-                let card_art = app.art_px(layout.art());
-                let card = widgets::sized_card(
-                    ui,
-                    app,
-                    track.image(card_art),
-                    &track.name,
-                    &track.artist_names(),
-                    widgets::CardCover::square(false),
-                    layout,
-                );
-                if card.play {
-                    app.actions.push(Action::PlayUris {
-                        uris: vec![track.uri.clone()],
-                        index: 0,
-                    });
-                }
-                if card.clicked
-                    && let Some(album) = &track.album
-                    && !album.id.is_empty()
-                {
-                    app.actions
-                        .push(Action::Open(Page::Album(album.id.clone())));
-                }
-                super::card_menu::show(
-                    ui,
-                    &card.response,
-                    ("home-recently_played-menu", &track.uri),
-                    |ui| {
-                        widgets::item_menu(
-                            ui,
-                            app,
-                            &PlayableItem::Track(track.clone()),
-                            None,
-                            None,
-                        );
-                    },
-                );
-            }
-        },
-    );
+}
+
+fn recent_cards(app: &mut App, ui: &mut egui::Ui, layout: widgets::CardLayout, indices: &[usize]) {
+    let card_art = app.art_px(layout.art());
+    for &index in indices {
+        let Some(row) = app
+            .home
+            .recently_played
+            .get()
+            .and_then(|rows| rows.get(index))
+        else {
+            continue;
+        };
+        let track = &row.track;
+        let card = widgets::sized_card(
+            ui,
+            app,
+            track.image(card_art),
+            &track.name,
+            &track.artist_names(),
+            widgets::CardCover::square(false),
+            layout,
+        );
+        if card.play {
+            app.actions.push(Action::PlayUris {
+                uris: vec![track.uri.clone()],
+                index: 0,
+            });
+        } else if card.clicked
+            && let Some(album) = &track.album
+            && !album.id.is_empty()
+        {
+            app.actions
+                .push(Action::Open(Page::Album(album.id.clone())));
+        }
+        let owner = egui::IdSalt::new(("home-recently_played-menu", &track.uri));
+        super::card_menu::show(ui, &card.response, owner, |ui| recent_menu(ui, app, index));
+    }
 }
 
 /// Why an episode is on the podcast shelf.
@@ -925,8 +974,7 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
         &palette,
         app.locale,
         "podcasts",
-        &gettext(app.locale, "Your podcasts"),
-        false,
+        ShelfHeading::Plain(&gettext(app.locale, "Your podcasts")),
         |ui, layout| {
             for (show, episode, reason) in &episodes {
                 let subtitle = match reason {
@@ -1132,10 +1180,11 @@ mod tests {
             },
             ..Default::default()
         }));
-        let cards = recent_tracks(&history);
+        let cards = recent_indices(&history, 16);
+        assert_eq!(recent_indices(&history, usize::MAX).len(), 20);
         assert_eq!(cards.len(), 16);
         for (index, card) in cards.iter().enumerate() {
-            assert_eq!(card.name, (2 * index).to_string());
+            assert_eq!(history[*card].track.name, (2 * index).to_string());
         }
     }
 
@@ -1269,7 +1318,7 @@ mod tests {
             Some(song.uri.as_str()),
             "played on its own"
         );
-        assert!(tiles[1].song.is_some());
+        assert_eq!(tiles[1].song, Some(2));
         let pages: Vec<_> = tiles.iter().map(|tile| tile.page.clone()).collect();
         assert_eq!(
             pages

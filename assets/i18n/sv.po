@@ -3203,6 +3203,10 @@ msgstr "{time} kvar • {show}"
 msgid "New • {show}"
 msgstr "Nytt • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "Visa alla"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "Dina toppartister"

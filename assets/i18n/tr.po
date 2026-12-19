@@ -3230,6 +3230,10 @@ msgstr "{time} kaldı • {show}"
 msgid "New • {show}"
 msgstr "Yeni • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "Tümünü göster"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "En çok dinlediğin sanatçılar"

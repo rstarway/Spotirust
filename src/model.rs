@@ -142,10 +142,20 @@ fn episode_retained_bytes(episode: &Episode) -> usize {
         + image_retained_bytes(&episode.images)
 }
 
+/// A full grid backed by the same data as its Home shelf.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HomeSection {
+    MadeForYou,
+    TopMixes,
+    Recent,
+    TopArtists,
+}
+
 /// Every screen the central panel can show.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     Home,
+    HomeSection(HomeSection),
     TopSongs,
     /// The songs of the latest releases from followed artists.
     NewReleases,
@@ -177,6 +187,13 @@ impl Page {
     pub fn encode(&self) -> String {
         match self {
             Page::Home => "home".into(),
+            Page::HomeSection(section) => match section {
+                HomeSection::MadeForYou => "home:made-for-you",
+                HomeSection::TopMixes => "home:top-mixes",
+                HomeSection::Recent => "home:recent",
+                HomeSection::TopArtists => "home:top-artists",
+            }
+            .into(),
             Page::TopSongs => "top-songs".into(),
             Page::NewReleases => "new-releases".into(),
             Page::Search => "search".into(),
@@ -200,6 +217,10 @@ impl Page {
     pub fn decode(text: &str) -> Option<Self> {
         Some(match text {
             "home" => Page::Home,
+            "home:made-for-you" => Page::HomeSection(HomeSection::MadeForYou),
+            "home:top-mixes" => Page::HomeSection(HomeSection::TopMixes),
+            "home:recent" => Page::HomeSection(HomeSection::Recent),
+            "home:top-artists" => Page::HomeSection(HomeSection::TopArtists),
             "top-songs" => Page::TopSongs,
             "new-releases" => Page::NewReleases,
             "search" => Page::Search,

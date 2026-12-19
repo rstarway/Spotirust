@@ -392,7 +392,7 @@ enum Column {
 impl Column {
     fn for_page(page: &Page) -> Self {
         match page {
-            Page::Home => Self::Home,
+            Page::Home | Page::HomeSection(_) => Self::Home,
             Page::Artist(_)
             | Page::Playlist(_)
             | Page::Album(_)
@@ -467,7 +467,11 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                     let page = app.page().clone();
                     let overview = matches!(
                         page,
-                        Page::Home | Page::Search | Page::Settings | Page::Queue
+                        Page::Home
+                            | Page::HomeSection(_)
+                            | Page::Search
+                            | Page::Settings
+                            | Page::Queue
                     );
                     let placeholder = showing_placeholder(app, &page);
                     let visit = app.page_scroll.visit(&page, placeholder);
@@ -506,6 +510,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                             transition::page(ui, &page, app.budget);
                             match page {
                                 Page::Home => home::show(app, ui),
+                                Page::HomeSection(section) => home::section_page(app, ui, section),
                                 Page::TopSongs => collection::top_songs(app, ui),
                                 Page::NewReleases => new_releases::page(app, ui),
                                 Page::Search => search::show(app, ui),

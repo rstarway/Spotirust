@@ -3256,6 +3256,10 @@ msgstr "Залишилося {time} • {show}"
 msgid "New • {show}"
 msgstr "Новий • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "Показати все"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "Ваші топ-виконавці"

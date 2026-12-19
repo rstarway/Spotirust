@@ -2919,6 +2919,35 @@ impl CardLayout {
         self.art
     }
 
+    // Give each row a whole number of equally sized cards. Reuse the
+    // horizontal padding inside the first and last cards as page gutters.
+    fn section_layout(width: f32) -> Self {
+        let pitch = Self::home(width).width();
+        let columns = (width / pitch).round().max(1.0);
+        let art = ((width / columns).floor() - 24.0).clamp(1.0, 208.0);
+        Self { art, gap: 0.0 }
+    }
+
+    pub(super) fn section_grid(ui: &mut Ui, contents: impl FnOnce(&mut Ui, Self)) {
+        let available = ui.available_rect_before_wrap();
+        let mut bounds = available;
+        bounds.min.x = (available.left() - 12.0).max(ui.clip_rect().left());
+        bounds.max.x = (available.right() + 12.0)
+            .min(ui.clip_rect().right())
+            .max(available.right());
+        let layout = Self::section_layout(bounds.width());
+        let mut grid = ui.new_child(UiBuilder::new().max_rect(bounds));
+        layout.grid(&mut grid, |ui| contents(ui, layout));
+        ui.advance_cursor_after_rect(available.with_max_y(grid.min_rect().bottom()));
+    }
+
+    fn grid(self, ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(self.gap, CARD_GAP);
+            contents(ui);
+        });
+    }
+
     fn step(self, width: f32) -> f32 {
         // Leave two familiar covers in view when the row is wide enough.
         let stride = self.width() + self.gap;
@@ -3147,14 +3176,19 @@ pub fn shelf(
     shelf_cards(ui, palette, locale, id, CardLayout::STANDARD, add_contents);
 }
 
+pub(super) enum ShelfHeading<'a> {
+    Plain(&'a str),
+    Link(&'a str),
+    Personalized { label: &'a str, name: &'a str },
+}
+
 /// Pick the card layout before entering the unbounded horizontal scroll area.
 pub(super) fn home_shelf(
     ui: &mut Ui,
     palette: &Palette,
     locale: Locale,
     id: &str,
-    title: &str,
-    linked: bool,
+    heading: ShelfHeading<'_>,
     add_contents: impl FnOnce(&mut Ui, CardLayout),
 ) -> bool {
     let width = ui.available_width();
@@ -3167,11 +3201,55 @@ pub(super) fn home_shelf(
         18.0
     });
     ui.add_space(8.0);
-    let clicked = if linked {
-        theme::link(ui, title, font, palette.text).clicked()
-    } else {
+    let (title, section) = match heading {
+        ShelfHeading::Plain(title) | ShelfHeading::Link(title) => (title, title),
+        ShelfHeading::Personalized { label, name } => {
+            theme::text(ui, label, theme::regular(12.0), palette.secondary);
+            (name, label)
+        }
+    };
+    let clicked = if matches!(heading, ShelfHeading::Plain(_)) {
         theme::text(ui, title, font, palette.text);
         false
+    } else {
+        let more = gettext(locale, "Show all");
+        let small = theme::semibold(13.0);
+        let more_width = ui
+            .painter()
+            .layout_no_wrap(more.to_string(), small.clone(), palette.secondary)
+            .size()
+            .x
+            .ceil();
+        // Keep the title as a single usable target in very narrow panels.
+        let title_width = width - more_width - 16.0;
+        if title_width < 140.0 {
+            theme::link(ui, title, font, palette.text).clicked()
+        } else {
+            ui.horizontal(|ui| {
+                let height = ui.fonts_mut(|f| f.row_height(&font));
+                let heading = ui
+                    .allocate_ui_with_layout(
+                        vec2(title_width, height),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| theme::link(ui, title, font, palette.text),
+                    )
+                    .inner;
+                let action = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        theme::link(ui, more.as_ref(), small, palette.secondary)
+                    })
+                    .inner;
+                action.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Link,
+                        ui.is_enabled(),
+                        format!("{more} — {section}"),
+                    )
+                });
+                heading.clicked() || action.clicked()
+            })
+            .inner
+        }
     };
     // Let the first cover line up with the heading. Use the right gutter for
     // the partial last card without widening the enclosing vertical scroll area.
@@ -3280,10 +3358,7 @@ fn shelf_cards(
 
 /// A wrapping grid of cards.
 pub fn grid(ui: &mut Ui, add_contents: impl FnOnce(&mut Ui)) {
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(CARD_GAP / 2.0, CARD_GAP);
-        add_contents(ui);
-    });
+    CardLayout::STANDARD.grid(ui, add_contents);
 }
 
 /// The colour of a skeleton's shapes: the surface a loaded row or card
@@ -4879,6 +4954,22 @@ mod tests {
     }
 
     #[test]
+    fn full_home_grids_share_space_across_complete_rows() {
+        for (width, columns) in [
+            (240.0, 1),
+            (502.0, 3),
+            (918.0, 5),
+            (1634.0, 8),
+            (2376.0, 12),
+        ] {
+            let layout = CardLayout::section_layout(width);
+            let remaining = width - layout.width() * columns as f32;
+            assert!((0.0..12.0).contains(&remaining), "{width}: {remaining}");
+            assert!(layout.art() >= 128.0);
+        }
+    }
+
+    #[test]
     fn home_shelf_uses_the_gutter_without_widening_the_page() {
         let ctx = egui::Context::default();
         for (width, art) in [(918.0, CARD_ART), (1610.0, 172.0)] {
@@ -4898,8 +4989,7 @@ mod tests {
                         &Palette::dark(),
                         Locale::English,
                         "albums",
-                        "Albums",
-                        false,
+                        ShelfHeading::Plain("Albums"),
                         |ui, layout| {
                             assert_eq!(layout.art(), art);
                             for i in 0..10 {

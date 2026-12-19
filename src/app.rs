@@ -4134,9 +4134,18 @@ impl App {
         }
         let page = self.page().clone();
         match page {
-            Page::Home => {
+            Page::Home | Page::HomeSection(_) => {
                 // A failed answer may have left cached shelves showing.
-                let incomplete = self.home.recently_played.get().is_none()
+                use crate::model::HomeSection;
+                let missing_section = match page {
+                    Page::HomeSection(HomeSection::TopMixes) => self.home.top_mixes.get().is_none(),
+                    Page::HomeSection(HomeSection::MadeForYou) => {
+                        self.home.made_for_you.get().is_none()
+                    }
+                    _ => false,
+                };
+                let incomplete = missing_section
+                    || self.home.recently_played.get().is_none()
                     || self.home.top_artists.get().is_none()
                     || self.home.top_tracks.get().is_none()
                     || self.home.refresh_failed;
@@ -7190,6 +7199,13 @@ impl App {
                     self.load_home(self.home.refresh_failed);
                 }
             }
+            Page::HomeSection(_) => {
+                // A restored grid may be the first screen of the session.
+                // Expanding a loaded shelf must not refresh unrelated rows.
+                if !self.home.requested && self.network_reachable {
+                    self.load_home(false);
+                }
+            }
             Page::TopSongs => {
                 if self.network_reachable {
                     self.load_top_songs(false);
@@ -7586,6 +7602,11 @@ impl App {
         self.home.made_for_you_session_requested = self.local_ready;
         if self.home.made_for_you.get().is_none() {
             self.home.made_for_you = Loadable::Loading;
+        }
+        // Mixes are optional and have no independent first request. Clear a
+        // previous failure on retry without discarding any usable cards.
+        if matches!(self.home.top_mixes, Loadable::Failed(_)) {
+            self.home.top_mixes = Loadable::NotLoaded;
         }
         self.backend.api(ApiRequest::MadeForYou {
             generation: self.home.made_for_you_generation,
@@ -8079,7 +8100,7 @@ impl App {
 
     fn reload(&mut self, page: Page) {
         match &page {
-            Page::Home => self.load_home(true),
+            Page::Home | Page::HomeSection(_) => self.load_home(true),
             Page::TopSongs => self.load_top_songs(true),
             Page::NewReleases => {
                 // Wait for the new shelf before reading songs. The old shelf
@@ -21525,6 +21546,46 @@ mod tests {
             app.home.generation, again,
             "a fresh refresh is not repeated"
         );
+    }
+
+    #[test]
+    fn reconnect_fills_a_missing_grid_even_if_other_shelves_were_cached() {
+        use crate::model::HomeSection;
+        for section in [HomeSection::TopMixes, HomeSection::MadeForYou] {
+            let mut app = connected_listener();
+            app.network_reachable = false;
+            app.open(Page::HomeSection(section));
+            app.home.recently_played = Loadable::Loaded(vec![]);
+            app.home.top_artists = Loadable::Loaded(vec![]);
+            app.home.top_tracks = Loadable::Loaded(vec![]);
+            assert!(!app.home.made_for_you_loading);
+            app.network_reachable = true;
+            app.on_network_restored();
+            assert!(app.home.made_for_you_loading);
+        }
+    }
+
+    #[test]
+    fn restored_home_grid_loads_once_and_only_retries_explicitly() {
+        let mut app = connected_listener();
+        let grid = Page::HomeSection(crate::model::HomeSection::TopMixes);
+        app.ensure_loaded(grid.clone());
+        assert!(app.home.requested && app.home.made_for_you_loading);
+        assert!(matches!(app.home.top_mixes, Loadable::NotLoaded));
+        let generation = app.home.generation;
+        app.handle_api(ApiResponse::MadeForYou {
+            generation: app.home.made_for_you_generation,
+            personalized: true,
+            result: Ok(vec![]),
+            top_mixes: Err(crate::api::ApiError::RateLimited),
+        });
+        app.ensure_loaded(grid.clone());
+        assert_eq!(app.home.generation, generation);
+        assert!(matches!(app.home.top_mixes, Loadable::Failed(_)));
+        app.reload(grid);
+        assert!(app.home.made_for_you_loading);
+        assert!(matches!(app.home.top_mixes, Loadable::NotLoaded));
+        assert!(app.home.generation > generation);
     }
 
     /// Starting offline, the cached list shows and is read again once the

@@ -539,7 +539,7 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                 && home_circle_button(
                     ui,
                     &palette,
-                    matches!(app.page(), Page::Home),
+                    matches!(app.page(), Page::Home | Page::HomeSection(_)),
                     &gettext(locale, "Home"),
                 )
                 .clicked()

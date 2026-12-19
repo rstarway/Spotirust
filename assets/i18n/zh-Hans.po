@@ -3096,6 +3096,10 @@ msgstr "剩余 {time} • {show}"
 msgid "New • {show}"
 msgstr "新 • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "显示全部"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "你的热门艺人"

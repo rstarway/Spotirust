@@ -1265,6 +1265,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             "soloist-settled" => app.soloist_settled = true,
             "soloist-optional" => app.soloist_setup_optional = true,
+            "personalized-home" => app.home.made_for_you_personalized = true,
             "soloist-home" => app.open(Page::Home),
             // Past the waits that change what a step says.
             "soloist-slow" => {
@@ -10216,6 +10217,139 @@ mod tests {
                 text.iter().any(|(text, _)| text == label),
                 "{label} missing from {:?}",
                 text.iter().map(|(text, _)| text).collect::<Vec<_>>()
+            );
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn home_sections_open_from_their_own_link_and_keep_card_destinations() {
+        use crate::model::{Action, HomeSection};
+        use crate::ui::home;
+        fn grid(app: &mut App, ui: &mut egui::Ui) {
+            let Page::HomeSection(section) = *app.page() else {
+                panic!("missing section")
+            };
+            home::section_page(app, ui, section);
+        }
+
+        assert_eq!(Page::decode("home:unknown"), None);
+        for (section, heading, title, target) in [
+            (
+                HomeSection::MadeForYou,
+                "Made for you",
+                playlist(0).name,
+                Page::Playlist(playlist(0).id),
+            ),
+            (
+                HomeSection::TopMixes,
+                "Your top mixes",
+                top_mix(0).name,
+                Page::Playlist(top_mix(0).id),
+            ),
+            (
+                HomeSection::Recent,
+                "Recently played",
+                track(5).name,
+                Page::Album(track(5).album.unwrap().id),
+            ),
+            (
+                HomeSection::TopArtists,
+                "Your top artists",
+                artist(0).name,
+                Page::Artist(artist(0).id),
+            ),
+        ] {
+            let (ctx, mut app) = accessible_app(&format!("home-grid-{section:?}"));
+            app.locale = crate::i18n::Locale::English;
+            app.open(Page::Home);
+            let page = Page::HomeSection(section);
+            assert_eq!(Page::decode(&page.encode()), Some(page.clone()));
+            let size = egui::vec2(918.0, 3400.0);
+            view_frame_sized(&ctx, &mut app, vec![], home::show, size);
+            let painted = view_frame_sized(&ctx, &mut app, vec![], home::show, size);
+            let header = sidebar_text(&painted, heading);
+            let (_, link) = painted
+                .iter()
+                .find(|(t, r)| t == "Show all" && (r.center().y - header.center().y).abs() < 7.0)
+                .unwrap_or_else(|| panic!("missing Show all for {heading}"));
+            assert!(header.right() < link.left() && (size.x - link.right()).abs() < 2.0);
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(link.center(), egui::PointerButton::Primary),
+                home::show,
+                size,
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(p)] if p == &page),
+                "{heading}"
+            );
+            app.actions.clear();
+            let generation = app.home.generation;
+            app.open(page.clone());
+            assert_eq!(generation, app.home.generation);
+            view_frame_sized(&ctx, &mut app, vec![], grid, size);
+            let cards = view_frame_sized(&ctx, &mut app, vec![], grid, size);
+            sidebar_text(&cards, heading);
+            let card = sidebar_text(&cards, &title);
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(card.center(), egui::PointerButton::Primary),
+                grid,
+                size,
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(p)] if p == &target),
+                "{title}"
+            );
+            app.actions.clear();
+            app.apply(Action::Back, &ctx);
+            assert_eq!(app.page(), &Page::Home);
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn personalized_home_uses_display_names_and_distinguishes_show_all_links() {
+        use egui::accesskit::Role;
+        let (ctx, mut app) = accessible_app("personalized-home");
+        app.locale = crate::i18n::Locale::English;
+        app.home.made_for_you_personalized = true;
+        for (name, width, displayed) in [
+            (Some("  Carmine  "), 918.0, true),
+            (Some("Carmine"), 380.0, false),
+            (Some("   "), 918.0, false),
+            (None, 918.0, false),
+        ] {
+            app.user.as_mut().unwrap().display_name = name.map(String::from);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 3400.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| crate::ui::home::show(&mut app, ui),
+            );
+            output.textures_delta.clear();
+            let tree = output.platform_output.accesskit_update.unwrap();
+            accessible_node(&tree, "Show all — Made for you", Role::Link);
+            accessible_node(&tree, "Show all — Your top mixes", Role::Link);
+            accessible_node(
+                &tree,
+                if displayed { "Carmine" } else { "Made for you" },
+                Role::Link,
+            );
+            assert!(
+                !tree
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.role() == Role::Link && node.label() == app.user_id())
             );
         }
         app.backend.shutdown();

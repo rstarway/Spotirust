@@ -3206,6 +3206,10 @@ msgstr "残り{time} • {show}"
 msgid "New • {show}"
 msgstr "新着 • {show}"
 
+#: src/ui/widgets.rs
+msgid "Show all"
+msgstr "すべて表示"
+
 #: src/ui/home.rs:754 src/ui/home.rs:764 src/ui/home.rs:779
 msgid "Your top artists"
 msgstr "あなたのトップアーティスト"
