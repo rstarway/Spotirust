@@ -6,7 +6,7 @@ use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec
 
 use crate::api::models::pick_image;
 use crate::app::App;
-use crate::i18n::{Locale, gettext, ngettext};
+use crate::i18n::{Locale, gettext};
 use crate::model::{Action, Loadable, Page};
 use crate::theme::{self, Icon, Palette};
 
@@ -605,36 +605,16 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
             Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
                 ui.set_width((w - 28.0).max(80.0));
                 theme::text(ui, artist_name, theme::bold(16.0), palette.text);
-                if let Some(total) = listeners {
-                    ui.add_space(4.0);
-                    theme::text(
-                        ui,
-                        ngettext(
-                            locale,
-                            "{count} monthly listener",
-                            "{count} monthly listeners",
-                            u32::try_from(total).unwrap_or(u32::MAX),
-                        )
-                        .replace("{count}", &crate::util::format_count(total)),
-                        theme::regular(13.0),
-                        palette.secondary,
-                    );
-                } else if let Some(total) = followers
-                    && total > 0
+                if let Some(audience) = listeners
+                    .map(|total| super::artist::monthly_listeners_text(locale, total))
+                    .or_else(|| {
+                        followers
+                            .filter(|&n| n > 0)
+                            .map(|total| super::artist::followers_text(locale, total))
+                    })
                 {
                     ui.add_space(4.0);
-                    theme::text(
-                        ui,
-                        ngettext(
-                            locale,
-                            "{count} follower",
-                            "{count} followers",
-                            u32::try_from(total).unwrap_or(u32::MAX),
-                        )
-                        .replace("{count}", &crate::util::format_count(total)),
-                        theme::regular(13.0),
-                        palette.secondary,
-                    );
+                    theme::text(ui, audience, theme::regular(13.0), palette.secondary);
                 }
             });
         });

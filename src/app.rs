@@ -9940,6 +9940,11 @@ impl App {
                     {
                         self.request_user_names(vec![owner]);
                     }
+                    if let Some(previous) =
+                        self.playlist_pages.get(&id).and_then(|p| p.playlist.get())
+                    {
+                        playlist.fill_saves_from(previous);
+                    }
                     if let Some(listed) = self.library_entry(&id) {
                         playlist.fill_from(listed);
                     }
@@ -19669,6 +19674,43 @@ mod tests {
             Some((Some("Renamed".into()), None, None)),
             "clearing the description does not fail the rename"
         );
+    }
+
+    #[test]
+    fn playlist_refresh_preserves_saves_until_a_new_count_or_revision_arrives() {
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        app.playlist_pages.insert(
+            "pl1".into(),
+            PlaylistPage {
+                generation: 1,
+                ..Default::default()
+            },
+        );
+        let mut refresh = |revision: &str, total: Option<u64>| {
+            app.handle_api(ApiResponse::Playlist {
+                id: "pl1".into(),
+                generation: 1,
+                result: Ok(Playlist {
+                    id: "pl1".into(),
+                    snapshot_id: Some(revision.into()),
+                    followers: total.map(|total| crate::api::models::Followers { total }),
+                    ..Default::default()
+                }),
+            });
+            app.playlist_pages["pl1"]
+                .playlist
+                .get()
+                .unwrap()
+                .followers
+                .as_ref()
+                .map(|f| f.total)
+        };
+        assert_eq!(refresh("r1", Some(42)), Some(42));
+        assert_eq!(refresh("r1", None), Some(42));
+        assert_eq!(refresh("r1", Some(0)), Some(0));
+        assert_eq!(refresh("r1", None), Some(0));
+        assert_eq!(refresh("r2", None), None);
     }
 
     /// A header read over the streaming session carries no public flag,
@@ -30072,6 +30114,12 @@ mod tests {
         for &locale in Locale::value_variants() {
             app.locale = locale;
             app.assumed_context = None;
+            if locale == Locale::Russian {
+                assert_eq!(
+                    app.radio_name("spotify:playlist:pl9"),
+                    Some(format!("{title}: радио"))
+                );
+            }
             assert_eq!(
                 app.queue_playlist_name(),
                 gettext(locale, "Queue {date}").replace("{date}", &today)

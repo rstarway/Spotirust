@@ -3859,7 +3859,10 @@ fn playlist_summary<T>(
     duration_ms: u64,
 ) -> Option<String> {
     // A failed first page also sets loaded_once. It cannot confirm an empty list.
-    let complete = rows.is_complete() && rows.error.is_none() && !rows.loading;
+    let complete = rows.is_complete()
+        && rows.error.is_none()
+        && !rows.loading
+        && rows.items.len() == count as usize;
     if count == 0 && !complete {
         return None;
     }
@@ -3879,7 +3882,7 @@ fn song_count(locale: Locale, count: u32) -> String {
         "{count} songs",
         count,
     )
-    .replace("{count}", &util::format_count(count as u64))
+    .replace("{count}", &util::format_count_for(locale, count as u64))
 }
 
 /// `1,845,680 saves`, from the follower count Spotify's playlist view gives.
@@ -3891,7 +3894,7 @@ fn saves_text(locale: Locale, total: u64) -> String {
         "{count} saves",
         u32::try_from(total).unwrap_or(u32::MAX),
     )
-    .replace("{count}", &util::format_count(total))
+    .replace("{count}", &util::format_count_for(locale, total))
 }
 
 /// `1,234 songs, 2 hr 13 min` once the whole list is known.
@@ -3904,7 +3907,7 @@ pub(crate) fn songs_and_duration(locale: Locale, count: u32, duration_ms: u64) -
         "{count} songs, {duration}",
         count,
     )
-    .replace("{count}", &util::format_count(count as u64))
+    .replace("{count}", &util::format_count_for(locale, count as u64))
     .replace("{duration}", &util::format_total_ms(locale, duration_ms))
 }
 
@@ -4049,6 +4052,10 @@ mod tests {
             assert_eq!(
                 playlist_summary(locale, &rows, 1, 120_000),
                 Some(songs_and_duration(locale, 1, 120_000))
+            );
+            assert_eq!(
+                playlist_summary(locale, &rows, 2, 120_000),
+                Some(song_count(locale, 2))
             );
         }
     }
@@ -4301,6 +4308,11 @@ mod tests {
     fn saves_read_as_the_playlist_view_counts_them() {
         assert_eq!(saves_text(Locale::English, 1_845_680), "1,845,680 saves");
         assert_eq!(saves_text(Locale::English, 1), "1 save");
+        assert_eq!(
+            saves_text(Locale::Russian, 1_909_740),
+            "1\u{a0}909\u{a0}740 сохранений"
+        );
+        assert_eq!(saves_text(Locale::Russian, 21), "21 сохранение");
     }
 
     #[test]

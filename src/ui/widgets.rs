@@ -2400,7 +2400,7 @@ pub(crate) fn plays_cell(ui: &Ui, app: &App, row: &TrackRow<'_>, cell: Rect) {
         ui.painter().text(
             pos2(cell.left(), cell.center().y),
             egui::Align2::LEFT_CENTER,
-            util::format_count(*plays),
+            util::format_count_for(app.locale, *plays),
             theme::regular(13.0),
             app.palette.secondary,
         );

@@ -1335,7 +1335,7 @@ msgstr "Не удалось загрузить обложку: {error}. Попр
 #: src/app.rs:26883 src/app/radio.rs:38
 #, rust-format
 msgid "{track} Radio"
-msgstr "Радио по треку «{track}»"
+msgstr "{track}: радио"
 
 #: src/ui/settings.rs:86
 msgid "Preset name"
@@ -2894,9 +2894,9 @@ msgstr "Обратный отсчёт до релиза"
 #, rust-format
 msgid "{count} monthly listener"
 msgid_plural "{count} monthly listeners"
-msgstr[0] "{count} слушатель в месяц"
-msgstr[1] "{count} слушателя в месяц"
-msgstr[2] "{count} слушателей в месяц"
+msgstr[0] "{count} слушатель за месяц"
+msgstr[1] "{count} слушателя за месяц"
+msgstr[2] "{count} слушателей за месяц"
 
 #. Translators: {count} is the number of people who follow an artist.
 #: src/ui/artist.rs:500

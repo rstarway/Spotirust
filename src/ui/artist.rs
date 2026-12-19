@@ -677,6 +677,28 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
     ui.add_space(16.0);
 }
 
+pub(super) fn monthly_listeners_text(locale: Locale, total: u64) -> String {
+    ngettext(
+        locale,
+        // Translators: {count} is the number of people who listened to an artist in the last 28 days.
+        "{count} monthly listener",
+        "{count} monthly listeners",
+        u32::try_from(total).unwrap_or(u32::MAX),
+    )
+    .replace("{count}", &util::format_count_for(locale, total))
+}
+
+pub(super) fn followers_text(locale: Locale, total: u64) -> String {
+    ngettext(
+        locale,
+        // Translators: {count} is the number of people who follow an artist.
+        "{count} follower",
+        "{count} followers",
+        u32::try_from(total).unwrap_or(u32::MAX),
+    )
+    .replace("{count}", &util::format_count_for(locale, total))
+}
+
 /// Monthly listeners, which Spotify's playback session reads with the
 /// popular songs' play counts, then followers and genres.
 fn artist_byline(
@@ -686,31 +708,10 @@ fn artist_byline(
 ) -> Vec<(String, Option<Page>)> {
     let mut byline = Vec::new();
     if let Some(listeners) = monthly_listeners {
-        byline.push((
-            ngettext(
-                locale,
-                // Translators: {count} is the number of people who listened
-                // to an artist in the last 28 days, as Spotify counts them.
-                "{count} monthly listener",
-                "{count} monthly listeners",
-                u32::try_from(listeners).unwrap_or(u32::MAX),
-            )
-            .replace("{count}", &util::format_count(listeners)),
-            None,
-        ));
+        byline.push((monthly_listeners_text(locale, listeners), None));
     }
     if let Some(followers) = &artist.followers {
-        byline.push((
-            ngettext(
-                locale,
-                // Translators: {count} is the number of people who follow an artist.
-                "{count} follower",
-                "{count} followers",
-                u32::try_from(followers.total).unwrap_or(u32::MAX),
-            )
-            .replace("{count}", &util::format_count(followers.total)),
-            None,
-        ));
+        byline.push((followers_text(locale, followers.total), None));
     }
     if !artist.genres.is_empty() {
         byline.push((
@@ -861,12 +862,7 @@ fn artist_liked_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist, liked_co
 
 fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
     let palette = app.palette;
-    let is_ru = app.locale.tag().starts_with("ru");
-    let heading = if is_ru {
-        "Об исполнителе"
-    } else {
-        "About"
-    };
+    let heading = gettext(app.locale, "About the artist");
     let listeners = app.play_counts.get(&artist.uri).copied();
     let followers = artist
         .followers
@@ -877,7 +873,7 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         return;
     }
 
-    widgets::shelf_heading(ui, &palette, heading);
+    widgets::shelf_heading(ui, &palette, &heading);
     ui.add_space(10.0);
 
     let card_w = ui.available_width().min(680.0);
@@ -932,25 +928,10 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         );
         y -= 24.0;
     }
-    if let Some(count) = listeners {
-        let line = if is_ru {
-            format!("{} слушателей за месяц", util::format_count(count))
-        } else {
-            format!("{} monthly listeners", util::format_count(count))
-        };
-        ui.painter().text(
-            egui::pos2(rect.min.x + 22.0, y),
-            egui::Align2::LEFT_BOTTOM,
-            line,
-            theme::bold(17.0),
-            egui::Color32::WHITE,
-        );
-    } else if let Some(count) = followers {
-        let line = if is_ru {
-            format!("{} подписчиков", util::format_count(count))
-        } else {
-            format!("{} followers", util::format_count(count))
-        };
+    if let Some(line) = listeners
+        .map(|count| monthly_listeners_text(app.locale, count))
+        .or_else(|| followers.map(|count| followers_text(app.locale, count)))
+    {
         ui.painter().text(
             egui::pos2(rect.min.x + 22.0, y),
             egui::Align2::LEFT_BOTTOM,
@@ -985,5 +966,14 @@ mod tests {
             ["8,123,456 monthly listeners", "1,200 followers", "indie"]
         );
         assert_eq!(texts(None), ["1,200 followers", "indie"]);
+        assert_eq!(
+            monthly_listeners_text(Locale::Russian, 46_773_588),
+            "46\u{a0}773\u{a0}588 слушателей за месяц"
+        );
+        assert_eq!(
+            monthly_listeners_text(Locale::Russian, 21),
+            "21 слушатель за месяц"
+        );
+        assert_eq!(followers_text(Locale::Russian, 22), "22 подписчика");
     }
 }

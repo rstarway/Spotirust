@@ -539,13 +539,25 @@ impl Playlist {
             .map_or(0, |count| count.total)
     }
 
-    /// The owner as shown: the display name, else the id of anyone but
-    /// Spotify, whose lists carry no name over the streaming session.
+    /// Session headers omit saves. Reuse the last known count only for
+    /// the same playlist revision. An explicit zero takes precedence.
+    pub(crate) fn fill_saves_from(&mut self, previous: &Playlist) {
+        if self.followers.is_none()
+            && !self.id.is_empty()
+            && self.id == previous.id
+            && self.snapshot_id.as_deref().is_some_and(|id| !id.is_empty())
+            && self.snapshot_id == previous.snapshot_id
+        {
+            self.followers.clone_from(&previous.followers);
+        }
+    }
+
     /// Take from the library list's entry what this header lacks: the
     /// streaming session's header carries no public flag, may leave the
     /// owner unnamed, and has no picture for a playlist without a cover of
     /// its own. What Spotify did say stays.
     pub fn fill_from(&mut self, listed: &Playlist) {
+        self.fill_saves_from(listed);
         if self.public.is_none() {
             self.public = listed.public;
         }
@@ -578,6 +590,7 @@ impl Playlist {
         }
     }
 
+    /// The display name, falling back to the id or Spotify.
     pub fn owner_name(&self) -> &str {
         self.owner
             .display_name
@@ -1030,8 +1043,34 @@ mod tests {
         assert_eq!(playlist.followers, None);
     }
 
-    /// An owner without a display name shows as the id, except Spotify,
-    /// whose lists carry no name over the streaming session.
+    #[test]
+    fn library_saves_require_a_matching_nonempty_revision_and_id() {
+        for (listed_id, current_id, revision, matches) in [
+            ("p", "p", Some("v1"), true),
+            ("p", "other", Some("v1"), false),
+            ("", "", Some("v1"), false),
+            ("p", "p", Some(""), false),
+            ("p", "p", None, false),
+        ] {
+            let listed = Playlist {
+                id: listed_id.into(),
+                snapshot_id: revision.map(str::to_string),
+                followers: Some(Followers { total: 345 }),
+                ..Default::default()
+            };
+            let mut current = Playlist {
+                id: current_id.into(),
+                snapshot_id: listed.snapshot_id.clone(),
+                ..Default::default()
+            };
+            current.fill_from(&listed);
+            assert_eq!(
+                current.followers,
+                matches.then_some(Followers { total: 345 })
+            );
+        }
+    }
+
     /// A header takes from the library list only what it lacks.
     #[test]
     fn a_header_takes_from_the_list_only_what_it_lacks() {

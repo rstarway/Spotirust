@@ -460,7 +460,7 @@ pub(super) fn show(app: &mut App, ui: &mut egui::Ui, data: &Prerelease) {
             ui.painter().text(
                 rect.right_center() - vec2(200.0, 0.0),
                 egui::Align2::RIGHT_CENTER,
-                crate::util::format_count(*plays),
+                crate::util::format_count_for(app.locale, *plays),
                 theme::regular(14.0),
                 palette.secondary,
             );
