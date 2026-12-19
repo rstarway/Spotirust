@@ -17,6 +17,34 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 "
 ">= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2);\n"
 
+#: src/ui/collection/playlist_tools.rs
+msgid "Custom order"
+msgstr "Власний порядок"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Date added"
+msgstr "Дата додавання"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Added by"
+msgstr "Хто додав"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Duration"
+msgstr "Тривалість"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Search in playlist"
+msgstr "Пошук у плейлісті"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Ascending"
+msgstr "За зростанням"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Descending"
+msgstr "За спаданням"
+
 #. Translators: The play button on a Library card. {name} is the playlist, album, artist, or podcast.
 #: src/ui/sidebar.rs:174
 #, rust-format

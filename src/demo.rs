@@ -3540,6 +3540,62 @@ mod tests {
     }
 
     #[test]
+    fn playlist_toolbar_filters_sorts_and_restores_the_original_order() {
+        use crate::model::{SortColumn, TableSort};
+        use egui::accesskit::{Action as Access, Role};
+        let (ctx, mut app) = accessible_app("playlist-tools");
+        app.locale = crate::i18n::Locale::English;
+        let page = Page::Playlist("pl1".into());
+        app.open(page.clone());
+        let frame = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1050.0, 800.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::collection::playlist(app, ui, "pl1"),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let click = |app: &mut App, label: &str| {
+            frame(app, vec![]);
+            let tree = frame(app, vec![]);
+            let id = accessible_node(&tree, label, Role::Button);
+            frame(app, vec![accessible_action(id, Access::Click, None)]);
+        };
+        click(&mut app, "Search in playlist");
+        frame(&mut app, vec![]);
+        frame(&mut app, vec![egui::Event::Text("Bonobo".into())]);
+        assert_eq!(app.playlist_pages["pl1"].filter, "Bonobo");
+        frame(
+            &mut app,
+            vec![keyboard(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert_eq!(app.playlist_pages["pl1"].filter, "");
+        click(&mut app, "Custom order");
+        click(&mut app, "Artist");
+        assert_eq!(
+            app.table_sorts.get(&page),
+            Some(&TableSort {
+                column: SortColumn::Artist,
+                ascending: true
+            })
+        );
+        click(&mut app, "Artist");
+        click(&mut app, "Descending");
+        assert!(!app.table_sorts[&page].ascending);
+        click(&mut app, "Artist");
+        click(&mut app, "Custom order");
+        assert!(!app.table_sorts.contains_key(&page));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn artist_action_tint_follows_the_actual_banner_edge_and_scroll() {
         let (ctx, mut app) = accessible_app("artist-banner");
         let top = egui::Color32::from_rgb(112, 16, 16);
@@ -8700,7 +8756,7 @@ mod tests {
         // #given the dated demo playlist
         let (painted, _) = render("dated-mix", None);
         assert!(
-            left_of(&painted, "DATE ADDED").is_some(),
+            left_of(&painted, "Date added").is_some(),
             "a dated playlist has the column"
         );
 
@@ -8708,8 +8764,8 @@ mod tests {
         let (painted, first_album) = render("undated-mix", Some("undated-mix"));
 
         // #then there is no column, and the album names line up with their heading
-        assert_eq!(left_of(&painted, "DATE ADDED"), None);
-        let heading = left_of(&painted, "ALBUM").expect("the album heading");
+        assert_eq!(left_of(&painted, "Date added"), None);
+        let heading = left_of(&painted, "Album").expect("the album heading");
         let album = left_of(&painted, &first_album).expect("the first song's album");
         assert!(
             (heading - album).abs() < 1.0,

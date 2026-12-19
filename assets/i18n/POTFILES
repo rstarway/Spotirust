@@ -17,6 +17,7 @@ src/settings.rs
 src/theme.rs
 src/ui/artist.rs
 src/ui/collection.rs
+src/ui/collection/playlist_tools.rs
 src/ui/devices.rs
 src/ui/dialogs.rs
 src/ui/home.rs

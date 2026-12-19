@@ -34351,7 +34351,12 @@ mod tests {
             app.playlist_pages.insert("rows".into(), page);
             result
         };
-        let (rows, positions, _, has_dates) = cached(&mut app);
+        let crate::ui::collection::PlaylistRows {
+            items: rows,
+            positions,
+            has_dates,
+            ..
+        } = cached(&mut app);
         assert!(!has_dates);
         assert_eq!(positions.as_slice(), [0]);
         let old_rows = Arc::as_ptr(&rows);
@@ -34377,7 +34382,12 @@ mod tests {
                 next: Some("next".into()),
             }),
         });
-        let (rows, positions, duration, has_dates) = cached(&mut app);
+        let crate::ui::collection::PlaylistRows {
+            items: rows,
+            positions,
+            duration_ms: duration,
+            has_dates,
+        } = cached(&mut app);
         assert!(has_dates);
         assert_eq!(
             duration, None,
@@ -34420,11 +34430,11 @@ mod tests {
             app.playlist_pages.insert("rows".into(), page);
             result
         };
-        let (rows, ..) = cached(&mut app, "");
+        let rows = cached(&mut app, "").items;
         let first = Arc::as_ptr(&rows);
         drop(rows);
 
-        let (rows, ..) = cached(&mut app, "renamed owner");
+        let rows = cached(&mut app, "renamed owner").items;
         assert_ne!(Arc::as_ptr(&rows), first);
         let first = Arc::as_ptr(&rows);
         drop(rows);
@@ -34434,7 +34444,11 @@ mod tests {
             .items
             .insert(0, cached_playlist_row("spotify:track:added"));
         page.items.revision += 1;
-        let (rows, positions, ..) = cached(&mut app, "renamed owner");
+        let crate::ui::collection::PlaylistRows {
+            items: rows,
+            positions,
+            ..
+        } = cached(&mut app, "renamed owner");
         assert_ne!(Arc::as_ptr(&rows), first);
         assert_eq!(rows[0].0.uri(), "spotify:track:added");
         assert_eq!(positions.as_slice(), [0, 1]);
@@ -34453,7 +34467,11 @@ mod tests {
                 next: Some("next".into()),
             }),
         });
-        let (rows, positions, ..) = cached(&mut app, "renamed owner");
+        let crate::ui::collection::PlaylistRows {
+            items: rows,
+            positions,
+            ..
+        } = cached(&mut app, "renamed owner");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.uri(), "spotify:track:refreshed");
         assert_eq!(positions.as_slice(), [0]);
@@ -34477,7 +34495,11 @@ mod tests {
                 next: Some("next".into()),
             }),
         });
-        let (rows, positions, ..) = cached(&mut app, "renamed owner");
+        let crate::ui::collection::PlaylistRows {
+            items: rows,
+            positions,
+            ..
+        } = cached(&mut app, "renamed owner");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].0.uri(), "spotify:track:window");
         assert_eq!(positions.as_slice(), [0]);

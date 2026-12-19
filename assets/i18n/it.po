@@ -16,6 +16,34 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: src/ui/collection/playlist_tools.rs
+msgid "Custom order"
+msgstr "Ordine personalizzato"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Date added"
+msgstr "Data di aggiunta"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Added by"
+msgstr "Aggiunto da"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Duration"
+msgstr "Durata"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Search in playlist"
+msgstr "Cerca nella playlist"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Ascending"
+msgstr "Crescente"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Descending"
+msgstr "Decrescente"
+
 #. Translators: The play button on a Library card. {name} is the playlist, album, artist, or podcast.
 #: src/ui/sidebar.rs:174
 #, rust-format

@@ -17,6 +17,27 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 "
 ">= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2);\n"
 
+msgid "Custom order"
+msgstr "Свой порядок"
+
+msgid "Date added"
+msgstr "Дата добавления"
+
+msgid "Added by"
+msgstr "Добавил"
+
+msgid "Duration"
+msgstr "Длительность"
+
+msgid "Search in playlist"
+msgstr "Поиск в плейлисте"
+
+msgid "Ascending"
+msgstr "По возрастанию"
+
+msgid "Descending"
+msgstr "По убыванию"
+
 #. Translators: The play button on a Library card. {name} is the playlist, album, artist, or podcast.
 #: src/ui/sidebar.rs:174
 #, rust-format

@@ -8,7 +8,7 @@ use egui::{Align, Layout, Rect, Sense, Vec2, pos2, vec2};
 
 use crate::api::models::{Album, Image, PlayableItem, Playlist, pick_image};
 use crate::app::App;
-use crate::i18n::{Locale, gettext, ngettext, pgettext};
+use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::{
     Action, Dialog, DragTrack, Loadable, Page, PagedList, RowContext, RowPick, SortColumn,
     TableCache, TableItem, TableRowsCache, TableSort, TopPeriod,
@@ -18,6 +18,9 @@ use crate::util;
 use fastframe_ui::UiExt as _;
 
 use super::widgets::{self, TrackRow};
+
+mod playlist_tools;
+use playlist_tools::PlaylistTools;
 
 pub(super) enum Avatar {
     /// The user placeholder, drawn when Spotify gives no picture.
@@ -431,13 +434,22 @@ pub(super) fn shuffle_button(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The big play button and its neighbours; returns the filter text if a
-/// filter field was shown.
+/// The big play button and its neighbours.
 pub fn actions_row(
     app: &mut App,
     ui: &mut egui::Ui,
     actions: Actions<'_>,
     filter: Option<&mut String>,
+) {
+    actions_row_inner(app, ui, actions, filter, None);
+}
+
+fn actions_row_inner(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    actions: Actions<'_>,
+    filter: Option<&mut String>,
+    playlist: Option<PlaylistTools<'_>>,
 ) {
     let palette = app.palette;
     let locale = app.locale;
@@ -615,7 +627,13 @@ pub fn actions_row(
         let mut filter_below = false;
         if let Some(filter) = filter.as_deref_mut() {
             let avail = ui.available_width();
-            if avail >= 160.0 {
+            if let Some(tools) = playlist {
+                if tools.fits(ui, filter) {
+                    tools.draw(app, ui, filter);
+                } else {
+                    filter_below = true;
+                }
+            } else if avail >= 160.0 {
                 let field_w = (avail - 8.0).min(220.0);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     widgets::search_field(
@@ -638,16 +656,20 @@ pub fn actions_row(
         && row.inner
     {
         ui.add_space(8.0);
-        let field_w = ui.available_width().min(260.0);
-        widgets::search_field(
-            ui,
-            &palette,
-            locale,
-            egui::Id::unique(("collection-filter", actions.name)),
-            filter,
-            &gettext(locale, "Filter"),
-            field_w,
-        );
+        if let Some(tools) = playlist {
+            ui.horizontal(|ui| tools.draw(app, ui, filter));
+        } else {
+            let field_w = ui.available_width().min(260.0);
+            widgets::search_field(
+                ui,
+                &palette,
+                locale,
+                egui::Id::unique(("collection-filter", actions.name)),
+                filter,
+                &gettext(locale, "Filter"),
+                field_w,
+            );
+        }
     }
     ui.add_space(14.0);
 }
@@ -947,13 +969,12 @@ const HEADER_GAP: f32 = 12.0;
 /// A heading's title, as `song_columns` names it; `None` for a column
 /// without one, or whose heading is a glyph.
 fn column_title(locale: Locale, key: &str) -> Option<Cow<'static, str>> {
-    let heading = |text| pgettext(locale, "column heading", text);
     match key {
-        column::TITLE => Some(heading("TITLE")),
-        column::ALBUM => Some(heading("ALBUM")),
-        column::ADDED_BY => Some(heading("ADDED BY")),
-        column::ADDED => Some(heading("DATE ADDED")),
-        column::PLAYS => Some(heading("PLAYS")),
+        column::TITLE => Some(gettext(locale, "Title")),
+        column::ALBUM => Some(gettext(locale, "Album")),
+        column::ADDED_BY => Some(gettext(locale, "Added by")),
+        column::ADDED => Some(gettext(locale, "Date added")),
+        column::PLAYS => Some(gettext(locale, "Plays")),
         _ => None,
     }
 }
@@ -978,6 +999,7 @@ fn sort_key(column: SortColumn) -> &'static str {
     match column {
         SortColumn::Index => column::NUMBER,
         SortColumn::Title => column::TITLE,
+        SortColumn::Artist => "artist",
         SortColumn::Album => column::ALBUM,
         SortColumn::AddedBy => column::ADDED_BY,
         SortColumn::Added => column::ADDED,
@@ -1075,18 +1097,20 @@ fn song_columns(
         );
     }
     if table.show_added {
+        let title = column_title(locale, column::ADDED).unwrap_or_default();
+        let label = painter.layout_no_wrap(
+            title.to_string(),
+            theme::regular(12.0),
+            egui::Color32::WHITE,
+        );
+        let date_width = (label.size().x.ceil() + 28.0).clamp(120.0, 172.0);
         columns.push(
-            Column::new(
-                column::ADDED,
-                column_title(locale, column::ADDED)
-                    .unwrap_or_default()
-                    .into_owned(),
-            )
-            .width(120.0)
-            .min_width(60.0)
-            .hide_below(wider_than(ADDED_FROM))
-            .sortable()
-            .painted(),
+            Column::new(column::ADDED, title.into_owned())
+                .width(date_width)
+                .min_width(60.0)
+                .hide_below(wider_than(ADDED_FROM))
+                .sortable()
+                .painted(),
         );
     }
     if table.show_plays {
@@ -2000,18 +2024,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
                 .and_then(|column| columns.get(column))
                 .and_then(|column| sort_column(column.key()));
             if let Some(column) = clicked {
-                match next_sort(sort, column) {
-                    Some(sort) => {
-                        app.table_sorts.insert(table.page.clone(), sort);
-                        app.note_session_change();
-                        // A sort covers the whole list, so the rest must load.
-                        app.actions.push(Action::LoadMore(table.page.clone()));
-                    }
-                    None => {
-                        app.table_sorts.remove(&table.page);
-                        app.note_session_change();
-                    }
-                }
+                apply_sort(app, &table.page, next_sort(sort, column));
             }
         }
         table_shown = Some(shown);
@@ -2596,6 +2609,20 @@ fn plays_order(app: &App, items: &[TableItem], sort: Option<TableSort>) -> u64 {
 
 /// The sort after a click on `column`'s heading: ascending, descending,
 /// then back to the list's own order. Plays start with the most played.
+fn apply_sort(app: &mut App, page: &Page, sort: Option<TableSort>) {
+    if app.table_sorts.get(page).copied() == sort {
+        return;
+    }
+    if let Some(sort) = sort {
+        app.table_sorts.insert(page.clone(), sort);
+        // A sort covers the whole list, including unloaded rows.
+        app.actions.push(Action::LoadMore(page.clone()));
+    } else {
+        app.table_sorts.remove(page);
+    }
+    app.note_session_change();
+}
+
 fn next_sort(sort: Option<TableSort>, column: SortColumn) -> Option<TableSort> {
     let first_ascending = column != SortColumn::Plays;
     match sort {
@@ -2665,6 +2692,9 @@ fn view_indices(
             SortColumn::Title => sort_by_text_key(&mut visible, sort.ascending, |index| {
                 items[index].0.name().to_lowercase()
             }),
+            SortColumn::Artist => sort_by_text_key(&mut visible, sort.ascending, |index| {
+                items[index].0.subtitle().to_lowercase()
+            }),
             SortColumn::Album => sort_by_album(&mut visible, sort.ascending, items),
             SortColumn::AddedBy => sort_by_text_key(&mut visible, sort.ascending, |index| {
                 items[index].2.as_deref().unwrap_or_default().to_lowercase()
@@ -2681,10 +2711,22 @@ fn view_indices(
                     },
                 )
             }),
-            SortColumn::Added | SortColumn::Index | SortColumn::Duration => {
+            SortColumn::Added => visible.sort_by_cached_key(|&index| {
+                let timestamp = items[index]
+                    .1
+                    .as_deref()
+                    .filter(|date| !date.starts_with("1970-01-01"))
+                    .and_then(|date| date.parse::<jiff::Timestamp>().ok())
+                    .map(|date| date.as_nanosecond());
+                // Unknown dates stay at the end in either direction.
+                (
+                    timestamp.is_none(),
+                    timestamp.map(|t| if sort.ascending { t } else { -t }),
+                )
+            }),
+            SortColumn::Index | SortColumn::Duration => {
                 visible.sort_by(|a, b| {
                     let ordering = match sort.column {
-                        SortColumn::Added => items[*a].1.cmp(&items[*b].1),
                         SortColumn::Index => a.cmp(b),
                         SortColumn::Duration => {
                             items[*a].0.duration_ms().cmp(&items[*b].0.duration_ms())
@@ -2764,6 +2806,13 @@ fn playlist_rows(
     (rows, positions, duration_ms)
 }
 
+pub(crate) struct PlaylistRows {
+    pub items: Arc<Vec<TableItem>>,
+    pub positions: Arc<Vec<usize>>,
+    pub duration_ms: Option<u64>,
+    pub has_dates: bool,
+}
+
 pub(crate) fn playlist_cached_table_items(
     app: &mut App,
     id: &str,
@@ -2771,7 +2820,7 @@ pub(crate) fn playlist_cached_table_items(
     list: &PagedList<crate::api::models::PlaylistItem>,
     owner_id: Option<&str>,
     owner_name: &str,
-) -> (Arc<Vec<TableItem>>, Arc<Vec<usize>>, Option<u64>, bool) {
+) -> PlaylistRows {
     let key = Page::Playlist(id.to_string());
     let revision = list.revision;
     let names_revision = app.user_names_revision;
@@ -2788,12 +2837,12 @@ pub(crate) fn playlist_cached_table_items(
         && same_owner(cache)
         && let Some(positions) = &cache.playlist_positions
     {
-        let result = (
-            Arc::clone(&cache.items),
-            Arc::clone(positions),
-            cache.duration_ms,
-            cache.playlist_has_dates,
-        );
+        let result = PlaylistRows {
+            items: Arc::clone(&cache.items),
+            positions: Arc::clone(positions),
+            duration_ms: cache.duration_ms,
+            has_dates: cache.playlist_has_dates,
+        };
         app.retain_table_rows(&key);
         return result;
     }
@@ -2827,12 +2876,12 @@ pub(crate) fn playlist_cached_table_items(
             cache.source_len = list.items.len();
             cache.duration_ms = cache.duration_ms.zip(new_duration).map(|(a, b)| a + b);
             cache.playlist_append_revision = None;
-            let result = (
-                Arc::clone(&cache.items),
-                Arc::clone(positions),
-                cache.duration_ms,
-                cache.playlist_has_dates,
-            );
+            let result = PlaylistRows {
+                items: Arc::clone(&cache.items),
+                positions: Arc::clone(positions),
+                duration_ms: cache.duration_ms,
+                has_dates: cache.playlist_has_dates,
+            };
             app.retain_table_rows(&key);
             return result;
         }
@@ -2850,7 +2899,12 @@ pub(crate) fn playlist_cached_table_items(
         cache.playlist_has_dates = has_dates;
         cache.playlist_owner = Some((owner_id.map(str::to_string), owner_name.to_string()));
     }
-    (items, positions, duration_ms, has_dates)
+    PlaylistRows {
+        items,
+        positions,
+        duration_ms,
+        has_dates,
+    }
 }
 
 fn loose_context(app: &mut App, page: &Page, items: &[TableItem]) -> RowContext {
@@ -2962,7 +3016,12 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let user_id = app.user_id().unwrap_or("").to_string();
     match &page.playlist {
         Loadable::Loaded(playlist) => 'loaded: {
-            let (items, positions, duration_ms, has_dates) = playlist_cached_table_items(
+            let PlaylistRows {
+                items,
+                positions,
+                duration_ms,
+                has_dates,
+            } = playlist_cached_table_items(
                 app,
                 id,
                 page.generation,
@@ -3030,13 +3089,11 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
             let owned = playlist.owned_by(&user_id);
             let saved = app.is_saved(&playlist.uri).unwrap_or(false);
             let needle = page.filter.trim().to_lowercase();
-            let sort = app
-                .table_sorts
-                .get(&Page::Playlist(id.to_string()))
-                .copied();
+            let table_page = Page::Playlist(id.to_string());
+            let sort = app.table_sorts.get(&table_page).copied();
             let table_view = prepare_table_view(
                 app,
-                &Page::Playlist(id.to_string()),
+                &table_page,
                 &items,
                 ViewOptions {
                     context_uri: Some(&playlist.uri),
@@ -3058,7 +3115,12 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
             if !app.network_reachable {
                 disabled_actions_row(app, ui, actions, Some(&mut page.filter));
             } else {
-                actions_row(app, ui, actions, Some(&mut page.filter));
+                let tools = PlaylistTools {
+                    page: &table_page,
+                    has_dates,
+                    show_added_by: made_together,
+                };
+                actions_row_inner(app, ui, actions, Some(&mut page.filter), Some(tools));
             }
             if page.items.base_offset > 0 && !page.filter.trim().is_empty() {
                 app.actions
@@ -3087,7 +3149,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     show_added: has_dates,
                     show_added_by: made_together,
                     show_plays: false,
-                    page: Page::Playlist(id.to_string()),
+                    page: table_page,
                     loading: page.items.loading,
                     error: page.items.error.as_deref(),
                     can_load_more: page.items.can_load_more(),
@@ -5414,6 +5476,28 @@ mod tests {
     }
 
     #[test]
+    fn added_dates_use_chronological_order_with_unknowns_last() {
+        let mut items = make_test_tracks();
+        items[0].1 = Some("2025-03-01T04:30:00+05:00".into());
+        items[1].1 = Some("1970-01-01T00:00:00Z".into());
+        items[2].1 = None;
+        items[3].1 = Some("2025-02-28T23:45:00Z".into());
+        let sorted = |ascending| {
+            view_indices(
+                &items,
+                &HashMap::new(),
+                "",
+                Some(TableSort {
+                    column: SortColumn::Added,
+                    ascending,
+                }),
+            )
+        };
+        assert_eq!(sorted(true), vec![0, 3, 1, 2]);
+        assert_eq!(sorted(false), vec![3, 0, 1, 2]);
+    }
+
+    #[test]
     fn text_sorts_preserve_case_insensitive_ties_in_both_directions() {
         let mut items = make_test_tracks();
         for (item, label) in items.iter_mut().zip(["Beta", "alpha", "ALPHA", "zeta"]) {
@@ -5421,11 +5505,20 @@ mod tests {
                 panic!("test rows are tracks");
             };
             track.name = label.into();
+            track.artists = vec![ArtistRef {
+                name: label.into(),
+                ..Default::default()
+            }];
             track.album.as_mut().unwrap().name = label.into();
             item.2 = Some(label.into());
         }
 
-        for column in [SortColumn::Title, SortColumn::Album, SortColumn::AddedBy] {
+        for column in [
+            SortColumn::Title,
+            SortColumn::Artist,
+            SortColumn::Album,
+            SortColumn::AddedBy,
+        ] {
             assert_eq!(
                 view_indices(
                     &items,
@@ -6821,7 +6914,7 @@ mod tests {
         let mut table = KeyboardTable::new();
         let tree = table.frame(vec![]);
         assert!(
-            node_bounds(&tree, "ALBUM").is_some(),
+            node_bounds(&tree, "Album").is_some(),
             "a wide table has the album"
         );
         assert!(node_bounds(&tree, "A Night at the Opera").is_some());
@@ -6829,11 +6922,11 @@ mod tests {
         table.frame(vec![]);
         let tree = table.frame(vec![]);
         assert!(
-            node_bounds(&tree, "ALBUM").is_none(),
+            node_bounds(&tree, "Album").is_none(),
             "a narrow table drops it"
         );
         assert!(node_bounds(&tree, "A Night at the Opera").is_none());
-        assert!(node_bounds(&tree, "TITLE").is_some());
+        assert!(node_bounds(&tree, "Title").is_some());
     }
 
     /// Dragging a column's heading sideways moves the column, cells and
@@ -6842,8 +6935,8 @@ mod tests {
     fn dragging_a_column_heading_moves_the_column() {
         let mut table = KeyboardTable::new();
         let tree = table.frame(vec![]);
-        let album = node_bounds(&tree, "ALBUM").expect("the album heading");
-        let title = node_bounds(&tree, "TITLE").expect("the title heading");
+        let album = node_bounds(&tree, "Album").expect("the album heading");
+        let title = node_bounds(&tree, "Title").expect("the title heading");
         assert!(album.x0 > title.x0);
         let from = pos2(
             ((album.x0 + album.x1) / 2.0) as f32,
@@ -6861,8 +6954,8 @@ mod tests {
         table.frame(vec![egui::Event::PointerMoved(to)]);
         table.frame(vec![button(to, false)]);
         let tree = table.frame(vec![]);
-        let album = node_bounds(&tree, "ALBUM").expect("the album heading");
-        let title = node_bounds(&tree, "TITLE").expect("the title heading");
+        let album = node_bounds(&tree, "Album").expect("the album heading");
+        let title = node_bounds(&tree, "Title").expect("the title heading");
         assert!(album.x0 < title.x0, "the album moved before the title");
         let album_cell = node_bounds(&tree, "A Night at the Opera").expect("the album link");
         let artist = node_bounds(&tree, "Queen").expect("the artist link");

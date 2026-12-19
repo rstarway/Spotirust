@@ -16,6 +16,34 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/collection/playlist_tools.rs
+msgid "Custom order"
+msgstr "カスタム順"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Date added"
+msgstr "追加日"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Added by"
+msgstr "追加したユーザー"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Duration"
+msgstr "長さ"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Search in playlist"
+msgstr "プレイリスト内を検索"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Ascending"
+msgstr "昇順"
+
+#: src/ui/collection/playlist_tools.rs
+msgid "Descending"
+msgstr "降順"
+
 #. Translators: The play button on a Library card. {name} is the playlist, album, artist, or podcast.
 #: src/ui/sidebar.rs:174
 #, rust-format
