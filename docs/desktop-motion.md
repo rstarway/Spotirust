@@ -98,8 +98,23 @@ The following observations use the offline demo. Reproduce the wide artist layou
 * The artist card matches a Spotify ID or, when missing, the credited artist URI. It includes collaborations and excludes artists who only share the name. The library may still be loading. Search and play operate on the matching rows currently available.
 * Now Playing uses individual actions for linking, saving and following. A simulated pointer test checks 280 and 420 points with five credits. No playback command is sent by the test.
 * Loading placeholders stop requesting animation frames offscreen, in the background, under reduced motion and in power saving mode.
-
 * Horizontal shelves keep native horizontal input and use previous and next buttons on overflow. A 918-point viewport advances three card pitches. The last step clamps to the remaining distance. Regression tests exercise both themes, resizing and clicks over cards.
+* Show all opens a grid for Made for you, Your top mixes, Recently played and Your top artists. These views share Home data. Recently played keeps up to 16 distinct songs on Home and shows all distinct songs with IDs from the loaded history on its own page. New releases retains its existing page.
+* Wide personalized recommendations use the account display name when present. The generic title remains available for anonymous or fallback recommendations. Each Show all link has a distinct accessibility label.
 * Home shortcuts now use 48, 64 or 80 points depending on available space. Wide artist pages allow a taller hero and a larger title.
 * Explicitly closing Now Playing leaves a 32-point rail when there is room. Hover or keyboard focus reveals artwork up to 44 points. Reopening reserves the final width immediately and slides the content into the clipped panel over 200 ms. Reduced motion and low power skip the effect.
 * The header resolves playback context separately from the cover destination. The artist card uses cached monthly listeners when available and labels followers separately. Demo captures covered light and dark windows and explicit collapse. The measurements above remain comparison targets for a live session.
+
+### Offline runtime sample
+
+Before the expanded Home grids, the [Windows development build](https://github.com/rstarway/Spotirust/tree/97b8f52) ran three navigation and tray cycles at 1280 × 800. The debug demo used a private desktop, Direct3D 12 and a GeForce RTX 4070 SUPER. All figures below are MiB. The settled phase was sampled after 20 seconds in the first and last cycles.
+
+| Phase | Total working set | Private working set | Private bytes | Dedicated / shared GPU |
+| --- | ---: | ---: | ---: | ---: |
+| Window idle | 194.5–208.4 | 106.4–120.1 | 181.5–183.9 | 43.7 / 50.6 |
+| Just hidden | 143.6–157.4 | 73.4–87.2 | 117.3–120.5 | 0 / 0 |
+| Settled in tray | 92.8–93.0 | 22.6–22.8 | 35.6–35.7 | 0 / 0 |
+
+No draws were recorded during each four-second idle interval. Scaled artwork and prepared row counters reached zero after hiding. Private bytes decreased across open-window samples while the working set increased. Three cycles cannot establish long-term memory behavior or compare a release build with another player.
+
+Menu button release to UI output took 4.55–6.46 ms. The 95th percentile of intervals between menu frames was 75–78 ms on this desktop. UI output precedes display presentation. A visible desktop test is still needed for click-to-display latency.

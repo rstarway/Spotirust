@@ -20,9 +20,19 @@ ROOT = Path(__file__).resolve().parents[2]
 server = FastMCP("Spotirust QA")
 Language = Literal["ru", "en"]
 Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "artist",
-                 "search", "queue", "login", "playing-next"]
+                 "search", "queue", "login", "playing-next", "personalized-home",
+                 "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
+                 "new-releases", "artist-banner", "liked-by-artist", "profile",
+                 "albums", "artists", "podcasts", "episodes"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
-         "playlist": "playlist:pl1", "album": "album:alb0", "artist": "artist:art0"}
+         "playlist": "playlist:pl1", "album": "album:alb0", "artist": "artist:art0",
+         "personalized-home": "home", "made-for-you": "home:made-for-you",
+         "top-mixes": "home:top-mixes", "recent": "home:recent",
+         "top-artists": "home:top-artists", "artist-banner": "artist:art0",
+         "liked-by-artist": "liked-artist:art0", "profile": "user:demo"}
+SURFACES = {"login": "signed-out", "playing-next": "playing-next",
+            "personalized-home": "personalized-home", "artist-banner": "artist-banner",
+            "profile": "profile-preview"}
 
 
 def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):
@@ -83,10 +93,8 @@ def preview(screen: Screen = "settings", language: Language = "ru",
         surfaces = ["light" if light else "system-dark"]
         if screen == "menu":
             args.extend(["--demo-click", "28,28"])
-        if screen == "login":
-            surfaces.append("signed-out")
-        if screen == "playing-next":
-            surfaces.append("playing-next")
+        if screen in SURFACES:
+            surfaces.append(SURFACES[screen])
         args.extend(["--demo-show", ",".join(surfaces)])
         private_run(exe, args, folder)
         return Image(data=shot.read_bytes(), format="png")

@@ -14,7 +14,7 @@ The comparison tables describe the published baseline. [The next beta checklist]
 | --- | --- | --- |
 | Catalog | The seven failures from the follow-up audit now have permanent tests. Search categories fail independently. Refreshes retain valid rows and reject stale responses. | Cold-cache behavior on a live account with partial results or quota errors. |
 | Setup | The installer checks the target before replacing files. Compatible installed copies can quit from the tray on request. | A complete signed update and relaunch. Through Beta 2.1 users still need to quit from the tray once. |
-| Home and Now Playing | Responsive shortcuts, arrow paging, edge fades, a right rail and separate link, save, artist and credits actions. | Paired keyboard, touchpad, mixed-DPI and frame-time checks. |
+| Home and Now Playing | Responsive shortcuts, a personalized heading, arrow paging, Show all grids, edge fades, a right rail and separate link, save, artist and credits actions. | Paired keyboard, touchpad, mixed-DPI and frame-time checks. |
 | Artist | A wide banner can show a compact audience count. The exact count remains in About. Popular rows and playback order are prepared once per response. The liked card stacks below Popular on narrow pages. | Live catalog completeness and verified metadata for badges, artist bios and events. |
 | Playlists and profiles | Saves survive a matching snapshot. A profile distinguishes the public total from the number of cards returned and rejects late responses after a revisit. | The profile overview provides up to 100 cards. Only a source with a real continuation gets a Load more action. Dedicated landscape playlist art is still unverified. |
 
