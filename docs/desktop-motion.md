@@ -118,3 +118,5 @@ Before the expanded Home grids, the [Windows development build](https://github.c
 No draws were recorded during each four-second idle interval. Scaled artwork and prepared row counters reached zero after hiding. Private bytes decreased across open-window samples while the working set increased. Three cycles cannot establish long-term memory behavior or compare a release build with another player.
 
 Menu button release to UI output took 4.55–6.46 ms. The 95th percentile of intervals between menu frames was 75–78 ms on this desktop. UI output precedes display presentation. A visible desktop test is still needed for click-to-display latency.
+
+After adding the grids, a separate 1280 × 800 Home probe used the instrumented debug build with cached artwork. It recorded zero idle draws over ten seconds. Private working set was 94.12 MiB on Home and 21.45 MiB after settling in the tray. Total working set was 180.64 and 90.25 MiB respectively. Dedicated and shared GPU counters fell from 35.66 and 42.57 MiB to zero. This single-screen workload differs from the navigation cycles above.

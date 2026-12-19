@@ -438,9 +438,9 @@ This test draws 150,000 frames across 50,000 page visits and recreates the egui 
 
 ### Wide window checks
 
-Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1080 and 3840×2160. The main column uses up to 1425 logical points, the width of eight cards with seven gaps. Settings uses up to 802 points including borders. The side panels keep their own widths.
+Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1080 and 3840×2160. Search and standard grids use up to 1425 logical points. Home and its section pages use up to 2352 points. Detail pages use up to 1960 points. Settings uses up to 802 points including borders. The side panels keep their own widths.
 
-- Compare the first shortcut and the first card on Home. Their containers should align. The card artwork is inset.
+- Align the first shortcut, section heading and first cover on Home. Click Show all, open a card and go Back twice. Check the original shelf offset and confirm the player stays unchanged. In a narrow column the title remains clickable even if the separate link no longer fits.
 - Scroll past the header on Artist, Playlist and Album. The sticky controls should follow the list while the background fills the panel. Try the wheel over the empty space beside the list.
 - With a 4K preview, repeat Search, Settings and Home at 125%, 150%, 200% and 250% app zoom. Check that long labels stay clear of playback controls. A native Windows DPI change still requires a separate display test.
 
@@ -449,6 +449,7 @@ Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1
 Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Use Python 3.11 or newer with uv. Start the optional local MCP server with `uv run --script packaging/windows/qa_mcp.py` over standard input and output. It does not listen on a network port or ship with the player.
 
 - `preview` renders a fresh demo profile on a private Windows desktop. Choose a screen, English or Russian, window size and theme. Set `zoom_percent` to 100, 125, 150, 200 or 250 to change only the temporary profile. The default capture delay is 1700 ms. Use `delay_ms=5000` to recheck placeholders while a build is running or when capturing at 4K. The menu preset simulates a click inside egui. Playback and device names are sample data. The Windows settings screen reads the current associations.
+- Home presets include `personalized-home`, `made-for-you`, `top-mixes`, `recent`, `top-artists`, `top-songs` and `new-releases`. Compare `artist-banner` with `artist`, then check `liked-by-artist` and `profile`. The library also has `albums`, `artists`, `podcasts` and `episodes` presets.
 - `installer_preview` renders the final wizard page using Inno Setup 6 and the isolated registration fixture. It supplies the answer to the link prompt, leaves the launch checkbox clear and never opens Settings.
 - `link_status` reads the effective Windows handlers for HTTP, HTTPS and Spotify and checks for the saved browser executables. It returns no local paths and launches nothing. An executable on disk does not guarantee a successful launch.
 - `verify_handoff` checks the current `dist/Spotirust.exe` against a disposable receiver. Build the Windows package first. This checks navigation after the player receives a URL. It does not change Windows defaults or click a link in Discord.
@@ -456,8 +457,10 @@ Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Us
 ## Windows update releases
 
 Use a fresh build directory for each release. After the packaged first-run test, run
-`python packaging/windows/test-spotirust-upgrade.py <beta1-exe> <candidate-exe>`
-from a checkout with the Beta 1 commit. The test compiles isolated installers with a random AppId and temporary shortcut locations. It installs Beta 1 to a custom directory and upgrades without passing a destination.
+`python packaging/windows/test-spotirust-upgrade.py <released-exe> <candidate-exe>`
+for each released Beta 1, Beta 2 and Beta 2.1 executable. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
+
+The test builds isolated installers with a random AppId and temporary shortcuts. It installs to a custom directory, holds a file lock, verifies that every file is unchanged, and retries without passing a destination. It compares executable bytes even when version strings match. The test disables shell integration and automatic launch. Check exit requests separately with `test-spotirust-lock.py` and verify relaunch on a disposable Windows account.
 
 On the publisher's Windows account, use Python with pywin32 and cryptography.
 Run `python packaging/windows/sign-update.py --dist <build-directory>` after verifying the build. The Ed25519 private key is protected by Windows DPAPI outside the checkout. Never replace the public key without an update signed by the previous key that establishes trust in its successor.

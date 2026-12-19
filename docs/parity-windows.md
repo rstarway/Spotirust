@@ -4,11 +4,21 @@
 
 Beta 2.1 source review. No setup, registry mutation, audio session or live update was performed here. The reported sequence was an automatic close failure followed by DeleteFile error 5 on the installed executable. Those dialogs establish a replacement failure. They do not identify the process or prove a tray, permissions or antivirus cause.
 
-## P0 · Reproduce an upgrade with a running or locked executable
+## Follow-up on replacement failures
 
-[Setup lines 41–45](../packaging/windows/spotirust.iss#L41) request automatic closing and disable automatic restart. [Line 119](../packaging/windows/spotirust.iss#L119) replaces Spotirust.exe in place. [Window teardown](../src/app.rs#L1808) can leave a resident application. No installer-specific exit handshake appears in this script. Closing a visible window alone cannot establish that the image was released.
+The development build now asks a compatible installation to exit through its normal quit path. It checks access to the exact target before writing any files. Older versions can still require **Quit** from the tray. Setup stops before replacement when a file remains locked.
 
-The [upgrade test](../packaging/windows/test-spotirust-upgrade.py#L29) explicitly overrides CloseApplications to no and removes the launch and integration code. Its [payload assertions](../packaging/windows/test-spotirust-upgrade.py#L71) remain valuable for custom directories, shortcuts and preservation of unrelated files. A pass cannot certify the reported failure path.
+The [upgrade test](../packaging/windows/test-spotirust-upgrade.py) now pairs each released executable with its installer script. Beta 1, Beta 2 and Beta 2.1 each passed the locked-file, retry, prior-directory, deleted-shortcut, replacement and removal checks with isolated Inno registration. The development executable still reports Beta 2.1, so the test also compares file contents. A separate [process test](../packaging/windows/test-spotirust-lock.py) covered a delayed exit, independent copies, a Unicode path, an unrelated lock and the no-close option.
+
+The candidate installer and portable ZIP passed payload verification. The extracted ZIP in Russian and an isolated installation in English each handled two cold launches and ten links sent to the running signed-out window. The tests dismissed pending links, checked restart behavior and verified that playback stayed stopped. The Chrome and Edge tests exercised ten local setup forms per browser, including conflicting values and an unrelated website. Live login and a click from Discord still need separate checks.
+
+The isolated installers omit production shell integration and automatic relaunch. A signed update from a real running installation remains a separate release check.
+
+## Beta 2.1 baseline · Reproduce an upgrade with a running or locked executable
+
+[Setup lines 41–45](https://github.com/rstarway/Spotirust/blob/6b730db/packaging/windows/spotirust.iss#L41) request automatic closing and disable automatic restart. [Line 119](https://github.com/rstarway/Spotirust/blob/6b730db/packaging/windows/spotirust.iss#L119) replaces Spotirust.exe in place. [Window teardown](https://github.com/rstarway/Spotirust/blob/6b730db/src/app.rs#L1808) can leave a resident application. No installer-specific exit handshake appears in this script. Closing a visible window alone cannot establish that the image was released.
+
+The [original upgrade test](https://github.com/rstarway/Spotirust/blob/6b730db/packaging/windows/test-spotirust-upgrade.py#L29) explicitly overrides CloseApplications to no and removes the launch and integration code. Its [payload assertions](https://github.com/rstarway/Spotirust/blob/6b730db/packaging/windows/test-spotirust-upgrade.py#L71) remain valuable for custom directories, shortcuts and preservation of unrelated files. A pass cannot certify the reported failure path.
 
 - Keep that isolated test. Add a second Windows VM test using the real script, a disposable Windows user and no playback. Run an upgrade with the old process absent, visible, in tray, and exiting slowly. Repeat with a fixture holding a handle that denies deletion after Spotirust has exited. Test an unwritable destination separately.
 - Record setup logs, executable path, matching process IDs, exit times, lock owner when observable and before/after hashes. Test cancellation, release of the lock and retry. A skipped executable must not count as a successful upgrade. Verify the executable version, installation marker, shortcut targets, one uninstall entry, settings and a single relaunch.

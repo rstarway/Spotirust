@@ -1,5 +1,6 @@
-"""Exercise the Beta 1 upgrade with real binaries and isolated Inno registration."""
+"""Exercise in-place Windows upgrades with real binaries and isolated Inno registration."""
 import argparse
+import hashlib
 from pathlib import Path
 import runpy
 import shutil
@@ -13,7 +14,16 @@ ROOT = HERE.parents[1]
 TOOLS = runpy.run_path(str(HERE / "test-spotirust-setup.py"))
 run = TOOLS["run"]
 FLAGS = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCLOSEAPPLICATIONS")
-OLD = "300798f78649ea89ff62739373cdce4218529ebe"
+# Pin the released portable executable to its matching installer script.
+# Use blob IDs so the same test works across repositories with different histories.
+BASELINES = {
+    "57de105b8c6b83c3a79edbbbf89a7f34a12568ed7e9e22e66d12f719a7370d4b":
+        ("Beta 1", "cc30f8d35a716ade137214d3fc107205fd3672c6"),
+    "73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528":
+        ("Beta 2", "939be29c648519525e27adf7eabc8dca6fe0cf83"),
+    "e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc":
+        ("Beta 2.1", "939be29c648519525e27adf7eabc8dca6fe0cf83"),
+}
 
 
 def compile_setup(folder, source, binary, token, default, desktop):
@@ -33,6 +43,9 @@ def compile_setup(folder, source, binary, token, default, desktop):
     code = ""
     if "function OfferDesktopIcon:" in source:
         code = "function OfferDesktopIcon:" + source.split("function OfferDesktopIcon:")[1].split("end;", 1)[0] + "end;"
+    if "// Start of replacement preflight." in source:
+        preflight = source.split("// Start of replacement preflight.", 1)[1]
+        code += "\n" + preflight[preflight.index("type\n"):preflight.index("// End of replacement preflight.")]
     overrides = {"AppId": token, "DefaultDirName": str(default),
                  "CloseApplications": "no", "ChangesAssociations": "no"}
     lines = []
@@ -50,14 +63,25 @@ def compile_setup(folder, source, binary, token, default, desktop):
     return folder / "dist/Spotirust-Setup.exe"
 
 
+def snapshot(app):
+    return {p.name: hashlib.sha256(p.read_bytes()).digest()
+            for p in app.iterdir() if p.is_file()}
+
+
 def test(old, new):
-    source = subprocess.check_output(["git", "show", OLD + ":packaging/windows/spotirust.iss"],
+    digest = hashlib.sha256(old.read_bytes()).hexdigest()
+    if digest not in BASELINES:
+        raise ValueError("Expected the released Beta 1, Beta 2 or Beta 2.1 Windows executable")
+    if hashlib.sha256(new.read_bytes()).hexdigest() == digest:
+        raise ValueError("The candidate must differ from the installed executable")
+    label, blob = BASELINES[digest]
+    source = subprocess.check_output(["git", "cat-file", "blob", blob],
                                      cwd=ROOT).decode("utf-8-sig")
     current = (HERE / "spotirust.iss").read_text(encoding="utf-8-sig")
     def appid(text):
         return next(line for line in text.splitlines() if line.startswith("AppId="))
     if appid(source) != appid(current):
-        raise AssertionError("Beta 1 AppId changed")
+        raise AssertionError(f"{label} AppId changed")
     with tempfile.TemporaryDirectory(prefix="SpotirustUpgrade-") as tmp:
         base = Path(tmp)
         app = base / "Music Музыка" / "Spotirust"
@@ -73,13 +97,26 @@ def test(old, new):
             run(before, *FLAGS, "/DIR=" + str(app), "/TASKS=desktopicon")
             exe = app / "Spotirust.exe"
             if exe.read_bytes() != old.read_bytes() or not icon.exists():
-                raise AssertionError("Beta 1 fixture failed")
+                raise AssertionError(f"{label} fixture failed")
             icon.unlink()
             personal = app / "user-file"
             personal.write_bytes(b"keep")
+            # A hidden or unrelated file lock must block *before* any payload
+            # changes. Preserve the registered destination for the retry.
+            log = base / "blocked.log"
+            original = snapshot(app)
+            with exe.open("rb"):
+                result = subprocess.run([after, *FLAGS, "/LOG=" + str(log)], timeout=90,
+                                        creationflags=subprocess.CREATE_NO_WINDOW)
+            messages = log.read_text(encoding="utf-8-sig", errors="replace")
+            if not result.returncode or "replacement blocked before file changes" not in messages:
+                raise AssertionError(messages[-1500:])
+            if snapshot(app) != original or icon.exists() or default.exists():
+                raise AssertionError("Setup changed the installation while the file was locked")
+            print("PASS", label, "lock left all installed files intact")
             run(after, *FLAGS)
             if default.exists() or exe.read_bytes() != new.read_bytes():
-                raise AssertionError("Upgrade did not replace Beta 1 in place")
+                raise AssertionError(f"Upgrade did not replace {label} in place")
             if icon.exists() or personal.read_bytes() != b"keep":
                 raise AssertionError("Upgrade changed user data or recreated a removed shortcut")
             if (app / "spotirust-installer.txt").read_bytes() != (HERE / "spotirust-installer.txt").read_bytes():
@@ -88,7 +125,7 @@ def test(old, new):
                 version = winreg.QueryValueEx(entry, "DisplayVersion")[0]
                 if version not in subprocess.check_output([exe, "--version"], text=True):
                     raise AssertionError("Wrong DisplayVersion")
-            print("PASS Beta 1 upgraded in place to", version)
+            print("PASS", label, "upgraded in place to", version)
         finally:
             for path in (app, default):
                 if list(path.glob("unins*.exe")):

@@ -20,11 +20,13 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Stop automatic retries after catalog errors and reject late results on refreshed pages.
 - [x] Check file locks before replacing the Windows client. Test unrelated processes, delayed exit, multiple copies and the no-close option.
 - [x] Page Home shelves with arrows, retain horizontal gestures and adapt shortcut and card sizes to the available space.
+- [x] Open Home shelves as grids with Back support. Keep the optional display name and the section label distinct for screen readers.
 - [x] Add a collapsed Now Playing rail, distinguish the source from the album and separate link, save and artist actions.
 - [x] Open matching saved songs from narrow and wide artist pages. Keep the search, sort order and playback list local to the selected artist.
 - [x] Preserve known playlist saves and show how many public playlists a profile actually loaded.
 - [ ] Check the same layouts on mixed-DPI displays and measure input latency, frame times and memory with the packaged build.
-- [ ] Verify a full in-place upgrade from the published build, then repeat with two builds that support the tray exit request.
+- [x] Run isolated in-place upgrades with the released Beta 1, Beta 2 and Beta 2.1 executables. Verify unchanged files on a blocked attempt and a successful retry after unlocking.
+- [ ] Verify a signed update and relaunch from a running installation on a disposable account, then repeat with two builds that support the tray exit request.
 - [ ] Validate an editorial playlist banner source and a reliable continuation for large public profiles. Keep square covers and partial counts where data is missing.
 
 ## End-to-end checks before tagging
