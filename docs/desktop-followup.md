@@ -4,6 +4,10 @@
 
 This pass combines direct observations with isolated failure tests. The [inventory](desktop-inventory.md) identifies routes. No playback, device transfer, account edit or playlist mutation was requested. UI comparisons used Russian. Measurements apply to the observed layouts.
 
+## Development status, December 19
+
+The seven cases below now run in the library test suite. An eighth case rejects late release data after sign-out. The tests also exercise explicit retry, stale podcast errors at matching offsets, a wrong offset in the current request and independent search categories. Run `cargo test --locked --no-default-features --lib audit_` on the current source. Use the patch only with the historical revision below.
+
 ## Release blockers and test evidence
 
 Run the [test-only patch](catalog-regressions.patch) in a disposable copy of the [audited source](https://github.com/rstarway/Spotirust/tree/a575c74) with this patch file copied into docs. The patch adds seven assertions inside the existing app test module. It changes no production code. All seven should fail on the baseline and pass after repairs. Keep them as normal tests when implementing fixes.

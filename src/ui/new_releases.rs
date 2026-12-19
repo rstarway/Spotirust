@@ -16,7 +16,9 @@ use super::widgets;
 pub fn page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    if app.home.new_release_tracks.get().is_none() && !app.home.new_release_tracks.is_loading() {
+    if matches!(app.home.new_release_tracks, Loadable::NotLoaded)
+        && !matches!(app.home.new_releases, Loadable::Failed(_))
+    {
         app.ensure_loaded(Page::NewReleases);
     }
     ui.add_space(12.0);
@@ -64,6 +66,9 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
+    if let Some(error) = app.home.new_release_tracks_error.clone() {
+        widgets::error_row(ui, app, &error, Some(Page::NewReleases));
+    }
     let tracks = match &app.home.new_release_tracks {
         Loadable::Loaded(tracks) => tracks,
         Loadable::Loading | Loadable::NotLoaded => {
@@ -81,7 +86,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
         .iter()
         .map(|track| u64::from(track.duration_ms))
         .sum();
-    let generation = app.home.new_release_tracks_generation;
+    let generation = app.home.new_release_tracks_revision;
     let names = app.user_names_revision;
     let items = match table_items_hit(app, &Page::NewReleases, generation, generation, names) {
         Some(items) => items,

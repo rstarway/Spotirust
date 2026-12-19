@@ -273,7 +273,8 @@ fn footer(
         widgets::loading_row(ui, &palette, app.locale);
     }
     if let Some(error) = error {
-        widgets::error_row(ui, app, &error, Some(page.clone()));
+        widgets::error_row(ui, app, &error, Some(page));
+        return;
     }
     if empty && !loading {
         widgets::empty_state(ui, &palette, icon, empty_title, empty_body);

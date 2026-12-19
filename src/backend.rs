@@ -394,9 +394,11 @@ pub enum ApiRequest {
     },
     Show {
         id: String,
+        generation: u64,
     },
     ShowEpisodes {
         id: String,
+        generation: u64,
         offset: u32,
     },
     /// The newest episodes of a few saved podcasts, for Home. The shows
@@ -681,10 +683,12 @@ pub enum ApiResponse {
     },
     Show {
         id: String,
+        generation: u64,
         result: ApiResult<Show>,
     },
     ShowEpisodes {
         id: String,
+        generation: u64,
         offset: u32,
         result: ApiResult<Page<Episode>>,
     },
@@ -6328,11 +6332,17 @@ async fn handle(
             offset,
             request,
         },
-        ApiRequest::Show { id } => ApiResponse::Show {
+        ApiRequest::Show { id, generation } => ApiResponse::Show {
+            generation,
             result: routed!(show(&id)),
             id,
         },
-        ApiRequest::ShowEpisodes { id, offset } => ApiResponse::ShowEpisodes {
+        ApiRequest::ShowEpisodes {
+            id,
+            offset,
+            generation,
+        } => ApiResponse::ShowEpisodes {
+            generation,
             result: routed!(show_episodes(&id, offset, 50)),
             id,
             offset,

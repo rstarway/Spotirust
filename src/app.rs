@@ -4338,8 +4338,8 @@ impl App {
                 self.home.top_songs_generations[2] + 1,
             ],
             made_for_you_generation: self.home.made_for_you_generation,
-            new_releases_generation: self.home.new_releases_generation,
-            new_release_tracks_generation: self.home.new_release_tracks_generation,
+            new_releases_generation: self.home.new_releases_generation.wrapping_add(1),
+            new_release_tracks_generation: self.home.new_release_tracks_generation.wrapping_add(1),
             ..HomeData::default()
         };
         self.playlist_pages.clear();
@@ -7340,7 +7340,13 @@ impl App {
                 let page = self.show_pages.entry(id.clone()).or_default();
                 if page.show.needs_load() && self.network_reachable {
                     page.show = Loadable::Loading;
-                    self.backend.api(ApiRequest::Show { id: id.clone() });
+                    self.load_generation = self.load_generation.wrapping_add(1);
+                    page.generation = self.load_generation;
+                    page.pending_offset = None;
+                    self.backend.api(ApiRequest::Show {
+                        id: id.clone(),
+                        generation: page.generation,
+                    });
                 }
                 if self.network_reachable {
                     self.request_contains(vec![format!("spotify:show:{id}")]);
@@ -7477,28 +7483,35 @@ impl App {
     /// `force` reads the songs again even when they belong to the releases
     /// on the shelf.
     fn load_new_release_page(&mut self, force: bool) {
-        let Some(albums) = self.home.new_releases.get().cloned() else {
+        let Some(albums) = self.home.new_releases.get() else {
             if !self.home.new_releases_loading {
                 self.load_new_releases();
             }
             return;
         };
-        let uris: Vec<String> = albums.iter().map(|album| album.uri.clone()).collect();
-        let current = self.home.new_release_tracks_for == uris
-            && !matches!(
-                self.home.new_release_tracks,
-                Loadable::NotLoaded | Loadable::Failed(_)
-            );
+        let current = albums
+            .iter()
+            .map(|album| &album.uri)
+            .eq(&self.home.new_release_tracks_for)
+            && !self.home.new_release_tracks.needs_load()
+            && self.home.new_release_tracks_error.is_none();
         if current && !force {
             return;
         }
         self.home.new_release_tracks_generation += 1;
-        self.home.new_release_tracks_for = uris;
+        self.home.new_release_tracks_for = albums.iter().map(|album| album.uri.clone()).collect();
+        self.home.new_release_tracks_error = None;
+        if albums.is_empty() {
+            self.home.new_release_tracks = Loadable::Loaded(Vec::new());
+            self.home.new_release_tracks_revision = self.home.new_release_tracks_generation;
+            self.table_rows.remove(&Page::NewReleases);
+            return;
+        }
         if self.home.new_release_tracks.get().is_none() {
             self.home.new_release_tracks = Loadable::Loading;
         }
         self.backend.api(ApiRequest::NewReleaseTracks {
-            albums,
+            albums: albums.clone(),
             generation: self.home.new_release_tracks_generation,
         });
     }
@@ -7874,7 +7887,12 @@ impl App {
                     let list = &mut page.episodes;
                     if let Some(offset) = list.next_offset.filter(|_| list.can_load_more()) {
                         list.loading = true;
-                        self.backend.api(ApiRequest::ShowEpisodes { id, offset });
+                        page.pending_offset = Some(offset);
+                        self.backend.api(ApiRequest::ShowEpisodes {
+                            id,
+                            offset,
+                            generation: page.generation,
+                        });
                     }
                 }
             }
@@ -7898,7 +7916,6 @@ impl App {
     pub(crate) fn can_load_more_search(&self) -> Option<(&'static str, u32)> {
         let search = &self.search;
         if search.more.is_some()
-            || search.error.is_some()
             || search.catalogue_pending
             || search.playlists_pending
             || search.results_serial != search.serial
@@ -7906,6 +7923,9 @@ impl App {
             return None;
         }
         let kind = search.filter.kind()?;
+        if search.failed_pages.iter().any(|failed| failed == kind) {
+            return None;
+        }
         let offset = search.results.get()?.next_offset(kind)?;
         (offset < MAX_SEARCH_OFFSET).then_some((kind, offset))
     }
@@ -8052,8 +8072,11 @@ impl App {
             Page::Home => self.load_home(true),
             Page::TopSongs => self.load_top_songs(true),
             Page::NewReleases => {
+                // Wait for the new shelf before reading songs. The old shelf
+                // may contain different albums and would waste a second batch.
+                self.home.refresh_release_tracks = true;
                 self.load_new_releases();
-                self.load_new_release_page(true);
+                return;
             }
             Page::LikedSongs => {
                 self.refresh_liked_songs();
@@ -8127,7 +8150,13 @@ impl App {
                     page.episodes.loading = true;
                     page.episodes.error = None;
                     page.episodes.window_request = None;
-                    self.backend.api(ApiRequest::Show { id: id.clone() });
+                    self.load_generation = self.load_generation.wrapping_add(1);
+                    page.generation = self.load_generation;
+                    page.pending_offset = None;
+                    self.backend.api(ApiRequest::Show {
+                        id: id.clone(),
+                        generation: page.generation,
+                    });
                     return;
                 }
                 self.show_pages.remove(id);
@@ -8644,6 +8673,7 @@ impl App {
         self.search.committed = query.clone();
         self.search.committed_run = None;
         self.search.error = None;
+        self.search.failed_pages.clear();
         self.search.catalogue_pending = !query.is_empty();
         self.search.playlists_pending = false;
         self.search.more = None;
@@ -9682,6 +9712,13 @@ impl App {
                 }
                 let changed = result.is_ok();
                 self.home.refresh_failed |= !changed;
+                if self.home.refresh_release_tracks
+                    && self.home.new_release_tracks.get().is_some()
+                    && let Err(error) = &result
+                {
+                    self.home.new_release_tracks_error =
+                        Some(friendly_api_error(self.locale, error));
+                }
                 self.home
                     .new_releases
                     .refresh(result.map_err(|error| friendly_api_error(self.locale, &error)));
@@ -9689,8 +9726,9 @@ impl App {
                     self.home.new_releases_loading = false;
                     self.home_answered(changed);
                 }
-                if *self.page() == Page::NewReleases {
-                    self.load_new_release_page(false);
+                let force = std::mem::take(&mut self.home.refresh_release_tracks);
+                if changed && *self.page() == Page::NewReleases {
+                    self.load_new_release_page(force);
                 }
             }
             ApiResponse::NewReleaseTracks { generation, result } => {
@@ -9701,7 +9739,21 @@ impl App {
                     let uris: Vec<String> = tracks.iter().map(|track| track.uri.clone()).collect();
                     self.request_contains(uris);
                 }
-                self.home.new_release_tracks.refresh(result);
+                match result {
+                    Ok(tracks) => {
+                        self.home.new_release_tracks_revision = generation;
+                        self.home.new_release_tracks_error = None;
+                        self.home.new_release_tracks = Loadable::Loaded(tracks);
+                    }
+                    Err(error) => {
+                        let message = friendly_api_error(self.locale, &error);
+                        if self.home.new_release_tracks.get().is_some() {
+                            self.home.new_release_tracks_error = Some(message);
+                        } else {
+                            self.home.new_release_tracks = Loadable::Failed(message);
+                        }
+                    }
+                }
             }
             ApiResponse::HiddenSongs { generation, result } => {
                 if generation != self.hidden_songs_generation {
@@ -10380,7 +10432,7 @@ impl App {
                 let list = &mut self.library.artists;
                 // A reset shelf is read again from the top, so a page asked
                 // for before the reset no longer continues it.
-                if after != list.after {
+                if !list.loading || after != list.after {
                     return;
                 }
                 list.loading = false;
@@ -10390,13 +10442,23 @@ impl App {
                         if after.is_none() {
                             list.items.clear();
                         }
-                        let received = page.items.len();
+                        let next = page
+                            .cursors
+                            .and_then(|cursors| cursors.after)
+                            .filter(|cursor| !cursor.is_empty());
+                        // A repeated boundary can still carry new artists.
+                        // Keep unique rows, but never ask for the same cursor again.
+                        let mut seen: HashSet<_> =
+                            list.items.iter().map(|a| a.uri.as_str()).collect();
+                        let mut fresh = Vec::new();
                         for artist in &page.items {
-                            self.saved.insert(artist.uri.clone(), true);
+                            if seen.insert(&artist.uri) {
+                                self.saved.insert(artist.uri.clone(), true);
+                                fresh.push(artist.clone());
+                            }
                         }
-                        list.items.extend(page.items);
-                        let next = page.cursors.and_then(|cursors| cursors.after);
-                        list.complete = next.is_none() || received == 0;
+                        list.complete = next.is_none() || next == after || fresh.is_empty();
+                        list.items.extend(fresh);
                         list.after = next;
                         list.error = None;
                     }
@@ -10650,7 +10712,10 @@ impl App {
                             std::sync::Arc::make_mut(results).append(&kind, more);
                         }
                     }
-                    Err(error) => self.search_failed(&gettext(self.locale, "Search"), error),
+                    Err(error) => {
+                        self.search.failed_pages.push(kind);
+                        self.search_failed(&gettext(self.locale, "Search"), error);
+                    }
                 }
             }
             ApiResponse::Search {
@@ -10870,7 +10935,18 @@ impl App {
             } => {
                 self.receive_album_queue(request, offset, result);
             }
-            ApiResponse::Show { id, result } => {
+            ApiResponse::Show {
+                id,
+                generation,
+                result,
+            } => {
+                if self
+                    .show_pages
+                    .get(&id)
+                    .is_none_or(|page| page.generation != generation)
+                {
+                    return;
+                }
                 if let Ok(show) = &result
                     && let Some(image) = pick_image(&show.images, 64)
                 {
@@ -10887,7 +10963,12 @@ impl App {
                             // no episodes, asks for the list from the start.
                             if !page.episodes.loaded_once || page.episodes.loading {
                                 page.episodes.loading = true;
-                                self.backend.api(ApiRequest::ShowEpisodes { id, offset: 0 });
+                                page.pending_offset = Some(0);
+                                self.backend.api(ApiRequest::ShowEpisodes {
+                                    id,
+                                    offset: 0,
+                                    generation,
+                                });
                             }
                         }
                         // A failed refresh keeps the podcast on screen.
@@ -10900,8 +10981,17 @@ impl App {
                     }
                 }
             }
-            ApiResponse::ShowEpisodes { id, offset, result } => {
-                if let Some(page) = self.show_pages.get_mut(&id) {
+            ApiResponse::ShowEpisodes {
+                id,
+                offset,
+                generation,
+                result,
+            } => {
+                if let Some(page) = self.show_pages.get_mut(&id)
+                    && page.generation == generation
+                    && page.pending_offset == Some(offset)
+                {
+                    page.pending_offset = None;
                     match result {
                         Ok(episodes) => page.episodes.absorb(offset, episodes),
                         Err(error) => page.episodes.fail(friendly_api_error(self.locale, &error)),
@@ -30558,6 +30648,7 @@ mod tests {
         };
         app.apply(Action::Open(Page::Show("sh1".into())), &ctx);
         app.handle_api(ApiResponse::Show {
+            generation: app.show_pages["sh1"].generation,
             id: "sh1".into(),
             result: Ok(show(&["old"])),
         });
@@ -30573,6 +30664,7 @@ mod tests {
         assert_eq!(shown(&app), ["old"], "the episodes stay while it loads");
 
         app.handle_api(ApiResponse::Show {
+            generation: app.show_pages["sh1"].generation,
             id: "sh1".into(),
             result: Ok(show(&["new", "old"])),
         });
@@ -30581,6 +30673,7 @@ mod tests {
 
         app.apply(Action::Reload(Page::Show("sh1".into())), &ctx);
         app.handle_api(ApiResponse::Show {
+            generation: app.show_pages["sh1"].generation,
             id: "sh1".into(),
             result: Err(crate::api::client::ApiError::Network("offline".into())),
         });
@@ -39673,6 +39766,301 @@ mod tests {
             app.known_album("newest").map(|album| album.name.as_str()),
             Some("newest")
         );
+    }
+
+    #[test]
+    fn audit_failed_feed_should_stay_failed() {
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        a.open(Page::NewReleases);
+        let first = a.home.new_releases_generation;
+        for _ in 0..4 {
+            if !a.home.new_releases_loading {
+                break;
+            }
+            a.handle_api(ApiResponse::NewReleases {
+                generation: a.home.new_releases_generation,
+                result: Err(crate::api::ApiError::RateLimited),
+            });
+        }
+        assert_eq!(a.home.new_releases_generation, first);
+        assert!(matches!(a.home.new_releases, Loadable::Failed(_)));
+        audit_render(&mut a);
+        assert_eq!(a.home.new_releases_generation, first);
+        a.apply(Action::Reload(Page::NewReleases), &egui::Context::default());
+        assert_eq!(a.home.new_releases_generation, first + 1);
+        assert!(a.home.new_releases_loading);
+        a.handle_api(ApiResponse::NewReleases {
+            generation: first + 1,
+            result: Ok(vec![release("fresh")]),
+        });
+        assert!(a.home.new_release_tracks.is_loading());
+    }
+
+    #[test]
+    fn audit_release_replies_do_not_cross_accounts() {
+        let mut a = headless_app();
+        a.load_new_releases();
+        let feed = a.home.new_releases_generation;
+        a.home.new_releases = Loadable::Loaded(vec![release("old")]);
+        a.load_new_release_page(false);
+        let tracks = a.home.new_release_tracks_generation;
+        a.reset_data();
+        a.handle_api(ApiResponse::NewReleases {
+            generation: feed,
+            result: Ok(vec![release("old")]),
+        });
+        a.handle_api(ApiResponse::NewReleaseTracks {
+            generation: tracks,
+            result: Ok(vec![Track::default()]),
+        });
+        assert!(matches!(a.home.new_releases, Loadable::NotLoaded));
+        assert!(matches!(a.home.new_release_tracks, Loadable::NotLoaded));
+    }
+
+    fn audit_render(a: &mut App) {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            crate::ui::new_releases::page(a, ui)
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn audit_failed_tracks_should_stay_failed() {
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.home.new_releases = Loadable::Loaded(vec![release("a")]);
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        a.open(Page::NewReleases);
+        let first = a.home.new_release_tracks_generation;
+        a.handle_api(ApiResponse::NewReleaseTracks {
+            generation: first,
+            result: Err(crate::api::ApiError::RateLimited),
+        });
+        audit_render(&mut a);
+        assert_eq!(a.home.new_release_tracks_generation, first);
+    }
+
+    #[test]
+    fn audit_refresh_should_replace_rows() {
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.home.new_releases = Loadable::Loaded(vec![release("a")]);
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        a.open(Page::NewReleases);
+        for id in ["a", "b"] {
+            if id == "b" {
+                a.home.new_releases = Loadable::Loaded(vec![release("b")]);
+                a.load_new_release_page(false);
+                audit_render(&mut a);
+            }
+            a.handle_api(ApiResponse::NewReleaseTracks {
+                generation: a.home.new_release_tracks_generation,
+                result: Ok(vec![Track {
+                    uri: format!("spotify:track:{id}"),
+                    name: id.into(),
+                    ..Default::default()
+                }]),
+            });
+            audit_render(&mut a);
+            let g = a.home.new_release_tracks_generation;
+            let rows = crate::ui::collection::table_items_hit(
+                &a,
+                &Page::NewReleases,
+                g,
+                g,
+                a.user_names_revision,
+            )
+            .unwrap();
+            assert_eq!(rows[0].0.uri(), format!("spotify:track:{id}"));
+        }
+    }
+
+    #[test]
+    fn audit_playlist_failure_should_allow_track_paging() {
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        let serial = searching(&mut a, "test");
+        let mut cat = catalogue_answer();
+        let tracks = cat.tracks.as_mut().unwrap();
+        tracks.limit = 10;
+        tracks.total = 20;
+        tracks.next = Some("next".into());
+        a.handle_api(ApiResponse::Search {
+            query: "test".into(),
+            serial,
+            result: Ok(cat),
+        });
+        a.handle_api(ApiResponse::SearchPlaylists {
+            query: "test".into(),
+            serial,
+            result: Err(crate::api::ApiError::RateLimited),
+        });
+        a.search.filter = SearchFilter::Songs;
+        assert_eq!(
+            a.search.results.get().unwrap().next_offset("track"),
+            Some(10)
+        );
+        assert_eq!(a.can_load_more_search(), Some(("track", 10)));
+        a.load_more_search();
+        a.handle_api(ApiResponse::SearchMore {
+            query: "test".into(),
+            serial,
+            kind: "track".into(),
+            offset: 10,
+            result: Err(crate::api::ApiError::RateLimited),
+        });
+        assert_eq!(a.can_load_more_search(), None);
+        searching(&mut a, "test");
+        assert!(a.search.failed_pages.is_empty());
+    }
+
+    #[test]
+    fn audit_failed_album_footer_should_wait_for_retry() {
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        a.open(Page::Albums);
+        a.library.albums.fail("fixture".to_string());
+        a.actions.clear();
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            crate::ui::library::show(&mut a, ui, Page::Albums)
+        });
+        output.textures_delta.clear();
+        assert!(
+            !a.actions
+                .iter()
+                .any(|action| matches!(action, Action::LoadMore(Page::Albums)))
+        );
+    }
+
+    #[test]
+    fn audit_show_refresh_should_reject_older_continuation() {
+        use crate::api::models::{Episode, Page as ApiPage, Show};
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        let page = Page::Show("show".into());
+        a.open(page.clone());
+        let episodes = |id: &str, offset: u32| ApiPage {
+            items: vec![Episode {
+                id: id.into(),
+                uri: format!("spotify:episode:{id}"),
+                ..Default::default()
+            }],
+            total: 2,
+            limit: 1,
+            offset,
+            next: (offset == 0).then(|| "next".into()),
+        };
+        let show = |id: &str, generation| ApiResponse::Show {
+            generation,
+            id: "show".into(),
+            result: Ok(Show {
+                id: "show".into(),
+                episodes: Some(episodes(id, 0)),
+                ..Default::default()
+            }),
+        };
+        let old = a.show_pages["show"].generation;
+        a.handle_api(show("first", old));
+        a.load_more(page.clone());
+        assert!(a.show_pages["show"].episodes.loading);
+        a.apply(Action::Reload(page.clone()), &egui::Context::default());
+        let current = a.show_pages["show"].generation;
+        a.handle_api(show("fresh", current));
+        a.handle_api(show("late", old));
+        a.load_more(page);
+        assert_eq!(a.show_pages["show"].episodes.items[0].id, "fresh");
+        a.handle_api(ApiResponse::ShowEpisodes {
+            generation: old,
+            id: "show".into(),
+            offset: 1,
+            result: Ok(episodes("obsolete", 1)),
+        });
+        assert_eq!(a.show_pages["show"].episodes.items.len(), 1);
+        for (generation, offset) in [(old, 1), (current, 2)] {
+            a.handle_api(ApiResponse::ShowEpisodes {
+                generation,
+                offset,
+                id: "show".into(),
+                result: Err(crate::api::ApiError::RateLimited),
+            });
+            assert!(a.show_pages["show"].episodes.loading);
+            assert!(a.show_pages["show"].episodes.error.is_none());
+        }
+        a.handle_api(ApiResponse::ShowEpisodes {
+            generation: current,
+            offset: 1,
+            id: "show".into(),
+            result: Ok(episodes("second", 1)),
+        });
+        assert_eq!(a.show_pages["show"].episodes.items[1].id, "second");
+        a.show_pages.get_mut("show").unwrap().episodes.next_offset = Some(2);
+        a.show_pages
+            .get_mut("show")
+            .unwrap()
+            .episodes
+            .fail("offline".into());
+        a.actions.clear();
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            crate::ui::show::show(&mut a, ui, "show")
+        });
+        output.textures_delta.clear();
+        assert!(
+            !a.actions
+                .iter()
+                .any(|action| matches!(action, Action::LoadMore(Page::Show(_))))
+        );
+    }
+
+    #[test]
+    fn audit_repeated_cursor_should_stop() {
+        use crate::api::models::{Artist, CursorPage, Cursors};
+        let mut a = headless_app();
+        a.network_reachable = true;
+        a.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        for _ in 0..3 {
+            a.load_more(Page::Artists);
+            if !a.library.artists.loading {
+                break;
+            }
+            a.handle_api(ApiResponse::FollowedArtists {
+                after: a.library.artists.after.clone(),
+                result: Ok(CursorPage {
+                    items: vec![Artist {
+                        uri: "spotify:artist:a".into(),
+                        ..Default::default()
+                    }],
+                    cursors: Some(Cursors {
+                        after: Some("same".into()),
+                        before: None,
+                    }),
+                    ..CursorPage::default()
+                }),
+            });
+        }
+        assert_eq!(a.library.artists.items.len(), 1);
+        assert!(a.library.artists.complete || a.library.artists.error.is_some());
     }
 
     /// #907: the page reads the songs of the releases on the shelf, once,

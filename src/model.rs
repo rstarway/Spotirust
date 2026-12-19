@@ -759,6 +759,10 @@ pub struct HomeData {
     pub new_release_tracks: Loadable<Vec<Track>>,
     pub new_release_tracks_for: Vec<String>,
     pub new_release_tracks_generation: u64,
+    /// Only accepted rows can change the table cache key during a refresh.
+    pub new_release_tracks_revision: u64,
+    pub new_release_tracks_error: Option<String>,
+    pub refresh_release_tracks: bool,
     /// Saved podcasts with their newest episodes, in library order, for the
     /// podcast shelf. A refresh replaces them only once it answers.
     pub podcasts: Vec<(Show, Vec<Episode>)>,
@@ -881,6 +885,8 @@ pub struct SearchState {
     pub playlists_pending: bool,
     /// The kind and offset of a further page of results being loaded.
     pub more: Option<(&'static str, u32)>,
+    /// Failed continuations stop automatic paging only for their own category.
+    pub failed_pages: Vec<String>,
     pub error: Option<String>,
     pub filter: SearchFilter,
     pub typed_at: Option<Instant>,
@@ -1051,6 +1057,8 @@ pub struct RadioPage {
 
 #[derive(Default)]
 pub struct ShowPage {
+    pub generation: u64,
+    pub pending_offset: Option<u32>,
     pub show: Loadable<Show>,
     pub episodes: PagedList<Episode>,
 }
