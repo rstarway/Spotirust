@@ -270,25 +270,105 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
     });
 }
 
+/// Keep the source separate from the current item. A song in a playlist
+/// links to its playlist here and to its album from the artwork below.
+fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: bool) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let context = app.playing_from();
+    let (title, page) = if let Some(from) = context {
+        (from.name, from.page)
+    } else {
+        let title = if now.album_name.is_empty() {
+            &now.title
+        } else {
+            &now.album_name
+        };
+        (title.clone(), item_page(now))
+    };
+    let art = now
+        .art_url
+        .as_deref()
+        .or(now.art_small.as_deref())
+        .filter(|url| !url.is_empty());
+    let menu = !now.is_episode && supports_item_actions(&now.uri);
+    let menu_id = ui.make_persistent_id("now-track-menu");
+    // Never apply an already open menu's command to the next song.
+    if changed {
+        egui::Popup::close_id(ui.ctx(), menu_id);
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let button = |ui: &mut egui::Ui, icon, tip: &str| {
+            // The page header can expose the same actions for a different item.
+            let name = format!("{tip} · {}", gettext(locale, "Now playing"));
+            theme::icon_button(ui, icon, 18.0, palette.secondary, palette.text, &name)
+        };
+        if button(ui, Icon::ChevronRight, &gettext(locale, "Close")).clicked() {
+            app.actions.push(Action::ToggleNowPlayingPanel);
+        }
+        let count = u8::from(menu) + u8::from(art.is_some());
+        let side = theme::icon_button_side(ui.ctx(), 18.0);
+        let reserved = f32::from(count) * (side + ui.spacing().item_spacing.x);
+        let width = (ui.available_width() - reserved).max(1.0);
+        ui.allocate_ui_with_layout(
+            vec2(width, side),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.set_width(width);
+                if let Some(page) = page {
+                    if theme::link(ui, title, theme::bold(15.0), palette.text).clicked() {
+                        app.actions.push(Action::Open(page));
+                    }
+                } else {
+                    theme::text(ui, title, theme::bold(15.0), palette.text);
+                }
+            },
+        );
+        if menu {
+            let more = button(ui, Icon::Ellipsis, &gettext(locale, "More"));
+            fastframe_ui::Menu::new().id(menu_id).show(&more, |menu| {
+                if let Some(item) = app.playable_for(now) {
+                    let context = app.editable_context_playlist();
+                    widgets::item_menu(menu, app, &item, context.as_ref(), None);
+                }
+            });
+        }
+        if let Some(url) = art
+            && button(ui, Icon::Expand, &gettext(locale, "Enlarge cover")).clicked()
+        {
+            app.actions
+                .push(Action::ShowDialog(crate::model::Dialog::CoverArt {
+                    url: url.to_owned(),
+                    shown: now.art_small.clone(),
+                    title: now.title.clone(),
+                }));
+        }
+    });
+}
+
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let Some(now) = app.playback_snapshot() else {
         return;
     };
     let id = egui::Id::unique("preview-track");
-    let changed = ui.ctx().data_mut(|d| {
-        if d.get_temp::<String>(id).as_deref() == Some(now.uri.as_str()) {
-            false
-        } else {
-            d.insert_temp(id, now.uri.clone());
-            true
+    let generation = (app.is_connected() && !app.offline && app.network_reachable)
+        .then_some(app.preview_generation);
+    let changed = ui.ctx().data_mut(|data| {
+        let (uri, previous) = data.get_temp_mut_or_default::<(String, Option<u64>)>(id);
+        if *uri == now.uri && *previous == generation {
+            return false;
         }
+        uri.clone_from(&now.uri);
+        *previous = generation;
+        true
     });
-    if changed && app.is_connected() && !app.offline {
+    if changed && generation.is_some() {
         app.actions.push(Action::PreviewTrack(now.uri.clone()));
     }
     let palette = app.palette;
-    let locale = app.locale;
-    let widths = theme::SIDE_PANEL_MIN_WIDTH..=420.0;
+    // egui includes the outer shell gutter in the panel's saved width.
+    let widths = theme::SIDE_PANEL_MIN_WIDTH..=420.0 + f32::from(theme::SHELL_GAP);
     let chosen = app
         .settings
         .queue_width
@@ -315,7 +395,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         Frame::new()
             .fill(palette.panel)
             .corner_radius(CornerRadius::same(theme::RADIUS))
-            .inner_margin(Margin::symmetric(14, 12))
+            .inner_margin(Margin::symmetric(16, 14))
             .show(ui, |ui| {
                 // Keep the column and image sizes fixed while the content enters.
                 let bounds = ui.available_rect_before_wrap();
@@ -333,64 +413,24 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 content.set_clip_rect(ui.clip_rect().intersect(bounds));
                 let ui = &mut content;
 
-                // The header opens the playing context, the cover opens the album.
-                let context = app.playing_from();
-                let header_title = if let Some(from) = &context {
-                    from.name.as_str()
-                } else if !now.album_name.is_empty() {
-                    now.album_name.as_str()
-                } else {
-                    now.title.as_str()
-                };
-                let (_, close) = egui::Sides::new().shrink_left().show(
-                    ui,
-                    |ui| {
-                        let resp = ellipsis_label(
-                            ui,
-                            header_title,
-                            theme::bold(15.0),
-                            palette.text,
-                            (ui.available_width() - 32.0).max(60.0),
-                        );
-                        if resp
-                            .interact(Sense::click())
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                            && let Some(page) = match &context {
-                                Some(from) => from.page.clone(),
-                                None => item_page(&now),
-                            }
-                        {
-                            app.actions.push(Action::Open(page));
-                        }
-                    },
-                    |ui| {
-                        theme::icon_button(
-                            ui,
-                            Icon::X,
-                            17.0,
-                            palette.secondary,
-                            palette.text,
-                            &gettext(locale, "Close"),
-                        )
-                        .clicked()
-                    },
-                );
-                if close {
-                    app.actions.push(Action::ToggleNowPlayingPanel);
-                }
-                ui.add_space(10.0);
+                panel_header(app, ui, &now, changed);
+                ui.add_space(12.0);
 
                 egui::ScrollArea::vertical()
                     .id_salt("now-playing-view-scroll")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 14.0;
+                        ui.spacing_mut().item_spacing.y = 16.0;
                         let card_w = ui.available_width().max(180.0);
 
-                        // 1. Large square 1:1 album artwork (8px radius).
+                        let page = item_page(&now);
+                        let sense = if page.is_some() {
+                            Sense::click()
+                        } else {
+                            Sense::hover()
+                        };
                         let (art_rect, art_resp) =
-                            ui.allocate_exact_size(Vec2::splat(card_w), Sense::click());
+                            ui.allocate_exact_size(Vec2::splat(card_w), sense);
                         let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
                         widgets::paint_cover(
                             ui,
@@ -401,10 +441,22 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             Icon::Music,
                             Some(app.backend.art()),
                         );
-                        if art_resp.clicked()
-                            && let Some(page) = item_page(&now)
-                        {
-                            app.actions.push(Action::Open(page));
+                        if let Some(page) = page {
+                            let name = if now.album_name.is_empty() {
+                                &now.title
+                            } else {
+                                &now.album_name
+                            };
+                            art_resp.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), name)
+                            });
+                            theme::focus_ring(ui, &art_resp);
+                            if art_resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                app.actions.push(Action::Open(page));
+                            }
                         }
 
                         item_details(app, ui, &now);
@@ -498,17 +550,20 @@ fn lyrics_preview_card(
         |ui| {
             Frame::new()
                 .fill(tint_bg)
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(14))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(Margin::same(16))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 6.0;
                     egui::Sides::new().shrink_left().show(
                         ui,
                         |ui| {
                             theme::text(
                                 ui,
                                 match locale {
-                                    Locale::Russian => "Предпросмотр текста".into(),
+                                    Locale::Russian if ui.available_width() >= 155.0 => {
+                                        "Предпросмотр текста".into()
+                                    }
                                     Locale::English => "Lyrics preview".into(),
                                     _ => gettext(locale, "Lyrics"),
                                 },
@@ -530,14 +585,24 @@ fn lyrics_preview_card(
                             }
                         },
                     );
-                    ui.add_space(10.0);
+                    // Limit the preview by wrapped rows rather than timestamps.
+                    // Even a long current line leaves space for the next seek target.
+                    let font = theme::bold(if ui.available_width() >= 280.0 {
+                        22.0
+                    } else {
+                        17.0
+                    });
+                    let mut remaining = 4;
                     for (index, line) in lyrics
                         .lines
                         .iter()
                         .enumerate()
                         .skip(active.unwrap_or(0))
-                        .take(4)
+                        .take(3)
                     {
+                        if remaining == 0 {
+                            break;
+                        }
                         let base_color = if Some(index) == active {
                             palette.text
                         } else {
@@ -546,18 +611,20 @@ fn lyrics_preview_card(
                         let timestamp = line
                             .at_ms
                             .filter(|&ms| lyrics.synced && (duration_ms == 0 || ms <= duration_ms));
+                        let galley = crate::bidi::layout(
+                            ui.painter(),
+                            &line.text,
+                            font.clone(),
+                            base_color,
+                            ui.available_width(),
+                            remaining.min(2),
+                            Some(crate::bidi::ELLIPSIS),
+                        );
+                        remaining = remaining.saturating_sub(galley.rows.len());
                         let resp = ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(&line.text)
-                                    .font(theme::bold(if ui.available_width() >= 280.0 {
-                                        22.0
-                                    } else {
-                                        17.0
-                                    }))
-                                    .color(base_color),
-                            )
-                            .wrap()
-                            .sense(Sense::click()),
+                            egui::Label::new(galley)
+                                .selectable(false)
+                                .sense(Sense::click()),
                         );
                         resp.widget_info(|| {
                             egui::WidgetInfo::labeled(
@@ -574,7 +641,6 @@ fn lyrics_preview_card(
                             seek = timestamp;
                             open = timestamp.is_none();
                         }
-                        ui.add_space(4.0);
                     }
                 });
         },
@@ -592,6 +658,27 @@ fn lyrics_preview_card(
     } else if open || card.response.clicked() {
         app.actions.push(Action::ToggleLyricsPanel);
     }
+}
+
+fn follow_label(locale: Locale, following: bool) -> std::borrow::Cow<'static, str> {
+    if following {
+        pgettext(locale, "artist", "Following")
+    } else {
+        pgettext(locale, "artist", "Follow")
+    }
+}
+
+fn follow_button(ui: &mut egui::Ui, label: &str, artist: &str) -> bool {
+    let response = ui.add(
+        fastframe_ui::Button::new(label)
+            .size(fastframe_ui::Size::Small)
+            .style(&fastframe_ui::button_styles::Pill),
+    );
+    // A visible fastframe button label takes priority over accessibility_label.
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(format!("{label} · {artist}"));
+    });
+    response.clicked()
 }
 
 fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_name: &str) {
@@ -692,14 +779,9 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                             }
                         };
                         if let Some(following) = following {
-                            let label = if following {
-                                pgettext(locale, "artist", "Following")
-                            } else {
-                                pgettext(locale, "artist", "Follow")
-                            };
+                            let label = follow_label(locale, following);
                             let mut button = |ui: &mut egui::Ui| {
-                                toggle =
-                                    theme::soft_button(ui, &palette, None, &label, false).clicked();
+                                toggle = follow_button(ui, &label, artist_name);
                             };
                             if ui.available_width() >= 270.0 && audience.is_some() {
                                 egui::Sides::new()
@@ -741,6 +823,7 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
         && ui
             .data(|data| data.get_temp::<String>(expanded_id).as_deref() == Some(now.uri.as_str()));
     let main_artist_role = gettext(locale, "Main Artist");
+    let artist_role = gettext(locale, "Artist");
     let album_role = gettext(locale, "Album");
 
     Frame::new()
@@ -778,25 +861,49 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
                 },
             );
             let limit = if expanded { now.artists.len() } else { 3 };
-            for artist in now.artists.iter().take(limit) {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 1.0;
-                    if let Some(id) = artist.id.as_deref().filter(|id| !id.is_empty()) {
-                        if theme::link(ui, &artist.name, theme::medium(14.0), palette.text)
-                            .clicked()
-                        {
-                            app.actions.push(Action::Open(Page::Artist(id.to_string())));
-                        }
-                    } else {
-                        theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
-                    }
-                    theme::text(
-                        ui,
-                        main_artist_role.as_ref(),
-                        theme::regular(12.0),
-                        palette.secondary,
-                    );
+            for (index, artist) in now.artists.iter().take(limit).enumerate() {
+                let id = artist.id.as_deref().filter(|id| crate::link::is_id(id));
+                let follow = id.and_then(|id| {
+                    let uri = format!("spotify:artist:{id}");
+                    app.is_saved(&uri)
+                        .map(|state| (uri, follow_label(locale, state)))
                 });
+                let role = if index == 0 {
+                    &main_artist_role
+                } else {
+                    &artist_role
+                };
+                let mut open = false;
+                let mut details = |ui: &mut egui::Ui| {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        if id.is_some() {
+                            open = theme::link(ui, &artist.name, theme::medium(14.0), palette.text)
+                                .clicked();
+                        } else {
+                            theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
+                        }
+                        theme::text(ui, role.as_ref(), theme::regular(12.0), palette.secondary);
+                    });
+                };
+                if let Some((uri, label)) = follow {
+                    let button = |ui: &mut egui::Ui| follow_button(ui, &label, &artist.name);
+                    let clicked =
+                        if ui.available_width() - theme::soft_button_width(ui, &label) >= 124.0 {
+                            egui::Sides::new().shrink_left().show(ui, details, button).1
+                        } else {
+                            details(ui);
+                            button(ui)
+                        };
+                    if clicked {
+                        app.actions.push(Action::ToggleSaved(uri));
+                    }
+                } else {
+                    details(ui);
+                }
+                if open && let Some(id) = id {
+                    app.actions.push(Action::Open(Page::Artist(id.to_owned())));
+                }
             }
 
             if !now.album_name.is_empty() {

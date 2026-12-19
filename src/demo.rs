@@ -1410,6 +1410,22 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.settings.library_by_you = true;
                 app.library.filter = "No matching playlist".into();
             }
+            "now-credits" => {
+                app.now_playing_open = Some(true);
+                app.settings.queue_width = 420.0 + f32::from(crate::theme::SHELL_GAP);
+                if let Some(remote) = &mut app.remote {
+                    remote.state.is_playing = false;
+                    if let Some(PlayableItem::Track(song)) = &mut remote.state.item {
+                        song.artists = (0..5).map(artist_ref).collect();
+                        if let Some(id) = &song.id {
+                            app.track_cache.insert(id.clone(), song.clone());
+                        }
+                        app.lyrics_uri = Some(song.uri.clone());
+                        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+                    }
+                }
+                app.saved.insert(artist(1).uri, false);
+            }
             "queue" => app.show_queue_panel = true,
             "friends" => {
                 app.show_friends_panel = true;
@@ -3830,6 +3846,7 @@ mod tests {
             song.artists = (0..5).map(artist_ref).collect();
             state.item = Some(PlayableItem::Track(song.clone()));
             app.saved.insert(artist(0).uri, false);
+            app.saved.insert(artist(1).uri, true);
             let draw = |app: &mut App, events| {
                 app.actions.clear();
                 let mut out = ctx.run_ui(
@@ -3865,6 +3882,24 @@ mod tests {
                 draw(app, pointer_click(pos, egui::PointerButton::Primary))
             };
             draw(&mut app, vec![]);
+            let context = app.playing_from().unwrap();
+            click(&mut app, &context.name, Role::Link);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(page)] if Some(page) == context.page.as_ref())
+            );
+            click(&mut app, &song.album.as_ref().unwrap().name, Role::Link);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Album(id))] if id == "alb0")
+            );
+            click(&mut app, "Close · Now playing", Role::Button);
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::ToggleNowPlayingPanel]
+            ));
+            click(&mut app, "Enlarge cover · Now playing", Role::Button);
+            assert!(matches!(app.actions.as_slice(),
+                [Action::ShowDialog(Dialog::CoverArt { url, title, .. })]
+                if Some(url.as_str()) == song.image(640) && title == &song.name));
             click(&mut app, "Copy link", Role::Button);
             assert!(matches!(app.actions.as_slice(), [Action::CopyLink(uri)] if uri == &song.uri));
             click(&mut app, "Remove from Liked Songs", Role::Button);
@@ -3875,9 +3910,21 @@ mod tests {
             assert!(
                 matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "art1")
             );
-            click(&mut app, "Follow", Role::Button);
+            click(
+                &mut app,
+                &format!("Follow · {}", artist(0).name),
+                Role::Button,
+            );
             assert!(
                 matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &artist(0).uri)
+            );
+            click(
+                &mut app,
+                &format!("Following · {}", artist(1).name),
+                Role::Button,
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &artist(1).uri)
             );
             click(&mut app, "See more", Role::Link);
             assert!(app.actions.is_empty());
@@ -3885,11 +3932,30 @@ mod tests {
             assert!(
                 matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "art4")
             );
+            click(&mut app, "More · Now playing", Role::Button);
+            let menu = draw(&mut app, vec![]);
+            accessible_node(&menu, "Add to queue", Role::Button);
+            assert!(app.actions.is_empty());
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::Track(track(1)));
+            let switched = draw(&mut app, vec![]);
+            assert!(!egui::Popup::is_any_open(&ctx));
+            assert!(
+                !switched
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some("Add to queue"))
+            );
+            click(&mut app, "More · Now playing", Role::Button);
             let mut ep = episode(0, 0);
             ep.uri = "spotify:episode:demo".into();
             let title = ep.name.clone();
             app.remote.as_mut().unwrap().state.item = Some(PlayableItem::Episode(ep));
-            draw(&mut app, vec![]);
+            let tree = draw(&mut app, vec![]);
+            assert!(!egui::Popup::is_any_open(&ctx));
+            assert!(!tree.nodes.iter().any(|(_, node)| matches!(
+                node.label(),
+                Some("More · Now playing" | "Add to queue")
+            )));
             click(&mut app, "Save episode", Role::Button);
             assert!(
                 matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == "spotify:episode:demo")
@@ -3900,6 +3966,79 @@ mod tests {
             );
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn now_playing_refreshes_the_same_track_once_on_reconnect() {
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("preview-reconnect");
+        app.locale = crate::i18n::Locale::English;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        // Keep the backend offline. Exercise the network events seen by the UI.
+        app.offline = false;
+        let mut frame = |online: bool| {
+            app.network_reachable = online;
+            app.actions.clear();
+            view_frame(&ctx, &mut app, vec![], side_panel);
+            std::mem::take(&mut app.actions)
+        };
+        assert!(frame(false).is_empty());
+        assert!(
+            matches!(frame(true).as_slice(), [Action::PreviewTrack(uri)] if uri == &track(0).uri)
+        );
+        assert!(frame(true).is_empty());
+        assert!(frame(false).is_empty());
+        assert!(matches!(frame(true).as_slice(), [Action::PreviewTrack(_)]));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn now_playing_limits_wrapped_lyrics_and_keeps_the_next_seek_target() {
+        use crate::lyrics::{Line, Lyrics};
+        use crate::ui::now_playing::side_panel;
+
+        let (ctx, mut app) = accessible_app("preview-long-lines");
+        app.locale = crate::i18n::Locale::English;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        app.lyrics_uri = Some(app.now_playing().unwrap().uri);
+        let lines = ["First", "Second", "Third"]
+            .map(|prefix| format!("{prefix} {}", "an extremely long line ".repeat(12)));
+        app.lyrics = Loadable::Loaded(Some(Lyrics {
+            synced: true,
+            lines: lines
+                .iter()
+                .enumerate()
+                .map(|(i, text)| Line {
+                    text: text.clone(),
+                    at_ms: Some(80_000 + i as u32 * 10_000),
+                })
+                .collect(),
+            ..Default::default()
+        }));
+        for width in [crate::theme::SIDE_PANEL_MIN_WIDTH, 428.0] {
+            app.settings.queue_width = width;
+            view_frame(&ctx, &mut app, vec![], side_panel);
+            let painted = view_frame(&ctx, &mut app, vec![], side_panel);
+            let first = sidebar_text(&painted, &lines[0]);
+            let second = sidebar_text(&painted, &lines[1]);
+            assert!(
+                second.bottom() - first.top() < 130.0,
+                "{width}: {first:?}, {second:?}"
+            );
+            assert!(!painted.iter().any(|(s, _)| s == &lines[2]));
+            app.actions.clear();
+            view_frame(
+                &ctx,
+                &mut app,
+                pointer_click(second.center(), egui::PointerButton::Primary),
+                side_panel,
+            );
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::SeekTrack { at: 90_000, .. }]
+            ));
+        }
+        app.backend.shutdown();
     }
 
     #[test]
@@ -3938,6 +4077,7 @@ mod tests {
         view_frame(&ctx, &mut app, vec![], side_panel);
         let painted = view_frame(&ctx, &mut app, vec![], side_panel);
         for label in [
+            "Текст песни",
             "Показать",
             "Сведения",
             "Основной исполнитель",

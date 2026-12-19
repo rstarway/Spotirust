@@ -546,6 +546,8 @@ pub struct App {
     pub runtime_probe: Option<crate::demo::runtime::Probe>,
     /// OS reports network path is available.
     pub network_reachable: bool,
+    /// Invalidate a track preview even if its panel missed the network or account change.
+    pub(crate) preview_generation: u64,
     pub palette: Palette,
     /// The language the interface is drawn in: [`Settings::language`]
     /// resolved against the operating system's preferred languages.
@@ -1407,6 +1409,7 @@ impl App {
             #[cfg(all(windows, feature = "demo"))]
             runtime_probe: None,
             network_reachable: true,
+            preview_generation: 0,
             palette,
             locale,
             window_level_supported: true,
@@ -3865,6 +3868,7 @@ impl App {
     /// Drop local resume state without sending playback commands to any device.
     /// A reconnect to the same account must keep its queue.
     fn forget_playback_session(&mut self) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
         // A form or late lyric response must not follow the next account.
         self.dialog = None;
         self.duplicate_prompts.clear();
@@ -4123,6 +4127,7 @@ impl App {
     }
 
     fn on_network_restored(&mut self) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
         self.invalidate_remote_snapshot();
         // Covers that could not be read while offline can be read now.
         self.accent_failed.clear();
@@ -4296,6 +4301,7 @@ impl App {
 
     /// Clears account data while preserving request serials that reject late answers.
     fn reset_data(&mut self) {
+        self.preview_generation = self.preview_generation.wrapping_add(1);
         self.art_palettes.clear();
         self.accent_pending.clear();
         self.accent_failed.clear();
@@ -14418,17 +14424,22 @@ impl App {
             }
             Action::PreviewTrack(uri) => {
                 if let Some(now) = self.now_playing().filter(|n| n.uri == uri) {
-                    if !now.is_episode && self.lyrics_uri.as_deref() != Some(&uri) {
+                    if !now.is_episode {
+                        // This also retries a failed preview on reconnect. An in-flight
+                        // or loaded request for the same track is already deduplicated.
                         self.request_lyrics();
                     }
-                    if let Some(id) = now
+                    // The artist card and track credits share one bounded lookup.
+                    // request_contains skips cached and pending artists.
+                    let artists = now
                         .artists
-                        .first()
-                        .and_then(|a| a.id.as_deref())
+                        .iter()
+                        .filter_map(|artist| artist.id.as_deref())
                         .filter(|id| crate::link::is_id(id))
-                    {
-                        self.request_contains(vec![format!("spotify:artist:{id}")]);
-                    }
+                        .take(CONTAINS_BATCH)
+                        .map(|id| format!("spotify:artist:{id}"))
+                        .collect();
+                    self.request_contains(artists);
                     self.refresh_queue(false);
                 }
             }
@@ -18194,6 +18205,47 @@ mod tests {
             .remove(&egui::ViewportId::ROOT)
             .map(|viewport| viewport.commands)
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn a_hidden_track_preview_retries_a_failed_request_after_network_recovery() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("preview-after-reconnect");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        // Keep the backend offline. Deliver network events to the UI only.
+        app.offline = false;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        let uri = app.now_playing().unwrap().uri;
+        let draw = |app: &mut App| {
+            app.actions.clear();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                crate::ui::now_playing::side_panel(app, ui);
+            });
+            out.textures_delta.clear();
+            std::mem::take(&mut app.actions)
+        };
+        assert!(matches!(
+            draw(&mut app).as_slice(),
+            [Action::PreviewTrack(_)]
+        ));
+        app.lyrics_uri = Some(uri.clone());
+        app.lyrics = Loadable::Failed("offline".into());
+        // No visible panel while the connection drops and returns.
+        app.handle_backend_events(vec![
+            Event::NetworkStatus(false),
+            Event::NetworkStatus(true),
+        ]);
+        let actions = draw(&mut app);
+        assert!(matches!(actions.as_slice(), [Action::PreviewTrack(id)] if id == &uri));
+        for action in actions {
+            app.apply(action, &ctx);
+        }
+        assert!(app.lyrics.is_loading());
+        assert!(draw(&mut app).is_empty());
+        app.handle_backend_events(vec![Event::NetworkStatus(true)]);
+        assert!(draw(&mut app).is_empty());
+        app.backend.shutdown();
     }
 
     #[test]
