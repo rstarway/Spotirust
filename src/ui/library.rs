@@ -159,8 +159,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
         }
         Page::Podcasts => {
             let card_height = widgets::card_row_height(ui);
-            let count = app.library.shows.items.len();
+            let indices = app.podcast_grid_indices();
+            let count = indices
+                .as_ref()
+                .map_or(app.library.shows.items.len(), |rows| rows.len());
             widgets::virtual_wrapped_cards(ui, count, card_height, |ui, index| {
+                let index = indices.as_ref().map_or(index, |rows| rows[index]);
                 let show = app.library.shows.items[index].show.clone();
                 let id = show.id.clone();
                 let card_art = app.art_px(widgets::CARD_ART);
@@ -187,7 +191,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                 list.loading,
                 list.error.clone(),
                 list.can_load_more(),
-                list.items.is_empty() && list.loaded_once,
+                count == 0 && list.is_complete(),
             );
             footer(
                 app,

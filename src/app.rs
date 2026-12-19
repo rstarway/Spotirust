@@ -440,6 +440,14 @@ struct Immersive {
     controls_until: f64,
 }
 
+/// A projection of the raw saved shows. Keep Spotify's paging offsets
+/// intact and avoid filtering the entire shelf on each scroll frame.
+struct PodcastGrid {
+    revision: u64,
+    book_count: usize,
+    indices: std::sync::Arc<[usize]>,
+}
+
 pub struct App {
     pub dirs: AppDirs,
     #[cfg(windows)]
@@ -721,8 +729,9 @@ pub struct App {
     /// Saved shows Spotify marks as audiobooks, which librespot cannot play;
     /// the Podcasts shelf leaves them out.
     pub audiobook_shows: HashSet<String>,
-    /// Saved shows already asked about.
+    /// Known or in-flight shows. Unresolved lookups can retry on refresh.
     audiobooks_requested: HashSet<String>,
+    podcast_grid: Option<PodcastGrid>,
     /// Headers the streaming session read for library playlists the Web API
     /// listed blank, by playlist id, so a reloaded list fills at once.
     playlist_headers: HashMap<String, Playlist>,
@@ -1515,6 +1524,7 @@ impl App {
             album_types_requested: HashSet::new(),
             audiobook_shows: HashSet::new(),
             audiobooks_requested: HashSet::new(),
+            podcast_grid: None,
             playlist_headers: HashMap::new(),
             playlist_headers_requested: HashSet::new(),
             confirmed_ep_albums: HashSet::new(),
@@ -3444,8 +3454,14 @@ impl App {
                     generation,
                     result,
                 } => self.receive_play_counts(uri, generation, result),
-                Event::AudiobookShows(uris) => {
-                    self.audiobook_shows.extend(uris);
+                Event::AudiobookShows {
+                    audiobooks,
+                    unresolved,
+                } => {
+                    self.audiobook_shows.extend(audiobooks);
+                    for uri in unresolved {
+                        self.audiobooks_requested.remove(&uri);
+                    }
                 }
                 Event::PlaylistHeader(header) => {
                     self.playlist_headers.insert(header.id.clone(), *header);
@@ -4383,6 +4399,7 @@ impl App {
         self.album_types_requested.clear();
         self.audiobook_shows.clear();
         self.audiobooks_requested.clear();
+        self.podcast_grid = None;
         self.playlist_headers.clear();
         self.playlist_headers_requested.clear();
         self.confirmed_ep_albums.clear();
@@ -7620,6 +7637,35 @@ impl App {
         });
     }
 
+    /// Without known books the raw show list is already the grid.
+    pub(crate) fn podcast_grid_indices(&mut self) -> Option<std::sync::Arc<[usize]>> {
+        if self.audiobook_shows.is_empty() {
+            return None;
+        }
+        let shows = &self.library.shows;
+        // The set only grows within a session. Sign-out clears both caches.
+        let book_count = self.audiobook_shows.len();
+        if let Some(grid) = &self.podcast_grid
+            && grid.revision == shows.revision
+            && grid.book_count == book_count
+        {
+            return Some(grid.indices.clone());
+        }
+        let indices: std::sync::Arc<[usize]> = shows
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| !self.audiobook_shows.contains(&item.show.uri))
+            .map(|(index, _)| index)
+            .collect();
+        self.podcast_grid = Some(PodcastGrid {
+            revision: shows.revision,
+            book_count,
+            indices: indices.clone(),
+        });
+        Some(indices)
+    }
+
     /// Asks for the newest episodes of the most recently saved podcasts,
     /// once per Home refresh. Known audiobooks are skipped: librespot cannot
     /// play them.
@@ -10523,8 +10569,12 @@ impl App {
                     let unknown: Vec<String> = page
                         .items
                         .iter()
-                        .map(|item| item.show.uri.clone())
-                        .filter(|uri| self.audiobooks_requested.insert(uri.clone()))
+                        .map(|item| &item.show.uri)
+                        .filter(|uri| {
+                            uri.starts_with("spotify:show:")
+                                && self.audiobooks_requested.insert((*uri).clone())
+                        })
+                        .cloned()
                         .collect();
                     if !unknown.is_empty() {
                         self.backend.send(Command::AudiobookShows(unknown));
@@ -30177,6 +30227,70 @@ mod tests {
         for uri in [album, artist, show, episode] {
             assert_eq!(app.is_saved(uri), Some(false), "{uri}");
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn podcast_grid_retries_only_unanswered_shows_and_preserves_page_offsets() {
+        use crate::api::models::{Page as ApiPage, SavedShow};
+        let mut app = test_app("podcast-grid-refresh");
+        app.offline = false;
+        let item = |name: &str| SavedShow {
+            show: Show {
+                id: name.into(),
+                uri: format!("spotify:show:{name}"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let first = || ApiResponse::SavedShows {
+            offset: 0,
+            result: Ok(ApiPage {
+                items: vec![item("book"), item("podcast"), item("missing")],
+                total: 4,
+                limit: 3,
+                offset: 0,
+                next: Some("next".into()),
+            }),
+        };
+        app.handle_api(first());
+        assert_eq!(app.audiobooks_requested.len(), 3);
+        assert!(app.podcast_grid_indices().is_none());
+        app.handle_backend_events(vec![Event::AudiobookShows {
+            audiobooks: vec!["spotify:show:book".into()],
+            unresolved: vec!["spotify:show:missing".into()],
+        }]);
+        assert!(app.audiobooks_requested.contains("spotify:show:podcast"));
+        assert!(app.audiobooks_requested.contains("spotify:show:book"));
+        assert!(!app.audiobooks_requested.contains("spotify:show:missing"));
+        let rows = app.podcast_grid_indices().unwrap();
+        assert_eq!(&*rows, &[1, 2]);
+        assert!(std::sync::Arc::ptr_eq(
+            &rows,
+            &app.podcast_grid_indices().unwrap()
+        ));
+        assert_eq!(app.library.shows.next_offset, Some(3));
+        app.handle_api(ApiResponse::SavedShows {
+            offset: 3,
+            result: Ok(ApiPage {
+                items: vec![item("last")],
+                total: 4,
+                limit: 3,
+                offset: 3,
+                next: None,
+            }),
+        });
+        assert_eq!(&*app.podcast_grid_indices().unwrap(), &[1, 2, 3]);
+        assert_eq!(app.library.shows.items.len(), 4);
+        assert!(!app.audiobooks_requested.contains("spotify:show:missing"));
+        app.library.shows.reset();
+        app.handle_api(first());
+        assert!(app.audiobooks_requested.contains("spotify:show:missing"));
+        app.handle_backend_events(vec![Event::AudiobookShows {
+            audiobooks: vec!["spotify:show:missing".into()],
+            unresolved: vec![],
+        }]);
+        assert_eq!(&*app.podcast_grid_indices().unwrap(), &[1]);
         app.backend.shutdown();
     }
 

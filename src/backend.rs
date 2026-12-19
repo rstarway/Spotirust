@@ -1051,6 +1051,7 @@ pub enum Command {
     AudiobookShowsResolved {
         session_generation: u64,
         audiobooks: Vec<String>,
+        unresolved: Vec<String>,
     },
     /// Internal: one playlist header read finished for the session and
     /// engine it started on. `None` when the session could not read it.
@@ -1220,9 +1221,11 @@ pub enum Event {
         generation: u64,
         result: Result<session_reads::PageMetadata, String>,
     },
-    /// Saved shows that Spotify's metadata marks as audiobooks. librespot
-    /// cannot play them, so the Podcasts shelf leaves them out.
-    AudiobookShows(Vec<String>),
+    /// Known audiobooks and shows eligible for another lookup on refresh.
+    AudiobookShows {
+        audiobooks: Vec<String>,
+        unresolved: Vec<String>,
+    },
     /// The header the streaming session read for a library playlist the
     /// Web API listed blank.
     PlaylistHeader(Box<crate::api::models::Playlist>),
@@ -3168,9 +3171,13 @@ impl Worker {
                 Command::AudiobookShowsResolved {
                     session_generation,
                     audiobooks,
+                    unresolved,
                 } => {
                     if self.signed_in && session_generation == *self.session.borrow() {
-                        self.emit(Event::AudiobookShows(audiobooks));
+                        self.emit(Event::AudiobookShows {
+                            audiobooks,
+                            unresolved,
+                        });
                     }
                 }
                 Command::PlaylistHeaderResolved {
@@ -4782,15 +4789,26 @@ impl Worker {
         let commands = self.commands.clone();
         tokio::spawn(async move {
             let mut audiobooks = Vec::new();
+            let mut unresolved = Vec::new();
             for chunk in uris.chunks(AUDIOBOOK_BATCH) {
-                match session_reads::audiobook_shows(engine.session(), chunk).await {
-                    Ok(found) => audiobooks.extend(found),
-                    Err(error) => log::debug!("audiobook lookup failed: {error:#}"),
+                let kinds = session_reads::show_kinds(engine.session(), chunk)
+                    .await
+                    .unwrap_or_else(|error| {
+                        log::debug!("audiobook lookup failed: {error:#}");
+                        Default::default()
+                    });
+                for uri in chunk {
+                    match kinds.get(uri) {
+                        Some(true) => audiobooks.push(uri.clone()),
+                        Some(false) => {}
+                        None => unresolved.push(uri.clone()),
+                    }
                 }
             }
             let _ = commands.send(Command::AudiobookShowsResolved {
                 session_generation,
                 audiobooks,
+                unresolved,
             });
         });
     }

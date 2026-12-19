@@ -4884,6 +4884,26 @@ mod tests {
         let painted = view_frame(&ctx, &mut app, vec![], view);
         assert!(!painted.iter().any(|(text, _)| *text == shows[0].1));
         assert!(painted.iter().any(|(text, _)| *text == shows[1].1));
+
+        let grid =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::library::show(app, ui, Page::Podcasts);
+        let painted = view_frame(&ctx, &mut app, vec![], grid);
+        assert!(!painted.iter().any(|(text, _)| *text == shows[0].1));
+        assert!(painted.iter().any(|(text, _)| *text == shows[1].1));
+        app.audiobook_shows
+            .extend(shows.iter().map(|(uri, _)| uri.clone()));
+        app.library.shows.next_offset = Some(shows.len() as u32);
+        app.actions.clear();
+        let painted = view_frame(&ctx, &mut app, vec![], grid);
+        assert!(!painted.iter().any(|(text, _)| text == "No podcasts yet"));
+        assert!(
+            app.actions
+                .iter()
+                .any(|action| matches!(action, Action::LoadMore(Page::Podcasts)))
+        );
+        app.library.shows.next_offset = None;
+        let painted = view_frame(&ctx, &mut app, vec![], grid);
+        assert!(painted.iter().any(|(text, _)| text == "No podcasts yet"));
         app.backend.shutdown();
     }
 

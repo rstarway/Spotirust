@@ -1275,16 +1275,18 @@ fn station_songs(context: &librespot_protocol::context::Context) -> Vec<SpotifyU
         .collect()
 }
 
-/// Which of the given show URIs Spotify's metadata marks as audiobooks, in
-/// one batched request. librespot cannot play them. A show Spotify does not
-/// answer for is treated as a podcast, so it stays visible.
-pub async fn audiobook_shows(session: &Session, uris: &[String]) -> anyhow::Result<Vec<String>> {
+/// Only explicit answers count. Missing or unreadable shows stay visible
+/// and can be checked again when the library is refreshed.
+pub async fn show_kinds(
+    session: &Session,
+    uris: &[String],
+) -> anyhow::Result<HashMap<String, bool>> {
     let request = show_request(uris);
     if request.entity_request.is_empty() {
-        return Ok(Vec::new());
+        return Ok(HashMap::new());
     }
     let response = session.spclient().get_extended_metadata(request).await?;
-    Ok(audiobooks_in(&response))
+    Ok(show_kinds_in(&response))
 }
 
 fn show_request(uris: &[String]) -> BatchedEntityRequest {
@@ -1302,8 +1304,8 @@ fn show_request(uris: &[String]) -> BatchedEntityRequest {
     request
 }
 
-fn audiobooks_in(response: &BatchedExtensionResponse) -> Vec<String> {
-    let mut audiobooks = Vec::new();
+fn show_kinds_in(response: &BatchedExtensionResponse) -> HashMap<String, bool> {
+    let mut kinds = HashMap::new();
     for array in &response.extended_metadata {
         if array.extension_kind.enum_value() != Ok(ExtensionKind::SHOW_V4) {
             continue;
@@ -1318,13 +1320,13 @@ fn audiobooks_in(response: &BatchedExtensionResponse) -> Vec<String> {
                 .and_then(|any| {
                     librespot_protocol::metadata::Show::parse_from_bytes(&any.value).ok()
                 })
-                .is_some_and(|show| show.is_audiobook());
-            if is_audiobook {
-                audiobooks.push(data.entity_uri.clone());
+                .and_then(|show| show.is_audiobook);
+            if let Some(flag) = is_audiobook {
+                kinds.insert(data.entity_uri.clone(), flag);
             }
         }
     }
-    audiobooks
+    kinds
 }
 
 /// What the profile view says about a user: their display name and avatar,
@@ -3359,10 +3361,8 @@ mod tests {
         show.write_to_bytes().unwrap()
     }
 
-    /// Only shows Spotify marks as audiobooks are reported. A show it does
-    /// not answer for, or answers with another kind, stays a podcast.
     #[test]
-    fn only_shows_marked_as_audiobooks_are_reported() {
+    fn show_kinds_distinguish_known_podcasts_from_incomplete_metadata() {
         let book = "spotify:show:book";
         let podcast = "spotify:show:podcast";
         let answers = response([
@@ -3370,13 +3370,28 @@ mod tests {
             answer(ExtensionKind::SHOW_V4, podcast, 0, Some(show_bytes(false))),
             answer(ExtensionKind::SHOW_V4, "spotify:show:gone", 404, None),
             answer(
+                ExtensionKind::SHOW_V4,
+                "spotify:show:empty",
+                200,
+                Some(vec![]),
+            ),
+            answer(
+                ExtensionKind::SHOW_V4,
+                "spotify:show:broken",
+                200,
+                Some(vec![0xff]),
+            ),
+            answer(
                 ExtensionKind::TRACK_V4,
                 "spotify:show:odd",
                 200,
                 Some(show_bytes(true)),
             ),
         ]);
-        assert_eq!(audiobooks_in(&answers), vec![book.to_string()]);
+        assert_eq!(
+            show_kinds_in(&answers),
+            HashMap::from([(book.to_string(), true), (podcast.to_string(), false)])
+        );
 
         let request = show_request(&[book.into(), "spotify:episode:chapter".into()]);
         assert_eq!(
