@@ -183,7 +183,7 @@ struct Tile {
 
 /// Keep compact windows usable and use the larger two-row layout on wide Home pages.
 fn tile_height(available: f32) -> f32 {
-    if available >= 1320.0 {
+    if available >= widgets::WIDE_HOME_MIN {
         80.0
     } else if available >= 1000.0 {
         64.0
@@ -559,12 +559,13 @@ impl HomeCard<'_> {
 fn context_cards<'a>(
     app: &App,
     ui: &mut egui::Ui,
+    layout: widgets::CardLayout,
     menu: &str,
     cards: impl Iterator<Item = HomeCard<'a>>,
     actions: &mut Vec<Action>,
 ) {
     let current = app.playing_context_uri();
-    let card_art = app.art_px(widgets::CARD_ART);
+    let card_art = app.art_px(layout.art());
     for item in cards {
         let (uri, name, images) = match item {
             HomeCard::Playlist(p) => (&p.uri, &p.name, &p.images),
@@ -578,13 +579,14 @@ fn context_cards<'a>(
         } else {
             widgets::CardCover::square(playing)
         };
-        let card = widgets::card(
+        let card = widgets::sized_card(
             ui,
             app,
             pick_image(images, card_art),
             name,
             &item.subtitle(app),
             cover,
+            layout,
         );
         if card.play {
             actions.push(if here {
@@ -615,16 +617,18 @@ fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let mut actions = Vec::new();
-    widgets::shelf(
+    widgets::home_shelf(
         ui,
         &palette,
         app.locale,
         "made-for-you",
         &gettext(app.locale, "Made for you"),
-        |ui| match &app.home.made_for_you {
+        false,
+        |ui, layout| match &app.home.made_for_you {
             Loadable::Loaded(items) => context_cards(
                 app,
                 ui,
+                layout,
                 "home-made_for_you-menu",
                 items.iter().map(HomeCard::Playlist),
                 &mut actions,
@@ -632,7 +636,7 @@ fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
             Loadable::Failed(error) => {
                 widgets::error_row(ui, app, &error.clone(), Some(Page::Home))
             }
-            _ => widgets::skeleton_cards(ui, &palette, app.locale, 7, false),
+            _ => layout.placeholders(ui, &palette, app.locale, false),
         },
     );
     app.actions.extend(actions);
@@ -643,16 +647,18 @@ fn top_mixes(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let mut actions = Vec::new();
-    widgets::shelf(
+    widgets::home_shelf(
         ui,
         &app.palette,
         app.locale,
         "top-mixes",
         &gettext(app.locale, "Your top mixes"),
-        |ui| {
+        false,
+        |ui, layout| {
             context_cards(
                 app,
                 ui,
+                layout,
                 "home-top_mixes-menu",
                 items.iter().map(HomeCard::Playlist),
                 &mut actions,
@@ -668,16 +674,18 @@ fn new_releases(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let mut actions = Vec::new();
-    let open = widgets::linked_shelf(
+    let open = widgets::home_shelf(
         ui,
         &palette,
         app.locale,
         "new-releases",
         &gettext(app.locale, "New releases"),
-        |ui| match &app.home.new_releases {
+        true,
+        |ui, layout| match &app.home.new_releases {
             Loadable::Loaded(items) => context_cards(
                 app,
                 ui,
+                layout,
                 "home-new-releases-menu",
                 items.iter().map(HomeCard::Release),
                 &mut actions,
@@ -685,7 +693,7 @@ fn new_releases(app: &mut App, ui: &mut egui::Ui) {
             Loadable::Failed(error) => {
                 widgets::error_row(ui, app, &error.clone(), Some(Page::Home))
             }
-            _ => widgets::skeleton_cards(ui, &palette, app.locale, 7, false),
+            _ => layout.placeholders(ui, &palette, app.locale, false),
         },
     );
     app.actions.extend(actions);
@@ -700,16 +708,18 @@ fn top_artists(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
     let mut actions = Vec::new();
-    widgets::shelf(
+    widgets::home_shelf(
         ui,
         &palette,
         app.locale,
         "top-artists",
         &gettext(app.locale, "Your top artists"),
-        |ui| match &app.home.top_artists {
+        false,
+        |ui, layout| match &app.home.top_artists {
             Loadable::Loaded(items) => context_cards(
                 app,
                 ui,
+                layout,
                 "home-top_artists-menu",
                 items.iter().map(HomeCard::Artist),
                 &mut actions,
@@ -717,7 +727,7 @@ fn top_artists(app: &mut App, ui: &mut egui::Ui) {
             Loadable::Failed(error) => {
                 widgets::error_row(ui, app, &error.clone(), Some(Page::Home))
             }
-            _ => widgets::skeleton_cards(ui, &palette, app.locale, 7, true),
+            _ => layout.placeholders(ui, &palette, app.locale, true),
         },
     );
     app.actions.extend(actions);
@@ -739,25 +749,27 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
     let tracks = match &app.home.recently_played {
         Loadable::Loaded(history) => recent_tracks(history),
         Loadable::Loading | Loadable::NotLoaded => {
-            widgets::shelf(
+            widgets::home_shelf(
                 ui,
                 &palette,
                 app.locale,
                 "recent",
                 &gettext(app.locale, "Recently played"),
-                |ui| widgets::skeleton_cards(ui, &palette, app.locale, 7, false),
+                false,
+                |ui, layout| layout.placeholders(ui, &palette, app.locale, false),
             );
             return;
         }
         Loadable::Failed(message) => {
             let message = message.clone();
-            widgets::shelf(
+            widgets::home_shelf(
                 ui,
                 &palette,
                 app.locale,
                 "recent",
                 &gettext(app.locale, "Recently played"),
-                |ui| {
+                false,
+                |ui, _layout| {
                     widgets::error_row(ui, app, &message, Some(Page::Home));
                 },
             );
@@ -767,22 +779,24 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
     if tracks.is_empty() {
         return;
     }
-    widgets::shelf(
+    widgets::home_shelf(
         ui,
         &palette,
         app.locale,
         "recent",
         &gettext(app.locale, "Recently played"),
-        |ui| {
+        false,
+        |ui, layout| {
             for track in &tracks {
-                let card_art = app.art_px(widgets::CARD_ART);
-                let card = widgets::card(
+                let card_art = app.art_px(layout.art());
+                let card = widgets::sized_card(
                     ui,
                     app,
                     track.image(card_art),
                     &track.name,
                     &track.artist_names(),
                     widgets::CardCover::square(false),
+                    layout,
                 );
                 if card.play {
                     app.actions.push(Action::PlayUris {
@@ -906,13 +920,14 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
     if episodes.is_empty() {
         return;
     }
-    widgets::shelf(
+    widgets::home_shelf(
         ui,
         &palette,
         app.locale,
         "podcasts",
         &gettext(app.locale, "Your podcasts"),
-        |ui| {
+        false,
+        |ui, layout| {
             for (show, episode, reason) in &episodes {
                 let subtitle = match reason {
                     EpisodeReason::Continue { left_ms } => {
@@ -929,8 +944,8 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
                         gettext(app.locale, "New • {show}").replace("{show}", &show.name)
                     }
                 };
-                let card_art = app.art_px(widgets::CARD_ART);
-                let card = widgets::card(
+                let card_art = app.art_px(layout.art());
+                let card = widgets::sized_card(
                     ui,
                     app,
                     pick_image(&episode.images, card_art)
@@ -938,6 +953,7 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
                     &episode.name,
                     &subtitle,
                     widgets::CardCover::square(false),
+                    layout,
                 );
                 if card.play {
                     app.actions.push(Action::PlayEpisode {

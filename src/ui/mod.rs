@@ -381,12 +381,32 @@ fn showing_placeholder(app: &App, page: &Page) -> bool {
 // Windows scaling and the user's zoom take effect before this limit.
 const PAGE_WIDTH: f32 = 8.0 * widgets::CARD_WIDTH + 7.0 * widgets::CARD_GAP / 2.0;
 
-fn page_column(mut bounds: Rect, settings: bool) -> Rect {
-    let limit = if settings {
-        settings::GROUP_WIDTH
-    } else {
-        PAGE_WIDTH
-    };
+#[derive(Clone, Copy)]
+enum Column {
+    Home,
+    Settings,
+    Standard,
+}
+
+impl Column {
+    fn for_page(page: &Page) -> Self {
+        match page {
+            Page::Home => Self::Home,
+            Page::Settings => Self::Settings,
+            _ => Self::Standard,
+        }
+    }
+
+    fn limit(self) -> f32 {
+        match self {
+            Self::Home => 12.0 * widgets::CardLayout::WIDE.width(),
+            Self::Settings => settings::GROUP_WIDTH,
+            Self::Standard => PAGE_WIDTH,
+        }
+    }
+}
+
+fn page_column(mut bounds: Rect, limit: f32) -> Rect {
     let inset = ((bounds.width() - limit) * 0.5).max(0.0).floor();
     bounds.min.x += inset;
     bounds.max.x = (bounds.min.x + limit).min(bounds.max.x);
@@ -395,15 +415,21 @@ fn page_column(mut bounds: Rect, settings: bool) -> Rect {
 
 // Keep scrolling and the header wash full width. Only the content moves
 // inward on wide displays. The sticky controls reuse the same horizontal span.
-fn page_body(ui: &mut egui::Ui, settings: bool, draw: impl FnOnce(&mut egui::Ui)) -> Rect {
+fn page_body(ui: &mut egui::Ui, column: Column, draw: impl FnOnce(&mut egui::Ui)) -> Rect {
+    let padding = if matches!(column, Column::Home) {
+        ((ui.available_width() - widgets::WIDE_HOME_MIN) * 0.5).clamp(widgets::PAGE_PADDING, 40.0)
+            as i8
+    } else {
+        widgets::PAGE_PADDING as i8
+    };
     let margin = Margin {
-        left: widgets::PAGE_PADDING as i8,
-        right: widgets::PAGE_PADDING as i8,
+        left: padding,
+        right: padding,
         top: 12,
         bottom: 48,
     };
     let available = ui.available_rect_before_wrap();
-    let bounds = page_column(available - margin, settings);
+    let bounds = page_column(available - margin, column.limit());
     let mut body = ui.new_child(egui::UiBuilder::new().max_rect(bounds));
     body.set_min_width(bounds.width());
     draw(&mut body);
@@ -466,7 +492,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                         }
                     }
                     let scroll = crate::autoscroll::show_page(ui, visit, |ui| {
-                        let column = page_body(ui, page == Page::Settings, |ui| {
+                        let column = page_body(ui, Column::for_page(&page), |ui| {
                             transition::page(ui, &page, app.budget);
                             match page {
                                 Page::Home => home::show(app, ui),
@@ -1137,12 +1163,8 @@ mod tests {
 
     #[test]
     fn page_columns_keep_narrow_widths_and_center_wide_content() {
-        for settings in [false, true] {
-            let limit = if settings {
-                settings::GROUP_WIDTH
-            } else {
-                PAGE_WIDTH
-            };
+        for page in [Page::Settings, Page::Home, Page::Search, Page::Artists] {
+            let limit = Column::for_page(&page).limit();
             for width in [
                 240.0,
                 436.0,
@@ -1154,7 +1176,7 @@ mod tests {
                 3840.0,
             ] {
                 let viewport = Rect::from_min_size(egui::pos2(276.0, -350.0), vec2(width, 1200.0));
-                let column = page_column(viewport, settings);
+                let column = page_column(viewport, limit);
                 assert_eq!(column.width(), width.min(limit));
                 assert_eq!(column.y_range(), viewport.y_range());
                 assert!((column.center().x - viewport.center().x).abs() < 1.0);
@@ -1163,6 +1185,30 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn wide_home_keeps_eight_covers_and_a_hint_of_the_ninth() {
+        let ctx = Context::default();
+        let mut frame = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1690.0, 900.0))),
+                ..Default::default()
+            },
+            |ui| {
+                let column = page_body(ui, Column::Home, |body| {
+                    let width = body.available_width();
+                    let cards = widgets::CardLayout::home(width);
+                    assert_eq!(cards.art(), 172.0);
+                    assert_eq!(width - 8.0 * cards.width(), 42.0);
+                });
+                assert_eq!(column.left(), 40.0);
+                assert_eq!(column.width(), 1610.0);
+            },
+        );
+        frame.textures_delta.clear();
+        assert_eq!(Column::for_page(&Page::Search).limit(), PAGE_WIDTH);
+        assert_eq!(Column::for_page(&Page::Artists).limit(), PAGE_WIDTH);
     }
 
     #[test]
@@ -1176,7 +1222,7 @@ mod tests {
                 },
                 |ui| {
                     let before = ui.available_rect_before_wrap();
-                    let column = page_body(ui, false, |body| {
+                    let column = page_body(ui, Column::Standard, |body| {
                         assert_eq!(body.available_width(), (width - 48.0).min(PAGE_WIDTH));
                         assert_eq!(body.clip_rect().width(), width);
                         body.allocate_space(vec2(body.available_width(), 900.0));

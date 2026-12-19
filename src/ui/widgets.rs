@@ -21,6 +21,7 @@ pub const CARD_WIDTH: f32 = 172.0;
 pub const CARD_ART: f32 = CARD_WIDTH - 24.0;
 pub const CARD_GAP: f32 = 14.0;
 pub const PAGE_PADDING: f32 = 24.0;
+pub(super) const WIDE_HOME_MIN: f32 = 1320.0;
 
 /// Draws an image (or a placeholder) in a square.
 pub fn cover(
@@ -338,6 +339,17 @@ pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
 /// Fills `rect` with a vertical gradient from `top` to `bottom`.
 pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
     ui.painter().add(vertical_gradient(rect, top, bottom));
+}
+
+fn paint_horizontal_gradient(ui: &Ui, rect: Rect, left: Color32, right: Color32) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), left);
+    mesh.colored_vertex(rect.right_top(), right);
+    mesh.colored_vertex(rect.right_bottom(), right);
+    mesh.colored_vertex(rect.left_bottom(), left);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    ui.painter().add(egui::Shape::mesh(mesh));
 }
 
 /// A gradient shape whose bounds can be set after laying out its content.
@@ -2870,7 +2882,52 @@ impl CardCover {
     }
 }
 
-/// Fixed height of a [`card`] row for virtualised grids.
+/// Shared by the artwork request, placeholder, hit area and paging arrows.
+#[derive(Clone, Copy)]
+pub(super) struct CardLayout {
+    art: f32,
+    gap: f32,
+}
+
+impl CardLayout {
+    const STANDARD: Self = Self {
+        art: CARD_ART,
+        gap: CARD_GAP / 2.0,
+    };
+    pub(super) const WIDE: Self = Self {
+        art: 172.0,
+        gap: 0.0,
+    };
+
+    pub(super) fn home(width: f32) -> Self {
+        if width >= WIDE_HOME_MIN {
+            Self::WIDE
+        } else {
+            Self::STANDARD
+        }
+    }
+
+    pub(super) const fn width(self) -> f32 {
+        self.art + 24.0
+    }
+    pub(super) const fn art(self) -> f32 {
+        self.art
+    }
+
+    fn step(self, width: f32) -> f32 {
+        // Leave two familiar covers in view when the row is wide enough.
+        let stride = self.width() + self.gap;
+        let whole = ((width + self.gap) / stride).floor();
+        ((whole - 2.0).max(1.0) * stride).min(width)
+    }
+
+    pub(super) fn placeholders(self, ui: &mut Ui, palette: &Palette, locale: Locale, round: bool) {
+        let height = card_row_height(ui) + self.art - CARD_ART;
+        skeleton_cards_sized(ui, palette, locale, 7, round, height, self);
+    }
+}
+
+/// Fixed height of a card row for virtualised grids.
 pub fn card_row_height(ui: &mut Ui) -> f32 {
     const PAD: f32 = 12.0;
     const TITLE_GAP: f32 = 10.0;
@@ -2897,6 +2954,18 @@ pub fn card(
     subtitle: &str,
     cover: CardCover,
 ) -> CardResponse {
+    sized_card(ui, app, image, title, subtitle, cover, CardLayout::STANDARD)
+}
+
+pub(super) fn sized_card(
+    ui: &mut Ui,
+    app: &App,
+    image: Option<&str>,
+    title: &str,
+    subtitle: &str,
+    cover: CardCover,
+    layout: CardLayout,
+) -> CardResponse {
     let CardCover {
         circular,
         playable,
@@ -2907,7 +2976,7 @@ pub fn card(
     const TITLE_GAP: f32 = 10.0;
     const SUBTITLE_GAP: f32 = 2.0;
     const BOTTOM_PAD: f32 = 8.0;
-    let image_size = CARD_ART;
+    let image_size = layout.art;
     let text_width = image_size;
     let title_font = theme::semibold(14.0);
     let subtitle_font = theme::regular(12.5);
@@ -2923,7 +2992,7 @@ pub fn card(
     });
     let height =
         PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD;
-    let (rect, response) = ui.allocate_exact_size(vec2(CARD_WIDTH, height), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(layout.width(), height), Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,
@@ -3070,31 +3139,49 @@ pub fn shelf(
 ) {
     ui.add_space(8.0);
     shelf_heading(ui, palette, title);
-    shelf_cards(ui, palette, locale, id, add_contents);
+    shelf_cards(ui, palette, locale, id, CardLayout::STANDARD, add_contents);
 }
 
-/// A shelf whose title opens a page, as Your top songs does; true when the
-/// title was clicked.
-pub fn linked_shelf(
+/// Pick the card layout before entering the unbounded horizontal scroll area.
+pub(super) fn home_shelf(
     ui: &mut Ui,
     palette: &Palette,
     locale: Locale,
     id: &str,
     title: &str,
-    add_contents: impl FnOnce(&mut Ui),
+    linked: bool,
+    add_contents: impl FnOnce(&mut Ui, CardLayout),
 ) -> bool {
+    let width = ui.available_width();
+    let layout = CardLayout::home(width);
+    let font = theme::bold(if width >= WIDE_HOME_MIN {
+        24.0
+    } else if width >= 500.0 {
+        21.0
+    } else {
+        18.0
+    });
     ui.add_space(8.0);
-    let clicked = theme::link(ui, title, theme::bold(17.0), palette.text).clicked();
-    shelf_cards(ui, palette, locale, id, add_contents);
+    let clicked = if linked {
+        theme::link(ui, title, font, palette.text).clicked()
+    } else {
+        theme::text(ui, title, font, palette.text);
+        false
+    };
+    // Let the first cover line up with the heading. Use the right gutter for
+    // the partial last card without widening the enclosing vertical scroll area.
+    let available = ui.available_rect_before_wrap();
+    let mut bounds = available;
+    bounds.min.x = (available.left() - 12.0).max(ui.clip_rect().left());
+    bounds.max.x = (available.right() + 40.0)
+        .min(ui.clip_rect().right())
+        .max(available.right());
+    let mut shelf = ui.new_child(UiBuilder::new().id_salt(id).max_rect(bounds));
+    shelf_cards(&mut shelf, palette, locale, id, layout, |ui| {
+        add_contents(ui, layout)
+    });
+    ui.advance_cursor_after_rect(available.with_max_y(shelf.min_rect().bottom()));
     clicked
-}
-
-fn shelf_step(width: f32) -> f32 {
-    let gap = CARD_GAP / 2.0;
-    let stride = CARD_WIDTH + gap;
-    // Leave two familiar covers in view when the row is wide enough.
-    let whole = ((width + gap) / stride).floor();
-    ((whole - 2.0).max(1.0) * stride).min(width)
 }
 
 fn shelf_cards(
@@ -3102,6 +3189,7 @@ fn shelf_cards(
     palette: &Palette,
     locale: Locale,
     id: &str,
+    layout: CardLayout,
     add_contents: impl FnOnce(&mut Ui),
 ) {
     ui.add_space(4.0);
@@ -3121,7 +3209,7 @@ fn shelf_cards(
                 );
             }
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
+                ui.spacing_mut().item_spacing.x = layout.gap;
                 add_contents(ui);
             })
             .response
@@ -3132,7 +3220,7 @@ fn shelf_cards(
     let max = row.content_size.x - row.inner_rect.width();
     if max > 0.5 && rect.width() >= 80.0 && rect.height() >= 40.0 && ui.is_rect_visible(rect) {
         let offset = row.state.clamped_offset().x;
-        let step = shelf_step(row.inner_rect.width());
+        let step = layout.step(row.inner_rect.width());
         let hovered = ui.rect_contains_pointer(rect);
         for (next, distance, icon, label) in [
             (false, offset, Icon::ChevronLeft, "Previous"),
@@ -3141,11 +3229,17 @@ fn shelf_cards(
             if distance <= 0.5 {
                 continue;
             }
-            let x = if next {
-                rect.right() - 24.0
+            let edge = if next { rect.right() } else { rect.left() };
+            let x = edge + if next { -32.0 } else { 32.0 };
+            let fade =
+                Rect::from_two_pos(pos2(edge, rect.top()), pos2(2.0 * x - edge, rect.bottom()));
+            let shade = palette.panel.gamma_multiply(0.9);
+            let (left, right) = if next {
+                (Color32::TRANSPARENT, shade)
             } else {
-                rect.left() + 24.0
+                (shade, Color32::TRANSPARENT)
             };
+            paint_horizontal_gradient(ui, fade, left, right);
             let center = pos2(x, rect.center().y);
             let area = Rect::from_center_size(center, Vec2::splat(36.0));
             let button = ui
@@ -3249,7 +3343,15 @@ pub fn skeleton_rows(ui: &mut Ui, palette: &Palette, locale: Locale, count: usiz
 pub fn skeleton_cards(ui: &mut Ui, palette: &Palette, locale: Locale, count: usize, round: bool) {
     const PAD: f32 = 12.0;
     let height = PAD + CARD_ART + 10.0 + 14.0 + 6.0 + 10.0 + PAD;
-    skeleton_cards_sized(ui, palette, locale, count, round, height);
+    skeleton_cards_sized(
+        ui,
+        palette,
+        locale,
+        count,
+        round,
+        height,
+        CardLayout::STANDARD,
+    );
 }
 
 /// Fills a previous card grid's height with placeholders. Each row uses at
@@ -3270,7 +3372,15 @@ pub fn skeleton_cards_filling(
     let rows = count.max(1).div_ceil(columns);
     let height = ((min_height - CARD_GAP * rows.saturating_sub(1) as f32) / rows as f32)
         .max(card_row_height(ui));
-    skeleton_cards_sized(ui, palette, locale, count, round, height);
+    skeleton_cards_sized(
+        ui,
+        palette,
+        locale,
+        count,
+        round,
+        height,
+        CardLayout::STANDARD,
+    );
 }
 
 /// Draws skeleton covers and text at an explicitly chosen row height.
@@ -3281,11 +3391,12 @@ fn skeleton_cards_sized(
     count: usize,
     round: bool,
     height: f32,
+    layout: CardLayout,
 ) {
     let fill = skeleton_fill(palette);
     const PAD: f32 = 12.0;
     for index in 0..count {
-        let (rect, response) = ui.allocate_exact_size(vec2(CARD_WIDTH, height), Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(vec2(layout.width(), height), Sense::hover());
         if index == 0 {
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::Label, true, gettext(locale, "Loading…"))
@@ -3295,17 +3406,17 @@ fn skeleton_cards_sized(
             continue;
         }
         let painter = ui.painter();
-        let art = Rect::from_min_size(rect.min + vec2(PAD, PAD), Vec2::splat(CARD_ART));
-        let radius = if round { CARD_ART / 2.0 } else { 6.0 };
+        let art = Rect::from_min_size(rect.min + vec2(PAD, PAD), Vec2::splat(layout.art));
+        let radius = if round { layout.art / 2.0 } else { 6.0 };
         painter.rect_filled(art, CornerRadius::same(radius as u8), fill);
         let title = Rect::from_min_size(
             pos2(art.left(), art.bottom() + 12.0),
-            vec2(CARD_ART * skeleton_share(index, 0), 12.0),
+            vec2(layout.art * skeleton_share(index, 0), 12.0),
         );
         painter.rect_filled(title, CornerRadius::same(4), fill);
         let subtitle = Rect::from_min_size(
             pos2(art.left(), title.bottom() + 8.0),
-            vec2(CARD_ART * skeleton_share(index, 1), 9.0),
+            vec2(layout.art * skeleton_share(index, 1), 9.0),
         );
         painter.rect_filled(subtitle, CornerRadius::same(4), fill);
     }
@@ -3593,14 +3704,7 @@ pub fn chip_row(
             pos2(rect.right() - CHIP_FADE.min(rect.width()), rect.top()),
             rect.max,
         );
-        let mut mesh = egui::Mesh::default();
-        mesh.colored_vertex(fade.left_top(), egui::Color32::TRANSPARENT);
-        mesh.colored_vertex(fade.right_top(), fill);
-        mesh.colored_vertex(fade.right_bottom(), fill);
-        mesh.colored_vertex(fade.left_bottom(), egui::Color32::TRANSPARENT);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        ui.painter().add(egui::Shape::mesh(mesh));
+        paint_horizontal_gradient(ui, fade, Color32::TRANSPARENT, fill);
     }
 }
 
@@ -4763,9 +4867,59 @@ mod tests {
     }
 
     #[test]
+    fn home_shelf_uses_the_gutter_without_widening_the_page() {
+        let ctx = egui::Context::default();
+        for (width, art) in [(918.0, CARD_ART), (1610.0, 172.0)] {
+            let outer = vec2(width + 80.0, 480.0);
+            let mut first = None;
+            let mut last = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, outer)),
+                    ..Default::default()
+                },
+                |ui| {
+                    let area = ui.available_rect_before_wrap().shrink2(vec2(40.0, 0.0));
+                    let mut page = ui.new_child(UiBuilder::new().max_rect(area));
+                    home_shelf(
+                        &mut page,
+                        &Palette::dark(),
+                        Locale::English,
+                        "albums",
+                        "Albums",
+                        false,
+                        |ui, layout| {
+                            assert_eq!(layout.art(), art);
+                            for i in 0..10 {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    vec2(layout.width(), 240.0),
+                                    Sense::click(),
+                                );
+                                let cover = rect.shrink(12.0);
+                                if i == 0 {
+                                    first = Some(cover.left());
+                                }
+                                if i == 8 {
+                                    last = Some(cover.left());
+                                }
+                            }
+                        },
+                    );
+                    assert!(page.min_rect().right() <= area.right() + 0.5);
+                },
+            );
+            output.textures_delta.clear();
+            assert_eq!(first, Some(40.0));
+            if width > WIDE_HOME_MIN {
+                assert_eq!(last, Some(40.0 + 8.0 * 196.0));
+            }
+        }
+    }
+
+    #[test]
     fn shelf_arrows_page_clamp_and_leave_cards_alone() {
-        assert_eq!(shelf_step(918.0), 537.0);
-        assert_eq!(shelf_step(120.0), 120.0);
+        assert_eq!(CardLayout::STANDARD.step(918.0), 537.0);
+        assert_eq!(CardLayout::STANDARD.step(120.0), 120.0);
         for palette in [Palette::dark(), Palette::light()] {
             let ctx = egui::Context::default();
             crate::motion::apply(&ctx, true);
@@ -4781,18 +4935,27 @@ mod tests {
                     events,
                     |ui| {
                         id = ui.make_persistent_id(egui::IdSalt::new("cards"));
-                        shelf_cards(ui, &palette, Locale::English, "cards", |ui| {
-                            for i in 0..9 {
-                                let (rect, hit) =
-                                    ui.allocate_exact_size(vec2(CARD_WIDTH, 180.0), Sense::click());
-                                if i == 0 {
-                                    left = rect.left();
+                        shelf_cards(
+                            ui,
+                            &palette,
+                            Locale::English,
+                            "cards",
+                            CardLayout::STANDARD,
+                            |ui| {
+                                for i in 0..9 {
+                                    let (rect, hit) = ui.allocate_exact_size(
+                                        vec2(CARD_WIDTH, 180.0),
+                                        Sense::click(),
+                                    );
+                                    if i == 0 {
+                                        left = rect.left();
+                                    }
+                                    if hit.clicked() {
+                                        clicks += 1;
+                                    }
                                 }
-                                if hit.clicked() {
-                                    clicks += 1;
-                                }
-                            }
-                        });
+                            },
+                        );
                     },
                 );
                 let arrow = |next| {
@@ -4820,7 +4983,7 @@ mod tests {
             }
             let (middle, previous, _) = frame(width, vec![]);
             assert!(
-                (start - middle - shelf_step(width)).abs() < 1.0,
+                (start - middle - CardLayout::STANDARD.step(width)).abs() < 1.0,
                 "{start} {middle}"
             );
             assert!(previous.is_some());
