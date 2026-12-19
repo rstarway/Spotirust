@@ -76,7 +76,7 @@ pub fn radio(app: &mut App, ui: &mut egui::Ui, seed: &str) {
             liked: false,
             kind: gettext(locale, "Radio"),
             title: &name,
-            description,
+            description: description.as_deref(),
             byline,
             byline_tooltip: None,
             avatar: None,

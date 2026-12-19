@@ -8,6 +8,7 @@ use std::borrow::Cow;
 #[derive(Clone, Copy)]
 pub(super) struct PlaylistTools<'a> {
     pub page: &'a Page,
+    pub cover: Option<(super::HeroImages<'a>, &'a str)>,
     pub has_dates: bool,
     pub show_added_by: bool,
 }
@@ -15,7 +16,7 @@ pub(super) struct PlaylistTools<'a> {
 fn label(locale: Locale, column: SortColumn) -> Cow<'static, str> {
     match column {
         SortColumn::Index => gettext(locale, "Custom order"),
-        SortColumn::Title => gettext(locale, "Title"),
+        SortColumn::Title => crate::i18n::pgettext(locale, "column", "Title"),
         SortColumn::Artist => gettext(locale, "Artist"),
         SortColumn::Album => gettext(locale, "Album"),
         SortColumn::Added => gettext(locale, "Date added"),

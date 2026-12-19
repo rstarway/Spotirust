@@ -1227,6 +1227,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     ..Default::default()
                 });
             }
+            "playlist-banner" => {
+                if let Some(page) = app.playlist_pages.get_mut("pl1")
+                    && let Some(playlist) = page.playlist.get_mut()
+                {
+                    playlist.description = Some(
+                        "Quiet electronics and warm instrumental beats for late nights.".into(),
+                    );
+                    playlist.images.push(Image {
+                        url: "https://picsum.photos/seed/spotifast301/1800/600".into(),
+                        width: Some(1800),
+                        height: Some(600),
+                    });
+                }
+            }
             "artist-banner" => {
                 let uri = artist(0).uri;
                 app.play_counts.insert(uri.clone(), 46_773_588);
@@ -3592,6 +3606,51 @@ mod tests {
         click(&mut app, "Artist");
         click(&mut app, "Custom order");
         assert!(!app.table_sorts.contains_key(&page));
+        app.backend.shutdown();
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn playlist_banner_preserves_all_metadata_and_collapses_in_narrow_views() {
+        let (ctx, mut app) = accessible_app("playlist-photo");
+        apply_flags(&mut app, Some("playlist:pl1"), Some("playlist-banner"));
+        app.locale = crate::i18n::Locale::Russian;
+        let page =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::playlist(app, ui, "pl1");
+        for (width, height) in [
+            (1690.0, 1240.0),
+            (720.0, 510.0),
+            (522.0, 840.0),
+            (480.0, 650.0),
+            (2550.0, 1430.0),
+        ] {
+            let frame = view_frame_sized(&ctx, &mut app, vec![], page, egui::vec2(width, height));
+            let bounds = |prefix: &str| {
+                frame
+                    .iter()
+                    .find(|(text, _)| text.starts_with(prefix))
+                    .unwrap_or_else(|| panic!("missing {prefix} at {width}"))
+                    .1
+            };
+            let name = bounds("Late night focus");
+            let description = bounds("Quiet electronics");
+            let owner = bounds("Carmine");
+            let saves = bounds("12");
+            let heading = bounds("Название");
+            assert!(name.bottom() <= description.top() && description.bottom() <= owner.top());
+            assert!(owner.bottom() < heading.top() && saves.bottom() < heading.top());
+            assert!(name.right() <= width && name.left() >= 0.0);
+            if width >= 520.0 {
+                assert!(name.left() < 5.0 && owner.left() < 40.0);
+            } else {
+                assert!(name.left() > 100.0);
+            }
+            if width == 1690.0 {
+                assert!((owner.bottom() - 520.0).abs() < 16.0);
+            } else if width == 522.0 {
+                assert!((owner.bottom() - 309.0).abs() < 16.0);
+            }
+        }
         app.backend.shutdown();
     }
 

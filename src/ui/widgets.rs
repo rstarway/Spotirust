@@ -321,6 +321,56 @@ fn paint_cover_texture(
         .paint_at(ui, rect);
 }
 
+/// Match the desktop photo height while leaving the first controls on screen.
+pub(super) fn banner_height(ui: &Ui, minimum: f32) -> f32 {
+    let inner_w = ui.available_width();
+    // The banner spans the clipped page, even on a capped content column.
+    let width = ui.clip_rect().width().min(inner_w + 320.0);
+    let height_limit = (ui.clip_rect().height() * 0.47).clamp(208.0, 558.0);
+    (width * 0.33 - 12.0).max(minimum).min(height_limit)
+}
+
+pub(super) fn paint_banner(
+    app: &App,
+    ui: &Ui,
+    rect: Rect,
+    url: Option<&str>,
+    fallback: Icon,
+    wash: Option<super::Wash>,
+) {
+    let rect = rect
+        .with_min_x(ui.clip_rect().left())
+        .with_max_x(ui.clip_rect().right());
+    paint_cover(
+        ui,
+        &app.palette,
+        url,
+        rect,
+        0.0,
+        fallback,
+        Some(app.backend.art()),
+    );
+    // The standard page tint can be entirely behind a tall banner.
+    // Anchor the second half of that same fade to the actual image edge.
+    if let Some((top, bottom)) = wash {
+        let actions =
+            egui::Rect::from_min_size(rect.left_bottom(), egui::vec2(rect.width(), 170.0));
+        if ui.is_rect_visible(actions) {
+            paint_vertical_gradient(ui, actions, top.lerp_to_gamma(bottom, 0.5), bottom);
+        }
+    }
+    // Keep small white labels readable even on very bright photography.
+    let split = rect.bottom() - (rect.height() * 0.6).min(246.0);
+    let shade = Color32::from_black_alpha(142);
+    paint_vertical_gradient(ui, rect.with_max_y(split), Color32::TRANSPARENT, shade);
+    paint_vertical_gradient(
+        ui,
+        rect.with_min_y(split),
+        shade,
+        Color32::from_black_alpha(205),
+    );
+}
+
 /// A soft drop shadow under a cover or card.
 pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
     if !palette.dark {

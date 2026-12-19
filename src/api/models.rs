@@ -161,6 +161,10 @@ pub fn art_target(pixels_per_point: f32, points: f32) -> u32 {
 
 /// Picks the smallest image at least `target` pixels wide, or the largest.
 pub fn pick_image(images: &[Image], target: u32) -> Option<&str> {
+    pick_image_from(images.iter(), target)
+}
+
+fn pick_image_from<'a>(images: impl Iterator<Item = &'a Image>, target: u32) -> Option<&'a str> {
     let mut best: Option<&Image> = None;
     for image in images {
         let width = image.width.unwrap_or(u32::MAX);
@@ -531,7 +535,32 @@ pub struct Playlist {
     pub external_urls: ExternalUrls,
 }
 
+impl Image {
+    /// Unknown dimensions are common on session covers. Only a genuine
+    /// large landscape source can replace the square playlist layout.
+    fn is_banner(&self) -> bool {
+        matches!((self.width, self.height), (Some(w), Some(h))
+            if w >= 960 && h >= 320 && u64::from(w) * 3 >= u64::from(h) * 5)
+            && self.url.starts_with("https://")
+    }
+}
+
 impl Playlist {
+    pub(crate) fn banner_image(&self) -> Option<&Image> {
+        self.images
+            .iter()
+            .filter(|image| image.is_banner())
+            .max_by_key(|image| image.width)
+    }
+
+    pub(crate) fn cover_image(&self, target: u32) -> Option<&str> {
+        pick_image_from(
+            self.images.iter().filter(|image| !image.is_banner()),
+            target,
+        )
+        .or_else(|| pick_image(&self.images, target))
+    }
+
     pub fn track_total(&self) -> u32 {
         self.items_count
             .as_ref()
@@ -539,16 +568,24 @@ impl Playlist {
             .map_or(0, |count| count.total)
     }
 
-    /// Session headers omit saves. Reuse the last known count only for
-    /// the same playlist revision. An explicit zero takes precedence.
-    pub(crate) fn fill_saves_from(&mut self, previous: &Playlist) {
-        if self.followers.is_none()
-            && !self.id.is_empty()
-            && self.id == previous.id
-            && self.snapshot_id.as_deref().is_some_and(|id| !id.is_empty())
-            && self.snapshot_id == previous.snapshot_id
+    /// Session headers can omit the save count and landscape artwork.
+    /// Keep known values only for the same revision, never over a fresh value.
+    pub(crate) fn fill_revision_details(&mut self, previous: &Playlist) {
+        if self.id.is_empty()
+            || self.id != previous.id
+            || self.snapshot_id.as_deref().is_none_or(str::is_empty)
+            || self.snapshot_id != previous.snapshot_id
         {
+            return;
+        }
+        if self.followers.is_none() {
             self.followers.clone_from(&previous.followers);
+        }
+        if !self.images.is_empty()
+            && self.banner_image().is_none()
+            && let Some(banner) = previous.banner_image()
+        {
+            self.images.push(banner.clone());
         }
     }
 
@@ -557,7 +594,7 @@ impl Playlist {
     /// owner unnamed, and has no picture for a playlist without a cover of
     /// its own. What Spotify did say stays.
     pub fn fill_from(&mut self, listed: &Playlist) {
-        self.fill_saves_from(listed);
+        self.fill_revision_details(listed);
         if self.public.is_none() {
             self.public = listed.public;
         }
@@ -1032,6 +1069,46 @@ mod tests {
 
     /// The Web API's playlist view reports how many people saved it; a null
     /// or missing count reads as none.
+    #[test]
+    fn playlist_banner_needs_verified_dimensions_and_keeps_the_square_cover() {
+        let image = |url: &str, width, height| Image {
+            url: url.into(),
+            width: Some(width),
+            height: Some(height),
+        };
+        let mut current = Playlist {
+            id: "p".into(),
+            snapshot_id: Some("revision".into()),
+            images: vec![image("https://art/cover", 1280, 1280)],
+            ..Default::default()
+        };
+        let mut listed = current.clone();
+        listed.images.extend([
+            image("https://art/tiny", 800, 320),
+            image("https://art/portrait", 1000, 1600),
+            image("https://art/empty", 1600, 0),
+            image("http://art/insecure", 1600, 580),
+            Image {
+                url: "https://art/unknown".into(),
+                width: Some(2000),
+                height: None,
+            },
+        ]);
+        assert_eq!(listed.banner_image(), None);
+        listed
+            .images
+            .push(image("https://art/landscape", 1800, 600));
+        listed.snapshot_id = Some("old".into());
+        current.fill_from(&listed);
+        assert!(current.banner_image().is_none());
+        listed.snapshot_id = current.snapshot_id.clone();
+        current.fill_from(&listed);
+        current.fill_from(&listed);
+        assert_eq!(current.images.len(), 2);
+        assert_eq!(current.banner_image().unwrap().url, "https://art/landscape");
+        assert_eq!(current.cover_image(u32::MAX), Some("https://art/cover"));
+    }
+
     #[test]
     fn playlist_followers_come_from_the_web_api_view() {
         let json = r#"{"id":"p","followers":{"total":1845680}}"#;

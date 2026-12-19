@@ -34,7 +34,7 @@ pub(super) struct Hero<'a> {
     pub kind: Cow<'a, str>,
     pub title: &'a str,
     /// Spotify's description, HTML whose links stay clickable.
-    pub description: Option<String>,
+    pub description: Option<&'a str>,
     pub byline: Vec<(String, Option<Page>)>,
     /// A tooltip for the byline entry at an index
     pub byline_tooltip: Option<(usize, String)>,
@@ -44,7 +44,7 @@ pub(super) struct Hero<'a> {
     pub round: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct HeroImages<'a> {
     pub image: Option<&'a str>,
     /// The largest artwork Spotify has, which clicking the cover shows.
@@ -129,6 +129,130 @@ fn byline_separator(left: Rect, right: Rect) -> Option<egui::Pos2> {
         .then(|| pos2((left.right() + right.left()) * 0.5, (top + bottom) * 0.5))
 }
 
+fn cover_button(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    images: HeroImages<'_>,
+    title: &str,
+    cover_size: f32,
+    liked: bool,
+) -> Rect {
+    // Clicking the cover shows it enlarged (#586).
+    let enlarged = images.enlarged.filter(|_| !liked);
+    let (rect, response) = ui.allocate_exact_size(
+        Vec2::splat(cover_size),
+        if enlarged.is_some() {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    if let Some(url) = enlarged {
+        let label = gettext(app.locale, "Enlarge cover");
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
+        theme::focus_ring(ui, &response);
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            app.actions.push(Action::ShowDialog(Dialog::CoverArt {
+                url: url.to_string(),
+                shown: images.image.map(str::to_string),
+                title: title.to_string(),
+            }));
+        }
+    }
+    rect
+}
+
+fn hero_heading(ui: &mut egui::Ui, hero: &Hero<'_>, title: Arc<egui::Galley>) {
+    let shortened = title.elided || title.text() != hero.title;
+    let response = ui.add(
+        egui::Label::new(title)
+            .selectable(false)
+            .show_tooltip_when_elided(false),
+    );
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), hero.title));
+    if shortened {
+        response.on_hover_text(hero.title);
+    }
+}
+
+fn hero_byline(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    hero: &Hero<'_>,
+    palette: &Palette,
+    compact: bool,
+    avatar_size: f32,
+) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if let Some(avatar) = &hero.avatar {
+            let size = avatar_size;
+            let target = hero.byline.first().and_then(|(_, page)| page.as_ref());
+            let (rect, response) = ui.allocate_exact_size(
+                Vec2::splat(size),
+                if target.is_some() {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                },
+            );
+            if let Some(page) = target
+                && response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+            {
+                app.actions.push(Action::Open(page.clone()));
+            }
+            let url = match avatar {
+                Avatar::Placeholder => None,
+                Avatar::Url(url) => Some(url.as_str()),
+            };
+            widgets::paint_cover(
+                ui,
+                palette,
+                url,
+                rect,
+                size / 2.0,
+                Icon::User,
+                Some(app.backend.art()),
+            );
+        }
+        // Leave room between entries, then draw a separator only when
+        // the two labels actually ended up on the same line.
+        ui.spacing_mut().item_spacing = vec2(if compact { 6.0 } else { 14.0 }, 2.0);
+        let mut previous = None;
+        for (index, (text, page)) in hero.byline.iter().enumerate() {
+            let response = match page {
+                Some(page) => {
+                    let response = theme::link(ui, text, theme::semibold(13.5), palette.text);
+                    if response.clicked() {
+                        app.actions.push(Action::Open(page.clone()));
+                    }
+                    response
+                }
+                None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
+            };
+            if !compact
+                && let Some(left) = previous
+                && let Some(center) = byline_separator(left, response.rect)
+            {
+                ui.painter().circle_filled(center, 1.7, palette.secondary);
+            }
+            previous = Some(response.rect);
+            if let Some((at, tooltip)) = &hero.byline_tooltip
+                && *at == index
+            {
+                response.on_hover_text(tooltip);
+            }
+        }
+    });
+}
+
 pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     let palette = app.palette;
     let art = app.backend.art().clone();
@@ -149,33 +273,7 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = if compact { 12.0 } else { 24.0 };
-        // Clicking the cover shows it enlarged (#586).
-        let enlarged = hero.images.enlarged.filter(|_| !hero.liked);
-        let (rect, response) = ui.allocate_exact_size(
-            Vec2::splat(cover_size),
-            if enlarged.is_some() {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        if let Some(url) = enlarged {
-            let label = gettext(app.locale, "Enlarge cover");
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref())
-            });
-            theme::focus_ring(ui, &response);
-            if response
-                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .clicked()
-            {
-                app.actions.push(Action::ShowDialog(Dialog::CoverArt {
-                    url: url.to_string(),
-                    shown: hero.images.image.map(str::to_string),
-                    title: hero.title.to_string(),
-                }));
-            }
-        }
+        let rect = cover_button(app, ui, hero.images, hero.title, cover_size, hero.liked);
         let radius = if hero.round { cover_size / 2.0 } else { 6.0 };
         widgets::paint_shadow(ui, &palette, rect, radius);
         if hero.liked {
@@ -201,97 +299,39 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
             let width = ui.available_width();
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.add_space(cover_size * 0.08);
-            theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
             let sizes: &[f32] = if compact {
                 &[26.0]
+            } else if width > 800.0 {
+                &[88.0, 76.0, 68.0, 56.0, 48.0, 40.0, 32.0, 26.0]
             } else if cover_size > 200.0 {
-                &[56.0, 50.0, 44.0, 38.0, 32.0, 26.0]
+                &[64.0, 56.0, 50.0, 44.0, 38.0, 32.0, 26.0]
             } else {
                 &[40.0, 34.0, 28.0]
             };
             let title = hero_title(ui, hero.title, palette.text, width, sizes, 22.0);
-            let shortened = title.elided || title.text() != hero.title;
-            let response = ui.add(
-                egui::Label::new(title)
-                    .selectable(false)
-                    .show_tooltip_when_elided(false),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::Role::Label, ui.is_enabled(), hero.title)
-            });
-            if shortened {
-                response.on_hover_text(hero.title);
-            }
-            if let Some(description) = &hero.description
-                && !description.is_empty()
-            {
+            let description = hero.description.filter(|text| !text.is_empty());
+            // Align short titles near the cover baseline. Longer localized
+            // metadata can still grow downwards without hiding actions.
+            let inset = if cover_size > 200.0 {
+                let extra = if description.is_some() { 24.0 } else { 0.0 };
+                (cover_size - title.size().y - 66.0 - extra).max(0.0)
+            } else {
+                cover_size * 0.08
+            };
+            ui.add_space(inset);
+            theme::text(ui, hero.kind.as_ref(), theme::medium(12.5), palette.text);
+            hero_heading(ui, &hero, title);
+            if let Some(description) = description {
                 hero_description(app, ui, &palette, description);
             }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(avatar) = &hero.avatar {
-                    let size = 18.0;
-                    let target = hero.byline.first().and_then(|(_, page)| page.as_ref());
-                    let (rect, response) = ui.allocate_exact_size(
-                        Vec2::splat(size),
-                        if target.is_some() {
-                            Sense::click()
-                        } else {
-                            Sense::hover()
-                        },
-                    );
-                    if let Some(page) = target
-                        && response
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                    {
-                        app.actions.push(Action::Open(page.clone()));
-                    }
-                    let url = match avatar {
-                        Avatar::Placeholder => None,
-                        Avatar::Url(url) => Some(url.as_str()),
-                    };
-                    widgets::paint_cover(
-                        ui,
-                        &palette,
-                        url,
-                        rect,
-                        size / 2.0,
-                        Icon::User,
-                        Some(&art),
-                    );
-                }
-                // Leave room between entries, then draw a separator only when
-                // the two labels actually ended up on the same line.
-                ui.spacing_mut().item_spacing = vec2(if compact { 6.0 } else { 14.0 }, 2.0);
-                let mut previous = None;
-                for (index, (text, page)) in hero.byline.iter().enumerate() {
-                    let response = match page {
-                        Some(page) => {
-                            let response =
-                                theme::link(ui, text, theme::semibold(13.5), palette.text);
-                            if response.clicked() {
-                                app.actions.push(Action::Open(page.clone()));
-                            }
-                            response
-                        }
-                        None => theme::text(ui, text, theme::regular(13.5), palette.secondary),
-                    };
-                    if !compact
-                        && let Some(left) = previous
-                        && let Some(center) = byline_separator(left, response.rect)
-                    {
-                        ui.painter().circle_filled(center, 1.7, palette.secondary);
-                    }
-                    previous = Some(response.rect);
-                    if let Some((at, tooltip)) = &hero.byline_tooltip
-                        && *at == index
-                    {
-                        response.on_hover_text(tooltip);
-                    }
-                }
-            });
+            hero_byline(
+                app,
+                ui,
+                &hero,
+                &palette,
+                compact,
+                if cover_size > 200.0 { 24.0 } else { 18.0 },
+            );
         });
     });
     ui.add_space(20.0);
@@ -532,6 +572,18 @@ fn actions_row_inner(
                 && let Some(action) = action
             {
                 app.actions.push(action);
+            }
+            if let Some((images, title)) = playlist.and_then(|tools| tools.cover) {
+                let rect = cover_button(app, ui, images, title, 44.0, false);
+                widgets::paint_cover(
+                    ui,
+                    &palette,
+                    images.image,
+                    rect,
+                    4.0,
+                    Icon::Music,
+                    Some(app.backend.art()),
+                );
             }
             shuffle_button(app, ui);
         } else if actions.plays_shown_rows
@@ -970,7 +1022,7 @@ const HEADER_GAP: f32 = 12.0;
 /// without one, or whose heading is a glyph.
 fn column_title(locale: Locale, key: &str) -> Option<Cow<'static, str>> {
     match key {
-        column::TITLE => Some(gettext(locale, "Title")),
+        column::TITLE => Some(crate::i18n::pgettext(locale, "column", "Title")),
         column::ALBUM => Some(gettext(locale, "Album")),
         column::ADDED_BY => Some(gettext(locale, "Added by")),
         column::ADDED => Some(gettext(locale, "Date added")),
@@ -3003,7 +3055,12 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     );
 }
 
+#[cfg(test)]
 pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    playlist_page(app, ui, id, None);
+}
+
+pub(super) fn playlist_page(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash>) {
     if !app.playlist_pages.contains_key(id) {
         app.ensure_loaded(Page::Playlist(id.to_string()));
     }
@@ -3085,7 +3142,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
             // is no collaborative playlist anyone could add to.
             let collaborative =
                 playlist.collaborative || (made_together && !spotify_owned(owner_id));
-            playlist_hero(app, ui, playlist, images, byline, collaborative);
+            let cover = playlist_hero(app, ui, playlist, images, byline, collaborative, wash);
             let owned = playlist.owned_by(&user_id);
             let saved = app.is_saved(&playlist.uri).unwrap_or(false);
             let needle = page.filter.trim().to_lowercase();
@@ -3116,6 +3173,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 disabled_actions_row(app, ui, actions, Some(&mut page.filter));
             } else {
                 let tools = PlaylistTools {
+                    cover,
                     page: &table_page,
                     has_dates,
                     show_added_by: made_together,
@@ -3161,7 +3219,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
         }
         Loadable::Loading | Loadable::NotLoaded => {
             if let Some(playlist) = &preview {
-                playlist_loading_hero(app, ui, playlist);
+                playlist_loading_hero(app, ui, playlist, wash);
                 playlist_loading_actions(app, ui, playlist, &mut page.filter);
             } else {
                 ui.add_space(40.0);
@@ -3184,7 +3242,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
         Loadable::Failed(error) => {
             let error = error.clone();
             if let Some(playlist) = &preview {
-                playlist_loading_hero(app, ui, playlist);
+                playlist_loading_hero(app, ui, playlist, wash);
                 playlist_loading_actions(app, ui, playlist, &mut page.filter);
             } else {
                 ui.add_space(40.0);
@@ -3425,14 +3483,30 @@ pub fn album(app: &mut App, ui: &mut egui::Ui, id: &str) {
     app.album_pages.insert(id.to_string(), page);
 }
 
-fn playlist_loading_hero(app: &mut App, ui: &mut egui::Ui, playlist: &Playlist) {
+fn playlist_loading_hero(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    playlist: &Playlist,
+    wash: Option<super::Wash>,
+) {
     let images = hero_images(&playlist.images, None, false, HeroArt::of(app));
     let mut byline = vec![(owner_name(app, playlist).to_string(), None)];
+    if let Some(followers) = &playlist.followers {
+        byline.push((saves_text(app.locale, followers.total), None));
+    }
     let count = playlist.track_total();
     if count > 0 {
         byline.push((song_count(app.locale, count), None));
     }
-    playlist_hero(app, ui, playlist, images, byline, playlist.collaborative);
+    playlist_hero(
+        app,
+        ui,
+        playlist,
+        images,
+        byline,
+        playlist.collaborative,
+        wash,
+    );
 }
 
 fn playlist_hero<'a>(
@@ -3442,7 +3516,8 @@ fn playlist_hero<'a>(
     images: HeroImages<'a>,
     byline: Vec<(String, Option<Page>)>,
     collaborative: bool,
-) {
+    wash: Option<super::Wash>,
+) -> Option<(HeroImages<'a>, &'a str)> {
     let mut byline = byline;
     let owner = playlist
         .owner
@@ -3478,27 +3553,92 @@ fn playlist_hero<'a>(
             None => Avatar::Placeholder,
         },
     );
-    hero(
-        app,
-        ui,
-        Hero {
-            images,
-            liked: false,
-            kind: if collaborative {
-                gettext(app.locale, "Collaborative Playlist")
-            } else if playlist.public == Some(true) {
-                gettext(app.locale, "Public Playlist")
-            } else {
-                gettext(app.locale, "Playlist")
-            },
-            title: &playlist.name,
-            description: playlist.description.clone(),
-            byline,
-            byline_tooltip: None,
-            avatar,
-            round: false,
+    let banner = playlist.banner_image();
+    let mut images = images;
+    if banner.is_some() {
+        images.image = playlist.cover_image(HeroArt::of(app).hero);
+        images.thumbnail = playlist.cover_image(crate::api::models::SMALL_ART_WIDTH);
+        images.enlarged = playlist.cover_image(u32::MAX);
+    }
+    let details = Hero {
+        images,
+        liked: false,
+        kind: if collaborative {
+            gettext(app.locale, "Collaborative Playlist")
+        } else if playlist.public == Some(true) {
+            gettext(app.locale, "Public Playlist")
+        } else {
+            gettext(app.locale, "Playlist")
         },
+        title: &playlist.name,
+        description: playlist.description.as_deref(),
+        byline,
+        byline_tooltip: None,
+        avatar,
+        round: false,
+    };
+    if let Some(banner) = banner
+        && ui.available_width() >= 520.0
+        && !app.backend.art().is_coverless(&banner.url)
+    {
+        playlist_banner(app, ui, &details, &banner.url, wash);
+        Some((images, &playlist.name))
+    } else {
+        hero(app, ui, details);
+        None
+    }
+}
+
+fn playlist_banner(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    hero: &Hero<'_>,
+    url: &str,
+    wash: Option<super::Wash>,
+) {
+    let width = ui.available_width();
+    let height = widgets::banner_height(ui, 335.0);
+    let (body, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let rect = body.with_min_y(body.top() - 12.0);
+    widgets::paint_banner(app, ui, rect, Some(url), Icon::Music, wash);
+    let mut palette = app.palette;
+    palette.text = egui::Color32::WHITE;
+    palette.secondary = egui::Color32::from_white_alpha(232);
+    // Anchor the owner and stats to the image edge. A wrapped line grows
+    // towards the title instead of obscuring the controls below the banner.
+    let content = body.with_max_y(body.bottom() - 24.0);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(content)
+            .layout(Layout::bottom_up(Align::Min)),
     );
+    child.set_clip_rect(ui.clip_rect().intersect(rect));
+    child.spacing_mut().item_spacing.y = 7.0;
+    hero_byline(app, &mut child, hero, &palette, false, 24.0);
+    if let Some(description) = hero.description.filter(|text| !text.is_empty()) {
+        hero_description(app, &mut child, &palette, description);
+    }
+    let sizes = [96.0, 80.0, 68.0, 56.0, 48.0, 40.0, 32.0];
+    let start = sizes
+        .iter()
+        .take_while(|&&size| size * 1.3 > child.available_height() - 30.0 || size > height * 0.23)
+        .count();
+    let title = hero_title(
+        &child,
+        hero.title,
+        palette.text,
+        width,
+        &sizes[start..],
+        24.0,
+    );
+    hero_heading(&mut child, hero, title);
+    theme::text(
+        &mut child,
+        hero.kind.as_ref(),
+        theme::medium(13.5),
+        palette.text,
+    );
+    ui.add_space(18.0);
 }
 
 pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
@@ -4344,7 +4484,7 @@ mod tests {
         let ctx = egui::Context::default();
         theme::install(&ctx);
         let mut output = ctx.run_ui(Default::default(), |ui| {
-            playlist_loading_hero(&mut app, ui, &playlist)
+            playlist_loading_hero(&mut app, ui, &playlist, None)
         });
         output.textures_delta.clear();
         assert_eq!(owner_name(&app, &playlist), "Spotify");
@@ -4477,7 +4617,7 @@ mod tests {
                                 liked: false,
                                 kind: Cow::Borrowed("Playlist"),
                                 title: "Mix",
-                                description: Some(description.into()),
+                                description: Some(description),
                                 byline: Vec::new(),
                                 byline_tooltip: None,
                                 avatar: None,

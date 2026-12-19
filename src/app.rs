@@ -9974,7 +9974,7 @@ impl App {
                     if let Some(previous) =
                         self.playlist_pages.get(&id).and_then(|p| p.playlist.get())
                     {
-                        playlist.fill_saves_from(previous);
+                        playlist.fill_revision_details(previous);
                     }
                     if let Some(listed) = self.library_entry(&id) {
                         playlist.fill_from(listed);

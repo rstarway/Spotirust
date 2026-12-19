@@ -22,17 +22,18 @@ Language = Literal["ru", "en"]
 Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "artist",
                  "search", "queue", "login", "playing-next", "personalized-home",
                  "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
-                 "new-releases", "artist-banner", "liked-by-artist", "profile",
+                 "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
                  "albums", "artists", "podcasts", "episodes"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
-         "playlist": "playlist:pl1", "album": "album:alb0", "artist": "artist:art0",
+         "playlist": "playlist:pl1", "playlist-banner": "playlist:pl1",
+         "album": "album:alb0", "artist": "artist:art0",
          "personalized-home": "home", "made-for-you": "home:made-for-you",
          "top-mixes": "home:top-mixes", "recent": "home:recent",
          "top-artists": "home:top-artists", "artist-banner": "artist:art0",
          "liked-by-artist": "liked-artist:art0", "profile": "user:demo"}
 SURFACES = {"login": "signed-out", "playing-next": "playing-next",
             "personalized-home": "personalized-home", "artist-banner": "artist-banner",
-            "profile": "profile-preview"}
+            "profile": "profile-preview", "playlist-banner": "playlist-banner"}
 
 
 def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):

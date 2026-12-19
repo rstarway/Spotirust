@@ -511,10 +511,7 @@ fn artist_hero(
     let inner_w = ui.available_width();
     let side = (inner_w * 0.32).clamp(76.0, 188.0).round();
     let height = if is_wide_banner {
-        // The banner spans the clipped page, even on a capped content column.
-        let width = ui.clip_rect().width().min(inner_w + 320.0);
-        let height_limit = (ui.clip_rect().height() * 0.47).clamp(208.0, 558.0);
-        (width * 0.33 - 12.0).clamp(208.0, height_limit)
+        widgets::banner_height(ui, 208.0)
     } else {
         (side + 48.0).max(184.0)
     };
@@ -525,42 +522,7 @@ fn artist_hero(
         egui::pos2(alloc_rect.right() + pad, alloc_rect.bottom()),
     );
     if is_wide_banner {
-        let rect = rect
-            .with_min_x(ui.clip_rect().left())
-            .with_max_x(ui.clip_rect().right());
-        widgets::paint_cover(
-            ui,
-            &palette,
-            url,
-            rect,
-            0.0,
-            Icon::User,
-            Some(app.backend.art()),
-        );
-        // The standard page tint can be entirely behind a tall banner.
-        // Anchor the second half of that same fade to the actual image edge.
-        if let Some((top, bottom)) = wash {
-            let actions =
-                egui::Rect::from_min_size(rect.left_bottom(), egui::vec2(rect.width(), 170.0));
-            if ui.is_rect_visible(actions) {
-                widgets::paint_vertical_gradient(
-                    ui,
-                    actions,
-                    top.lerp_to_gamma(bottom, 0.5),
-                    bottom,
-                );
-            }
-        }
-        let scrim_rect = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), rect.top() + height * 0.25),
-            rect.right_bottom(),
-        );
-        widgets::paint_vertical_gradient(
-            ui,
-            scrim_rect,
-            egui::Color32::TRANSPARENT,
-            egui::Color32::from_black_alpha(205),
-        );
+        widgets::paint_banner(app, ui, rect, url, Icon::User, wash);
     }
 
     // Portraits share the page gradient so the color continues behind the actions.

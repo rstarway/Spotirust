@@ -519,7 +519,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                                 Page::Albums | Page::Artists | Page::Podcasts | Page::Episodes => {
                                     library::show(app, ui, page)
                                 }
-                                Page::Playlist(id) => collection::playlist(app, ui, &id),
+                                Page::Playlist(id) => collection::playlist_page(app, ui, &id, wash),
                                 Page::Album(id) => collection::album(app, ui, &id),
                                 Page::Artist(id) => artist::show(app, ui, &id, wash),
                                 Page::User(id) => collection::profile(app, ui, &id),
