@@ -28,6 +28,9 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Use supplied landscape art where its dimensions are known. Keep square artwork for the cover viewer. Hide incomplete running times.
 - [x] Measure both playlist layouts at 1500 × 900 and 3840 × 2160 and check window cache and GPU release.
 - [x] Open the track menu and cover from Now Playing. Keep the source link separate from the album and expose follow controls for listed artists.
+- [x] Share one artist overview between the page and Now Playing. Keep song counts on a profile-only response and clear them on an explicit empty list.
+- [x] Fade landscape art into the action row. Check the transition while scrolling and compare the profile badge, lyric controls and About card in both themes.
+- [ ] Compare verified and unverified artists on a live account. Check the same track before and after the playback session connects and after a sign-out.
 - [x] Limit wrapped preview lyrics to four lines. Retry an unavailable preview after reconnection, including when the panel was hidden.
 - [x] Keep episode progress clear of the menu and show the actual save or remove action. Test both episode views with 5,000 entries.
 - [x] Reset the search filter when selecting a browse category. Preserve pending library removals across concurrent reads.

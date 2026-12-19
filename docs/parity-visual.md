@@ -6,6 +6,30 @@
 
 The supplied Home and Artist PNGs decode to 2559 × 1439 pixels. The one-pixel difference from the nominal 2560 × 1440 recording matters for automated alignment. Register captures against the panel edges before comparing. Coordinates below are physical pixels, with the origin at the upper left. Source dimensions are logical egui points. Record system scale, app zoom and available center width before deriving responsive sizes. This is a source comparison against reference images. A live, same-size Spotirust capture is still required.
 
+## Artist and Now Playing follow-up
+
+The original tables below describe Beta 2.1. The following measurements come from a later Windows demo build. The reference shows Radiohead. The demo uses a different artist, sample metadata and a different photograph. These checks cover alignment and controls. Catalog coverage and the verification field still need a signed-in check.
+
+| Measured feature | Spotify Desktop | Spotirust demo |
+| --- | ---: | ---: |
+| Top of both side panels | 63 px | 64 px |
+| Width of each side panel | 420 px | 420 px |
+| First bright row of the verification label | 543 px | 544 px |
+| First bright row of the monthly audience | 576 px | 576 px |
+| Cover in Now Playing | 388 × 388 px | 388 × 388 px |
+| About photograph | 388 × 259 px | 388 × 259 px |
+| Card inset on each side | 16 px | 16 px |
+
+For reproducibility, follow the [artist demo steps](desktop-parity.md#checking-the-artist-page) with both saved panel widths at 428 points including gutters. Use a 2559 × 1386 working area and compare the upper left origins. The reference includes a taskbar below the working area. In the box from x488 through x657, count rows containing at least two pixels with every RGB channel above 208. Isolate the label and audience bands before measuring. A one-pixel difference is within rasterization tolerance.
+
+The gradient in the demo spans the bottom of the photograph and the action row. At x1100 the same color was visible from y619 through y622. The color depends on the artwork. Check continuity across the image edge, including while scrolling. The light theme uses a shorter fade to preserve the contrast of white labels.
+
+### Remaining work in the right panel
+
+1. Check an artist with a confirmed badge, a profile without one and a track whose artist becomes known after playback starts. Verify that no previous profile remains after an account switch.
+2. Check the context heading, menu actions, lyric positions and About card with the same track and playback context on both clients. Check widths from 272 to 420 points. A wrapped listener count can change the card height.
+3. Identify which contributor roles, tour dates and video actions are available from the active account. Keep unavailable actions hidden. Never infer composer credits or a verification status from artist order, registration or audience size.
+
 ## Shared measurements
 
 | Role | Desktop observation | Baseline and change to test |
