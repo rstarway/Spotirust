@@ -356,6 +356,9 @@ python $probe $exe target/probe-cold 1280x800 --cycles 36
 python $probe $exe target/home-dx 1280x800 --home --rest-seconds 10 --require-dx12 --require-gpu-release --warm-from target/probe-cold
 python $probe $exe target/home-gl 1280x800 --home --rest-seconds 10 --no-dx12 --warm-from target/probe-cold
 python $probe $exe target/home-ui 1280x800 --home --rest-seconds 10 --headless --warm-from target/probe-cold
+python $probe $exe target/photo-seed 1500x900 --playlist banner --rest-seconds 12
+python $probe $exe target/playlist-square 1500x900 --playlist square --rest-seconds 8 --require-dx12 --require-gpu-release --warm-from target/photo-seed
+python $probe $exe target/playlist-photo 1500x900 --playlist banner --rest-seconds 8 --require-dx12 --require-gpu-release --warm-from target/photo-seed
 python $probe $exe target/probe-warm 1280x800 --cycles 36 --warm-from target/probe-cold
 python $probe $exe target/probe-rest 1280x800 --cycles 5 --rest-seconds 10 --warm-from target/probe-cold
 python $probe $exe target/probe-baseline 1280x800 --cycles 36 --warm-from target/probe-cold --default-pools
@@ -468,3 +471,12 @@ Run `python packaging/windows/sign-update.py --dist <build-directory>` after ver
 Build `cargo build --locked --no-default-features --example windows_update_probe`. Copy the example to an empty temporary folder as `Spotirust.exe` with `packaging/windows/spotirust-installer.txt` beside it. Run the copy with the absolute path to the `signed` folder. This stages a verified download without launching the installer and checks rejection of altered signatures, manifests and payloads.
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
+
+### Playlist controls and artwork
+
+Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner` for the editorial fixture. Omit the show flag for the same playlist with a square cover. The preview tool also accepts `playlist-banner`. The landscape artwork is a test image. Its presence does not establish that Spotify supplies a photo for a particular playlist.
+
+1. Compare 1196 × 900 and 2316 × 1370 at 100% zoom with both side panels open. Check the owner, save count, contributors and running time. Follow the owner link, go back and enlarge the small cover beside Play.
+2. Select the magnifier, type an artist and press Escape. Check that the entire playlist returns. Sort by Artist, reverse direction, then choose Custom order. Check the order again after navigating away and back.
+3. At 1024 × 738, verify the square layout and the compact sort button with search active. Repeat with long translated labels, the light theme and a missing track.
+4. For performance comparisons, use the same warmed artwork directory and window size. The probe checks the visible page, loaded artwork, row cache, background release and renderer. A missing banner texture fails the banner comparison. The first demo song was added 30 seconds ago, so its label changes once a second during the first half minute.

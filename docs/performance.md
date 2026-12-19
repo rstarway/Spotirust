@@ -285,3 +285,18 @@ Run the test alone so other tests cannot affect the process counters.
 ```powershell
 cargo test --locked --no-default-features --features demo-memory --lib demo::tests::offline_navigation_memory_probe -- --ignored --exact --nocapture --test-threads=1
 ```
+
+### Playlist cover and banner comparison
+
+The Windows demo opened the same paused 40-song playlist on a private desktop with the same disk cache. Each layout ran once per resolution in a fresh process. The instrumented debug build used Direct3D 12 on a GeForce RTX 4070 SUPER. The idle and background intervals lasted eight seconds each, followed by a 16-second settling interval. All memory columns use MiB.
+
+| Client size | Artwork | Private working set open | Private working set settled | Tracked artwork textures open | Dedicated GPU open | Shared GPU open |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1500 × 900 | Square | 98.25 | 19.96 | 3.81 | 42.66 | 46.57 |
+| 1500 × 900 | Banner | 97.64 | 20.34 | 4.38 | 42.66 | 46.57 |
+| 3840 × 2160 | Square | 103.32 | 21.34 | 5.06 | 98.67 | 46.57 |
+| 3840 × 2160 | Banner | 101.87 | 21.35 | 8.94 | 99.11 | 46.57 |
+
+Each sample had no pending artwork at idle. All four runs released tracked textures, encoded artwork, cached table rows and both GPU counters after closing the window. The measured texture difference includes changes to which rows fit below the header. One pair per size cannot establish a working set advantage. Use these numbers to check cache lifetimes. Measure signed-in release builds separately.
+
+In a longer run with the banner at 1500 × 900 the probe counted 30 idle draws during a 43-second pause. The newest demo track starts at 30 seconds old. Its age label changes once per second until it reaches one minute. The median sampled CPU and GPU readings at the end of the pause were zero. To measure a fully stationary screen without relative date changes, use the Home control.
