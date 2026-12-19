@@ -2115,7 +2115,7 @@ fn table_contents(app: &mut App, ui: &mut egui::Ui, table: Table<'_>) {
     }
     if finite.is_none() && table.loading {
         if table.items.is_empty() {
-            widgets::skeleton_rows(ui, &palette, app.locale, 8);
+            widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 8);
         } else {
             ui.add_space(8.0);
             widgets::loading_row(ui, &palette, app.locale);
@@ -2865,7 +2865,7 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
     let tracks = match &app.home.top_songs {
         Loadable::Loaded(tracks) => tracks,
         Loadable::Loading | Loadable::NotLoaded => {
-            widgets::skeleton_rows(ui, &palette, app.locale, 10);
+            widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 10);
             return;
         }
         Loadable::Failed(error) => {
@@ -3079,7 +3079,7 @@ pub fn playlist(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     ),
                 );
             } else {
-                widgets::skeleton_rows(ui, &app.palette, app.locale, 8);
+                widgets::skeleton_rows(ui, &app.palette, app.locale, app.budget, 8);
             }
         }
         Loadable::Failed(error) => {
@@ -3293,7 +3293,7 @@ pub fn album(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     ),
                 );
             } else {
-                widgets::skeleton_rows(ui, &app.palette, app.locale, 8);
+                widgets::skeleton_rows(ui, &app.palette, app.locale, app.budget, 8);
             }
         }
         Loadable::Failed(error) => {

@@ -98,7 +98,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         Loadable::Loaded(results) => Arc::clone(results),
         Loadable::Loading | Loadable::NotLoaded => {
             if !pending {
-                widgets::skeleton_rows(ui, &palette, app.locale, 6);
+                widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 6);
             }
             return;
         }

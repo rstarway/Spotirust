@@ -3297,15 +3297,14 @@ fn skeleton_share(index: usize, line: usize) -> f32 {
 }
 
 /// Placeholder rows shaped like the songs a page is loading, in place of a
-/// spinner (#674): a cover and two lines each. They are drawn once and do
-/// not move, so loading asks for no frames. Screen readers hear Loading….
-pub fn skeleton_rows(ui: &mut Ui, palette: &Palette, locale: Locale, count: usize) {
-    // Smooth Spotify-style pulsing shimmer (1.4s sine wave).
-    let t = ui.ctx().input(|i| i.time);
-    let pulse = ((t * std::f64::consts::TAU / 1.4).sin() as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
-    let fill = skeleton_fill(palette).lerp_to_gamma(palette.surface_hover, pulse * 0.65);
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(33));
+/// spinner (#674). Only visible rows in the foreground pulse.
+pub fn skeleton_rows(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    budget: crate::power::Budget,
+    count: usize,
+) {
     let (rect, response) = ui.allocate_exact_size(
         vec2(ui.available_width(), theme::ROW_HEIGHT * count as f32),
         Sense::hover(),
@@ -3315,6 +3314,14 @@ pub fn skeleton_rows(ui: &mut Ui, palette: &Palette, locale: Locale, count: usiz
     });
     if !ui.is_rect_visible(rect) {
         return;
+    }
+    let mut fill = skeleton_fill(palette);
+    if budget == crate::power::Budget::Normal && !crate::motion::reduced(ui.ctx()) {
+        let t = ui.ctx().input(|i| i.time);
+        let pulse = ((t * std::f64::consts::TAU / 1.4).sin() as f32 * 0.5 + 0.5).clamp(0.0, 1.0);
+        fill = fill.lerp_to_gamma(palette.surface_hover, pulse * 0.65);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
     }
     let painter = ui.painter_at(rect);
     for index in 0..count {
@@ -5004,6 +5011,41 @@ mod tests {
             let (_, previous, next) = frame(2000.0, vec![]);
             assert!(previous.is_none() && next.is_none());
             assert_eq!(clicks, 0);
+        }
+    }
+
+    #[test]
+    fn background_and_clipped_placeholders_do_not_request_frames() {
+        use crate::power::Budget::*;
+        use std::time::Duration;
+        for (budget, reduced, clipped, animate) in [
+            (Normal, false, false, true),
+            (Normal, false, true, false),
+            (Normal, true, false, false),
+            (Saver, false, false, false),
+            (Background, false, false, false),
+        ] {
+            let ctx = egui::Context::default();
+            crate::motion::apply(&ctx, reduced);
+            let draw = || {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    if clipped {
+                        ui.set_clip_rect(Rect::NOTHING);
+                    }
+                    skeleton_rows(ui, &Palette::dark(), Locale::English, budget, 5);
+                });
+                out.textures_delta.clear();
+                out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+            };
+            for _ in 0..3 {
+                draw();
+            }
+            let delay = draw();
+            assert_eq!(
+                delay < Duration::from_millis(100),
+                animate,
+                "{budget:?} reduced={reduced} clipped={clipped} delay={delay:?}"
+            );
         }
     }
 

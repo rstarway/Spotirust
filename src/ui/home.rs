@@ -1089,7 +1089,7 @@ fn recommendations(app: &mut App, ui: &mut egui::Ui) {
             ui.add_space(16.0);
         }
         Loadable::Loading | Loadable::NotLoaded => {
-            widgets::skeleton_rows(ui, &palette, app.locale, 4);
+            widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 4);
             ui.add_space(12.0);
         }
         Loadable::Failed(message) => {

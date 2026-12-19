@@ -120,7 +120,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                         theme::subtle(ui, &palette, &gettext(locale, "No popular songs to show."));
                     }
                     Loadable::Loading | Loadable::NotLoaded => {
-                        widgets::skeleton_rows(ui, &palette, app.locale, 5)
+                        widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 5)
                     }
                     Loadable::Failed(error) => {
                         let error = error.clone();
@@ -379,7 +379,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 if let Some(artist) = &preview {
                     ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
                 }
-                widgets::skeleton_rows(ui, &palette, app.locale, 5);
+                widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 5);
             }
         }
         Loadable::Failed(error) => {

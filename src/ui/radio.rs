@@ -109,7 +109,7 @@ pub fn radio(app: &mut App, ui: &mut egui::Ui, seed: &str) {
                     None,
                 );
             } else {
-                widgets::skeleton_rows(ui, &app.palette, app.locale, 8);
+                widgets::skeleton_rows(ui, &app.palette, app.locale, app.budget, 8);
             }
             return;
         }
