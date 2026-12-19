@@ -181,8 +181,16 @@ struct Tile {
     song: Option<crate::api::models::Track>,
 }
 
-/// The height of a quick-access tile (48 px like official Spotify Desktop).
-const TILE_HEIGHT: f32 = 48.0;
+/// Keep compact windows usable and use the larger two-row layout on wide Home pages.
+fn tile_height(available: f32) -> f32 {
+    if available >= 1320.0 {
+        80.0
+    } else if available >= 1000.0 {
+        64.0
+    } else {
+        48.0
+    }
+}
 /// How many quick-access tiles Home shows, as Spotify does.
 const TILES: usize = 8;
 
@@ -191,8 +199,8 @@ const TILES: usize = 8;
 /// songs played on their own, newest first (#942). Until Spotify's play
 /// history arrives, or when it holds fewer, Liked Songs and the first
 /// playlists in the Library fill the rest.
-fn quick_access_tiles(app: &App) -> Vec<Tile> {
-    let tile_art = app.art_px(TILE_HEIGHT);
+fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
+    let tile_art = app.art_px(height);
     let collection = app
         .user
         .as_ref()
@@ -315,16 +323,21 @@ fn tile_columns(available: f32, count: usize) -> usize {
 
 fn quick_access(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let tiles = quick_access_tiles(app);
     let available = ui.available_width();
+    let height = tile_height(available);
+    let gap = if height >= 64.0 { 12.0 } else { TILE_GAP };
+    let tiles = quick_access_tiles(app, height);
     let columns = tile_columns(available, tiles.len());
-    let tile_width = (available + TILE_GAP) / columns as f32 - TILE_GAP;
+    let tile_width = (available + gap) / columns as f32 - gap;
     let rows = tiles.len().div_ceil(columns);
     let mut hovered_art = None;
     let hover_duration = crate::motion::seconds(ui.ctx(), 0.15);
     for row in 0..rows {
+        if row > 0 {
+            ui.add_space((gap - ui.spacing().item_spacing.y).max(0.0));
+        }
         ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = TILE_GAP;
+            ui.spacing_mut().item_spacing.x = gap;
             for column in 0..columns {
                 let Some(Tile {
                     image,
@@ -339,7 +352,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     break;
                 };
                 let (rect, response) =
-                    ui.allocate_exact_size(vec2(tile_width, TILE_HEIGHT), Sense::click());
+                    ui.allocate_exact_size(vec2(tile_width, height), Sense::click());
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name.as_str())
                 });
@@ -365,7 +378,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     };
                     let fill = base.lerp_to_gamma(hi, hover_t);
                     ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
-                    let cover = Rect::from_min_size(rect.min, Vec2::splat(TILE_HEIGHT));
+                    let cover = Rect::from_min_size(rect.min, Vec2::splat(height));
                     if *liked {
                         super::sidebar::liked_cover(ui, cover, 6.0);
                     } else {
@@ -382,17 +395,30 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     // The cover always opens the page. Only the trailing button plays.
                     // Measure at two widths instead of relaying out text on every animation frame.
                     let show_play = uri.is_some() && (hovered || hover_t > 0.0);
-                    let play_size = if tile_width < 180.0 { 32.0 } else { 40.0 };
+                    let play_size = if tile_width < 180.0 {
+                        32.0
+                    } else {
+                        (height - 8.0).min(48.0)
+                    };
                     let inset = if show_play { play_size + 12.0 } else { 8.0 };
                     let text_rect = Rect::from_min_max(
-                        pos2(cover.right() + 10.0, rect.top()),
+                        pos2(
+                            cover.right() + if height >= 64.0 { 16.0 } else { 10.0 },
+                            rect.top(),
+                        ),
                         pos2(rect.right() - inset, rect.bottom()),
                     );
                     if text_rect.is_positive() {
                         let label = widgets::ellipsized(
                             ui,
                             name,
-                            theme::bold(if tile_width < 180.0 { 13.0 } else { 14.0 }),
+                            theme::bold(if tile_width < 180.0 {
+                                13.0
+                            } else if height >= 64.0 {
+                                16.0
+                            } else {
+                                14.0
+                            }),
                             palette.text,
                             text_rect.width().floor(),
                             2,
@@ -592,6 +618,7 @@ fn made_for_you(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf(
         ui,
         &palette,
+        app.locale,
         "made-for-you",
         &gettext(app.locale, "Made for you"),
         |ui| match &app.home.made_for_you {
@@ -619,6 +646,7 @@ fn top_mixes(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf(
         ui,
         &app.palette,
+        app.locale,
         "top-mixes",
         &gettext(app.locale, "Your top mixes"),
         |ui| {
@@ -643,6 +671,7 @@ fn new_releases(app: &mut App, ui: &mut egui::Ui) {
     let open = widgets::linked_shelf(
         ui,
         &palette,
+        app.locale,
         "new-releases",
         &gettext(app.locale, "New releases"),
         |ui| match &app.home.new_releases {
@@ -674,6 +703,7 @@ fn top_artists(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf(
         ui,
         &palette,
+        app.locale,
         "top-artists",
         &gettext(app.locale, "Your top artists"),
         |ui| match &app.home.top_artists {
@@ -712,6 +742,7 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
             widgets::shelf(
                 ui,
                 &palette,
+                app.locale,
                 "recent",
                 &gettext(app.locale, "Recently played"),
                 |ui| widgets::skeleton_cards(ui, &palette, app.locale, 7, false),
@@ -723,6 +754,7 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
             widgets::shelf(
                 ui,
                 &palette,
+                app.locale,
                 "recent",
                 &gettext(app.locale, "Recently played"),
                 |ui| {
@@ -738,6 +770,7 @@ fn recently_played(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf(
         ui,
         &palette,
+        app.locale,
         "recent",
         &gettext(app.locale, "Recently played"),
         |ui| {
@@ -876,6 +909,7 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf(
         ui,
         &palette,
+        app.locale,
         "podcasts",
         &gettext(app.locale, "Your podcasts"),
         |ui| {
@@ -1120,6 +1154,9 @@ mod tests {
             assert_eq!(8 % columns, 0);
             assert!((width + TILE_GAP) / columns as f32 - TILE_GAP >= 144.0);
         }
+        assert_eq!(super::tile_height(918.0), 48.0);
+        assert_eq!(super::tile_height(1080.0), 64.0);
+        assert_eq!(super::tile_height(1425.0), 80.0);
         assert_eq!(super::tile_columns(480.0, 6), 3);
         assert_eq!(super::tile_columns(800.0, 1), 1);
     }
@@ -1166,12 +1203,12 @@ mod tests {
         };
         app.pixels_per_point = 1.0;
         assert_eq!(
-            width(quick_access_tiles(&app)[1].image.as_deref()),
+            width(quick_access_tiles(&app, 48.0)[1].image.as_deref()),
             Some(300)
         );
         app.pixels_per_point = 3.0;
         assert_eq!(
-            width(quick_access_tiles(&app)[1].image.as_deref()),
+            width(quick_access_tiles(&app, 48.0)[1].image.as_deref()),
             Some(300)
         );
         let _ = std::fs::remove_dir_all(root);
@@ -1203,7 +1240,7 @@ mod tests {
         );
         crate::demo::populate(&mut app);
         let history = app.home.recently_played.get().unwrap().clone();
-        let tiles = quick_access_tiles(&app);
+        let tiles = quick_access_tiles(&app, 48.0);
         assert_eq!(tiles.len(), TILES);
         assert_eq!(
             tiles[0].page,
@@ -1229,7 +1266,7 @@ mod tests {
         assert_eq!(unique.len(), pages.len(), "each once");
 
         app.home.recently_played = Loadable::Loading;
-        let tiles = quick_access_tiles(&app);
+        let tiles = quick_access_tiles(&app, 48.0);
         assert_eq!(
             tiles[0].page,
             Page::LikedSongs,

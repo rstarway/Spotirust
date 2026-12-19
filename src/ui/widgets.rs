@@ -3063,13 +3063,14 @@ pub(super) fn shelf_heading(ui: &mut Ui, palette: &Palette, title: &str) {
 pub fn shelf(
     ui: &mut Ui,
     palette: &Palette,
+    locale: Locale,
     id: &str,
     title: &str,
     add_contents: impl FnOnce(&mut Ui),
 ) {
     ui.add_space(8.0);
     shelf_heading(ui, palette, title);
-    shelf_cards(ui, id, add_contents);
+    shelf_cards(ui, palette, locale, id, add_contents);
 }
 
 /// A shelf whose title opens a page, as Your top songs does; true when the
@@ -3077,30 +3078,104 @@ pub fn shelf(
 pub fn linked_shelf(
     ui: &mut Ui,
     palette: &Palette,
+    locale: Locale,
     id: &str,
     title: &str,
     add_contents: impl FnOnce(&mut Ui),
 ) -> bool {
     ui.add_space(8.0);
     let clicked = theme::link(ui, title, theme::bold(17.0), palette.text).clicked();
-    shelf_cards(ui, id, add_contents);
+    shelf_cards(ui, palette, locale, id, add_contents);
     clicked
 }
 
-fn shelf_cards(ui: &mut Ui, id: &str, add_contents: impl FnOnce(&mut Ui)) {
+fn shelf_step(width: f32) -> f32 {
+    let gap = CARD_GAP / 2.0;
+    let stride = CARD_WIDTH + gap;
+    // Leave two familiar covers in view when the row is wide enough.
+    let whole = ((width + gap) / stride).floor();
+    ((whole - 2.0).max(1.0) * stride).min(width)
+}
+
+fn shelf_cards(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    id: &str,
+    add_contents: impl FnOnce(&mut Ui),
+) {
     ui.add_space(4.0);
-    crate::autoscroll::show(
+    let pending = ui.make_persistent_id(("shelf-step", id));
+    let row = crate::autoscroll::show(
         ui,
         id,
-        egui::ScrollArea::horizontal(),
+        egui::ScrollArea::horizontal()
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden),
         egui::Vec2b::new(true, false),
         |ui| {
+            // Consume a click inside this scroll area so the page never moves with it.
+            if let Some(delta) = ui.ctx().data_mut(|data| data.remove_temp::<f32>(pending)) {
+                ui.scroll_with_delta_animation(
+                    vec2(-delta, 0.0),
+                    crate::motion::scroll(ui.ctx(), 0.23),
+                );
+            }
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = CARD_GAP / 2.0;
                 add_contents(ui);
-            });
+            })
+            .response
+            .rect
         },
     );
+    let rect = row.inner_rect.intersect(row.inner);
+    let max = row.content_size.x - row.inner_rect.width();
+    if max > 0.5 && rect.width() >= 80.0 && rect.height() >= 40.0 && ui.is_rect_visible(rect) {
+        let offset = row.state.clamped_offset().x;
+        let step = shelf_step(row.inner_rect.width());
+        let hovered = ui.rect_contains_pointer(rect);
+        for (next, distance, icon, label) in [
+            (false, offset, Icon::ChevronLeft, "Previous"),
+            (true, max - offset, Icon::ChevronRight, "Next"),
+        ] {
+            if distance <= 0.5 {
+                continue;
+            }
+            let x = if next {
+                rect.right() - 24.0
+            } else {
+                rect.left() + 24.0
+            };
+            let center = pos2(x, rect.center().y);
+            let area = Rect::from_center_size(center, Vec2::splat(36.0));
+            let button = ui
+                .interact(area, row.id.with(("step", next)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            button.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    gettext(locale, label),
+                )
+            });
+            if hovered || button.has_focus() || button.hovered() {
+                let fill = if button.hovered() {
+                    palette.surface_active
+                } else {
+                    palette.surface_hover
+                };
+                ui.painter().circle_filled(center, 16.0, fill);
+                icon.image(palette.text, 18.0)
+                    .paint_at(ui, Rect::from_center_size(center, Vec2::splat(18.0)));
+                theme::focus_ring(ui, &button);
+            }
+            if button.clicked() {
+                let delta = step.min(distance) * if next { 1.0 } else { -1.0 };
+                ui.ctx().data_mut(|data| data.insert_temp(pending, delta));
+                ui.request_repaint();
+            }
+        }
+    }
     ui.add_space(12.0);
 }
 
@@ -4685,6 +4760,88 @@ mod tests {
     }
     fn run(size: Vec2, clip: Rect, events: Vec<egui::Event>, f: impl FnMut(&mut Ui)) {
         run_on(&egui::Context::default(), size, clip, events, f);
+    }
+
+    #[test]
+    fn shelf_arrows_page_clamp_and_leave_cards_alone() {
+        assert_eq!(shelf_step(918.0), 537.0);
+        assert_eq!(shelf_step(120.0), 120.0);
+        for palette in [Palette::dark(), Palette::light()] {
+            let ctx = egui::Context::default();
+            crate::motion::apply(&ctx, true);
+            let mut clicks = 0;
+            let mut frame = |width: f32, events| {
+                let size = vec2(width, 420.0);
+                let mut left = 0.0;
+                let mut id = egui::Id::NULL;
+                run_on(
+                    &ctx,
+                    size,
+                    Rect::from_min_size(egui::Pos2::ZERO, size),
+                    events,
+                    |ui| {
+                        id = ui.make_persistent_id(egui::IdSalt::new("cards"));
+                        shelf_cards(ui, &palette, Locale::English, "cards", |ui| {
+                            for i in 0..9 {
+                                let (rect, hit) =
+                                    ui.allocate_exact_size(vec2(CARD_WIDTH, 180.0), Sense::click());
+                                if i == 0 {
+                                    left = rect.left();
+                                }
+                                if hit.clicked() {
+                                    clicks += 1;
+                                }
+                            }
+                        });
+                    },
+                );
+                let arrow = |next| {
+                    ctx.read_response(id.with(("step", next)))
+                        .map(|r| r.rect.center())
+                };
+                (left, arrow(false), arrow(true))
+            };
+            let click = |pos| {
+                let press = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                vec![egui::Event::PointerMoved(pos), press(true), press(false)]
+            };
+            let width = 918.0;
+            let (start, previous, next) = frame(width, vec![]);
+            assert!(previous.is_none());
+            let next = next.expect("a clipped row offers Next");
+            frame(width, click(next));
+            for _ in 0..3 {
+                frame(width, vec![]);
+            }
+            let (middle, previous, _) = frame(width, vec![]);
+            assert!(
+                (start - middle - shelf_step(width)).abs() < 1.0,
+                "{start} {middle}"
+            );
+            assert!(previous.is_some());
+            frame(width, click(next));
+            for _ in 0..3 {
+                frame(width, vec![]);
+            }
+            let (end, previous, next) = frame(width, vec![]);
+            assert!(end < middle && next.is_none());
+            frame(width, click(previous.unwrap()));
+            for _ in 0..3 {
+                frame(width, vec![]);
+            }
+            assert!(frame(width, vec![]).0 > end);
+            for _ in 0..2 {
+                frame(2000.0, vec![]);
+            }
+            let (_, previous, next) = frame(2000.0, vec![]);
+            assert!(previous.is_none() && next.is_none());
+            assert_eq!(clicks, 0);
+        }
     }
 
     #[test]

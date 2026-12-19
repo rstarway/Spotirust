@@ -311,7 +311,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             {
                 let artist_label = gettext(locale, "Artist");
                 let title = gettext(locale, "Fans also like");
-                widgets::shelf(ui, &palette, "related", &title, |ui| {
+                widgets::shelf(ui, &palette, app.locale, "related", &title, |ui| {
                     for artist in related {
                         let context_here = playing_context.as_deref() == Some(artist.uri.as_str());
                         let playing_here = context_here && app.believed_playing();
@@ -516,7 +516,10 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
     let inner_w = ui.available_width();
     let side = (inner_w * 0.32).clamp(76.0, 188.0).round();
     let height = if is_wide_banner {
-        (inner_w * 0.4).clamp(208.0, 292.0)
+        // The banner spans the clipped page, even on a capped content column.
+        let width = ui.clip_rect().width().min(inner_w + 320.0);
+        let height_limit = (ui.clip_rect().height() * 0.47).clamp(208.0, 558.0);
+        (width * 0.33 - 12.0).clamp(208.0, height_limit)
     } else {
         (side + 48.0).max(184.0)
     };
@@ -623,10 +626,14 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
         y -= 10.0;
     }
 
-    let sizes = [68.0, 56.0, 44.0, 34.0, 26.0, 22.0];
+    let sizes = [96.0, 80.0, 68.0, 56.0, 44.0, 34.0, 26.0, 22.0];
     let start = if height < 200.0 {
-        2
+        4
     } else if height < 226.0 {
+        3
+    } else if height < 340.0 {
+        2
+    } else if height < 440.0 {
         1
     } else {
         0

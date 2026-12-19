@@ -129,6 +129,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             now_playing::side_panel(app, ui);
         } else {
             transition::panel_closed(ctx);
+            now_playing::collapsed_rail(app, ui);
         }
         central(app, ui);
     }

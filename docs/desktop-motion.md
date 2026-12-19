@@ -89,3 +89,10 @@ Use disposable data for any shortcut that changes the library or signs out. Avoi
 2. Build the Home shelf behind a per-surface style, then the right rail and reveal. Check geometry, input and idle redraws independently.
 3. Resolve playback context and lay out the existing cards. Add optional cards only after the data and playback checks pass.
 4. Align the artist and library details, then repeat the [release matrix](desktop-parity.md). Compare memory, frame times and request counts before and after each stage. A screenshot cannot certify interactions.
+
+## Development progress after Beta 2.1
+
+* Horizontal shelves keep native horizontal input and use previous and next buttons on overflow. A 918-point viewport advances three card pitches. The last step clamps to the remaining distance. Regression tests exercise both themes, resizing and clicks over cards.
+* Home shortcuts now use 48, 64 or 80 points depending on available space. Wide artist pages allow a taller hero and a larger title.
+* Explicitly closing Now Playing leaves a 32-point rail when there is room. Hover or keyboard focus reveals artwork up to 44 points. Reopening reserves the final width immediately and slides the content into the clipped panel over 200 ms. Reduced motion and low power skip the effect.
+* The header resolves playback context separately from the cover destination. The artist card uses cached monthly listeners when available and labels followers separately. Demo captures covered light and dark windows and explicit collapse. The measurements above remain comparison targets for a live session.

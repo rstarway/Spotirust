@@ -6,7 +6,7 @@ use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec
 
 use crate::api::models::pick_image;
 use crate::app::App;
-use crate::i18n::{gettext, ngettext};
+use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::{Action, Loadable, Page};
 use crate::theme::{self, Icon, Palette};
 
@@ -19,12 +19,19 @@ fn ellipsis_label(
     color: Color32,
     max_width: f32,
 ) -> egui::Response {
-    ui.add_sized(
+    ui.allocate_ui_with_layout(
         vec2(max_width, font.size * 1.25),
-        egui::Label::new(egui::RichText::new(text).font(font).color(color))
-            .truncate()
-            .selectable(false),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_width(max_width);
+            ui.add(
+                egui::Label::new(egui::RichText::new(text).font(font).color(color))
+                    .truncate()
+                    .selectable(false),
+            )
+        },
     )
+    .inner
 }
 
 /// True when the Now Playing View should occupy the right column this frame.
@@ -37,6 +44,113 @@ pub fn visible(app: &App, ctx: &egui::Context) -> bool {
             ctx.content_rect().width() >= needed && !matches!(app.page(), Page::Settings)
         })
         && app.playback_snapshot().is_some()
+}
+
+const RAIL: f32 = 32.0;
+const REVEAL: f32 = 12.0;
+const SLIDE_DURATION: f64 = 0.20;
+
+pub(super) fn collapsed_rail(app: &mut App, ui: &mut egui::Ui) {
+    // A hidden automatic panel must not cost any horizontal space.
+    let room = ui.available_width() - super::PAGE_MIN_WIDTH - f32::from(theme::SHELL_GAP);
+    if app.now_playing_open != Some(false) || room < RAIL || matches!(app.page(), Page::Settings) {
+        return;
+    }
+    let Some(now) = app.playback_snapshot() else {
+        return;
+    };
+    let palette = app.palette;
+    let id = egui::Id::unique("reopen-now-playing");
+    let active = ui
+        .ctx()
+        .read_response(id)
+        .is_some_and(|last| last.hovered() || last.has_focus());
+    let reveal = if app.budget == crate::power::Budget::Normal && !crate::motion::reduced(ui.ctx())
+    {
+        ui.ctx()
+            .animate_bool_with_time(id.with("hover"), active, 0.27)
+    } else if active {
+        1.0
+    } else {
+        0.0
+    };
+    let width = (RAIL + REVEAL * reveal).min(room);
+    egui::Panel::right("now-playing-rail")
+        .exact_size(width + f32::from(theme::SHELL_GAP))
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(Frame::new().fill(palette.window).inner_margin(Margin {
+            right: theme::SHELL_GAP,
+            ..Default::default()
+        }))
+        .show(ui, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            ui.set_min_size(rect.size());
+            let response = ui
+                .interact(rect, id, Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    gettext(app.locale, "Now playing"),
+                )
+            });
+            ui.painter()
+                .rect_filled(rect, CornerRadius::same(theme::RADIUS), palette.panel);
+            let center = egui::pos2(rect.center().x, rect.top() + 26.0);
+            Icon::ChevronLeft
+                .image(
+                    if active {
+                        palette.text
+                    } else {
+                        palette.secondary
+                    },
+                    18.0,
+                )
+                .paint_at(ui, Rect::from_center_size(center, Vec2::splat(18.0)));
+            if reveal > 0.0 && rect.height() > 100.0 {
+                let artwork = Rect::from_center_size(center + vec2(0.0, 42.0), Vec2::splat(28.0));
+                let mut preview = ui.new_child(egui::UiBuilder::new().max_rect(artwork));
+                preview.multiply_opacity(reveal);
+                widgets::paint_cover(
+                    &preview,
+                    &palette,
+                    now.art_small.as_deref().or(now.art_url.as_deref()),
+                    artwork,
+                    4.0,
+                    Icon::Music,
+                    Some(app.backend.art()),
+                );
+            }
+            theme::focus_ring(ui, &response);
+            if response.clicked() {
+                app.actions.push(Action::ToggleNowPlayingPanel);
+            }
+        });
+}
+
+pub(crate) fn begin_open(ctx: &egui::Context) {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("now-playing-open-time"), now));
+}
+
+fn entry_offset(ctx: &egui::Context, budget: crate::power::Budget, width: f32) -> f32 {
+    let id = egui::Id::unique("now-playing-open-time");
+    let Some(start) = ctx.data(|d| d.get_temp::<f64>(id)) else {
+        return 0.0;
+    };
+    let elapsed = ctx.input(|i| i.time) - start;
+    if budget != crate::power::Budget::Normal
+        || crate::motion::reduced(ctx)
+        || elapsed >= SLIDE_DURATION
+    {
+        ctx.data_mut(|d| d.remove::<f64>(id));
+        return 0.0;
+    }
+    ctx.request_repaint();
+    let remaining = (1.0 - elapsed / SLIDE_DURATION).clamp(0.0, 1.0) as f32;
+    width * remaining.powi(3)
 }
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
@@ -86,11 +200,27 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .corner_radius(CornerRadius::same(theme::RADIUS))
             .inner_margin(Margin::symmetric(14, 12))
             .show(ui, |ui| {
-                super::transition::panel(ui, "now_playing", app.budget);
-                ui.set_min_size(ui.available_size());
+                // Keep the column and image sizes fixed while the content enters.
+                let bounds = ui.available_rect_before_wrap();
+                let offset = entry_offset(ui.ctx(), app.budget, bounds.width());
+                let budget = if offset > 0.0 {
+                    crate::power::Budget::Saver
+                } else {
+                    app.budget
+                };
+                super::transition::panel(ui, "now_playing", budget);
+                ui.set_min_size(bounds.size());
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
+                );
+                content.set_clip_rect(ui.clip_rect().intersect(bounds));
+                let ui = &mut content;
 
-                // Header: playing context / album title + close button.
-                let header_title = if !now.album_name.is_empty() {
+                // The header opens the playing context, the cover opens the album.
+                let context = app.playing_from();
+                let header_title = if let Some(from) = &context {
+                    from.name.as_str()
+                } else if !now.album_name.is_empty() {
                     now.album_name.as_str()
                 } else {
                     now.title.as_str()
@@ -105,11 +235,20 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             palette.text,
                             (ui.available_width() - 32.0).max(60.0),
                         );
-                        if let Some(album_id) = now.album_id.as_ref()
-                            && resp.interact(Sense::click()).clicked()
+                        if resp
+                            .interact(Sense::click())
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                            && let Some(page) = match &context {
+                                Some(from) => from.page.clone(),
+                                None => now
+                                    .show_id
+                                    .clone()
+                                    .map(Page::Show)
+                                    .or_else(|| now.album_id.clone().map(Page::Album)),
+                            }
                         {
-                            app.actions
-                                .push(Action::Open(Page::Album(album_id.clone())));
+                            app.actions.push(Action::Open(page));
                         }
                     },
                     |ui| {
@@ -167,7 +306,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                                 let title_resp = ellipsis_label(
                                     ui,
                                     &now.title,
-                                    theme::bold(20.0),
+                                    theme::bold(if card_w >= 320.0 { 24.0 } else { 20.0 }),
                                     palette.text,
                                     text_w,
                                 );
@@ -260,9 +399,25 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn lyrics_background(palette: &Palette, tint: Option<Color32>) -> Color32 {
-    tint.map_or(palette.surface, |tint| {
-        super::blend(palette.surface, tint, 0.12)
-    })
+    let Some(tint) = tint else {
+        return palette.surface;
+    };
+    let luminance = |color| {
+        let c = egui::Rgba::from(color);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+    };
+    // Preserve the artwork hue where possible, including on the light theme.
+    for amount in [0.90, 0.65, 0.45, 0.30, 0.20, 0.12] {
+        let background = super::blend(palette.surface, tint, amount);
+        let bg = luminance(background);
+        if [palette.secondary, palette.text].iter().all(|&text| {
+            let fg = luminance(text);
+            (fg.max(bg) + 0.05) >= 4.5 * (fg.min(bg) + 0.05)
+        }) {
+            return background;
+        }
+    }
+    palette.surface
 }
 
 fn lyrics_preview_card(
@@ -306,7 +461,11 @@ fn lyrics_preview_card(
                         |ui| {
                             theme::text(
                                 ui,
-                                gettext(locale, "Lyrics"),
+                                match locale {
+                                    Locale::Russian => "Предпросмотр текста".into(),
+                                    Locale::English => "Lyrics preview".into(),
+                                    _ => gettext(locale, "Lyrics"),
+                                },
                                 theme::bold(14.0),
                                 palette.text,
                             );
@@ -344,7 +503,11 @@ fn lyrics_preview_card(
                         let resp = ui.add(
                             egui::Label::new(
                                 egui::RichText::new(&line.text)
-                                    .font(theme::bold(17.0))
+                                    .font(theme::bold(if ui.available_width() >= 280.0 {
+                                        22.0
+                                    } else {
+                                        17.0
+                                    }))
                                     .color(base_color),
                             )
                             .wrap()
@@ -389,9 +552,17 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
     let palette = app.palette;
     let locale = app.locale;
     let known = app.known_artist(artist_id);
-    let image = known
-        .as_ref()
-        .and_then(|artist| pick_image(&artist.images, 300));
+    let uri = format!("spotify:artist:{artist_id}");
+    let listeners = app.play_counts.get(&uri).copied();
+    let image = app
+        .artist_headers
+        .get(&uri)
+        .map(String::as_str)
+        .or_else(|| {
+            known
+                .as_ref()
+                .and_then(|artist| pick_image(&artist.images, app.art_px(ui.available_width())))
+        });
     let followers = known
         .as_ref()
         .and_then(|artist| artist.followers.as_ref().map(|f| f.total));
@@ -403,7 +574,10 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
         .show(ui, |ui| {
             let w = ui.available_width();
             if let Some(url) = image {
-                let (img_rect, _) = ui.allocate_exact_size(vec2(w, 160.0), Sense::hover());
+                let (img_rect, _) = ui.allocate_exact_size(
+                    vec2(w, (w * 2.0 / 3.0).clamp(150.0, 260.0)),
+                    Sense::hover(),
+                );
                 widgets::paint_cover(
                     ui,
                     &palette,
@@ -431,7 +605,21 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
             Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
                 ui.set_width((w - 28.0).max(80.0));
                 theme::text(ui, artist_name, theme::bold(16.0), palette.text);
-                if let Some(total) = followers
+                if let Some(total) = listeners {
+                    ui.add_space(4.0);
+                    theme::text(
+                        ui,
+                        ngettext(
+                            locale,
+                            "{count} monthly listener",
+                            "{count} monthly listeners",
+                            u32::try_from(total).unwrap_or(u32::MAX),
+                        )
+                        .replace("{count}", &crate::util::format_count(total)),
+                        theme::regular(13.0),
+                        palette.secondary,
+                    );
+                } else if let Some(total) = followers
                     && total > 0
                 {
                     ui.add_space(4.0);
@@ -612,6 +800,37 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entry_moves_only_during_the_first_two_hundred_milliseconds() {
+        use crate::power::Budget;
+        let ctx = egui::Context::default();
+        let draw = |time, start, budget| {
+            let mut offset = 0.0;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |_| {
+                    if start {
+                        begin_open(&ctx);
+                    }
+                    offset = entry_offset(&ctx, budget, 400.0);
+                },
+            );
+            out.textures_delta.clear();
+            offset
+        };
+        assert_eq!(draw(0.0, false, Budget::Normal), 0.0);
+        assert_eq!(draw(1.0, true, Budget::Normal), 400.0);
+        assert!((draw(1.1, false, Budget::Normal) - 50.0).abs() < 0.1);
+        assert_eq!(draw(1.21, false, Budget::Normal), 0.0);
+        assert_eq!(draw(2.0, true, Budget::Saver), 0.0);
+        assert_eq!(draw(2.02, false, Budget::Normal), 0.0);
+        crate::motion::apply(&ctx, true);
+        assert_eq!(draw(3.0, true, Budget::Normal), 0.0);
+    }
 
     #[test]
     fn lyrics_keep_contrast_on_both_base_themes() {

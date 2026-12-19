@@ -15043,6 +15043,9 @@ impl App {
             Action::ToggleNowPlayingPanel => {
                 let open =
                     self.lyrics_fullscreen.is_some() || !crate::ui::now_playing::visible(self, ctx);
+                if open && self.now_playing_open == Some(false) {
+                    crate::ui::now_playing::begin_open(ctx);
+                }
                 self.now_playing_open = Some(open);
                 if open {
                     self.leave_lyrics_fullscreen(ctx);
@@ -18140,6 +18143,19 @@ mod tests {
             "wrong minimum for collapsed library: {commands:?}"
         );
         app.apply(Action::ToggleNowPlayingPanel, &ctx);
+        let saved_width = app.settings.queue_width;
+        draw_panels(&ctx, &mut app, 1600.0);
+        let rail = egui::Id::unique("reopen-now-playing");
+        let hit = ctx
+            .read_response(rail)
+            .expect("collapsed panel has a return button");
+        assert!((hit.rect.width() - 32.0).abs() < 0.5);
+        assert_eq!(app.settings.queue_width, saved_width);
+        app.show_queue_panel = true;
+        draw_panels(&ctx, &mut app, 1600.0);
+        draw_panels(&ctx, &mut app, 1600.0);
+        assert!(ctx.read_response(rail).is_none());
+        app.show_queue_panel = false;
         app.window_gone();
         let restored = egui::Context::default();
         app.attach(&restored);
@@ -18632,6 +18648,7 @@ mod tests {
                     crate::ui::widgets::shelf(
                         ui,
                         &app.palette,
+                        app.locale,
                         "wheel-test-shelf",
                         "Shelf",
                         |ui| {
