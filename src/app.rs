@@ -10809,7 +10809,7 @@ impl App {
                         page.top_tracks_without_session = false;
                     }
                     page.top_tracks = match result {
-                        Ok(tracks) => Loadable::Loaded(tracks),
+                        Ok(tracks) => Loadable::Loaded(tracks.into()),
                         Err(error) => Loadable::Failed(friendly_api_error(self.locale, &error)),
                     };
                 }
@@ -17190,6 +17190,18 @@ impl App {
                 })
             })
             .or_else(|| {
+                self.artist_pages.values().find_map(|page| {
+                    page.top_tracks
+                        .get()?
+                        .items
+                        .iter()
+                        .find_map(|item| match item {
+                            PlayableItem::Track(track) if track.uri == uri => Some(track.clone()),
+                            _ => None,
+                        })
+                })
+            })
+            .or_else(|| {
                 self.table_rows.values().find_map(|table| {
                     table.items.iter().find_map(|(item, _, _)| match item {
                         PlayableItem::Track(track) if track.uri == uri => Some(track.clone()),
@@ -17975,11 +17987,42 @@ mod tests {
             });
             assert_eq!(
                 app.artist_pages["artist"].top_tracks.get(),
-                Some(&tracks),
+                Some(&ArtistTopTracks::from(tracks)),
                 "stale failure or success must not replace current tracks"
             );
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn liking_a_popular_song_keeps_its_artist_and_title_without_a_second_lookup() {
+        let mut app = headless_app();
+        let track = Track {
+            id: Some("track".into()),
+            name: "First listen".into(),
+            uri: "spotify:track:track".into(),
+            artists: vec![crate::api::models::ArtistRef {
+                id: Some("artist".into()),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let popular = ArtistTopTracks::from(vec![track.clone()]);
+        assert!(
+            matches!(&popular.context, RowContext::Uris(uris) if uris.as_ref() == std::slice::from_ref(&track.uri))
+        );
+        app.artist_pages.insert(
+            "artist".into(),
+            ArtistPage {
+                top_tracks: Loadable::Loaded(popular),
+                ..Default::default()
+            },
+        );
+        assert!(app.change_liked_song(&track.uri, true));
+        app.sync_liked_songs();
+        assert_eq!(app.library.liked.items[0].track, track);
+        assert!(!app.track_requests.contains("track"));
+        app.backend.shutdown();
     }
 
     #[test]
@@ -18005,7 +18048,12 @@ mod tests {
                 device_id: "device".into(),
             });
             assert_eq!(
-                app.artist_pages["artist"].top_tracks.get().unwrap().len(),
+                app.artist_pages["artist"]
+                    .top_tracks
+                    .get()
+                    .unwrap()
+                    .items
+                    .len(),
                 tracks.len()
             );
             assert!(!app.artist_pages["artist"].top_tracks_without_session);

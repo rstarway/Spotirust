@@ -1034,10 +1034,28 @@ impl DiscographyFilter {
     }
 }
 
+/// Keep popular rows and their playback order together for the lifetime of
+/// an artist response. Drawing another frame only borrows them.
+#[derive(Debug, PartialEq)]
+pub struct ArtistTopTracks {
+    pub items: Box<[PlayableItem]>,
+    pub context: RowContext,
+}
+
+impl From<Vec<Track>> for ArtistTopTracks {
+    fn from(tracks: Vec<Track>) -> Self {
+        let uris = tracks.iter().map(|track| track.uri.clone()).collect();
+        Self {
+            items: tracks.into_iter().map(PlayableItem::Track).collect(),
+            context: RowContext::Uris(uris),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ArtistPage {
     pub artist: Loadable<Artist>,
-    pub top_tracks: Loadable<Vec<Track>>,
+    pub top_tracks: Loadable<ArtistTopTracks>,
     /// The pending or failed read can be retried once the session is ready.
     pub top_tracks_without_session: bool,
     /// Identity of the current request, allocated outside the page.

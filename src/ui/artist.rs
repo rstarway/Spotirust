@@ -1,11 +1,9 @@
 //! The artist page.
 
-use std::sync::Arc;
-
-use crate::api::models::{Artist, PlayableItem, pick_image};
+use crate::api::models::{Artist, pick_image};
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
-use crate::model::{Action, DiscographyFilter, Loadable, Page, RowContext};
+use crate::model::{Action, DiscographyFilter, Loadable, Page};
 use crate::theme::{self, Icon};
 use crate::util;
 
@@ -44,26 +42,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 widgets::shelf_heading(ui, &palette, &gettext(locale, "Popular"));
                 ui.add_space(4.0);
                 match &page.top_tracks {
-                    Loadable::Loaded(tracks) if !tracks.is_empty() => {
-                        let uris: Arc<[String]> = tracks
-                            .iter()
-                            .map(|track| track.uri.clone())
-                            .collect::<Vec<_>>()
-                            .into();
-                        let context = RowContext::Uris(uris);
+                    Loadable::Loaded(popular) if !popular.items.is_empty() => {
+                        let tracks = &popular.items;
                         let limit = if page.show_all_top { tracks.len() } else { 5 };
                         let show_plays = app.has_play_counts(&artist.uri);
                         let render_top = |ui: &mut egui::Ui, app: &mut App| {
-                            for (index, track) in tracks.iter().take(limit).enumerate() {
-                                let item = PlayableItem::Track(track.clone());
+                            for (index, item) in tracks.iter().take(limit).enumerate() {
                                 widgets::track_row(
                                     ui,
                                     app,
                                     TrackRow {
                                         index,
                                         number: Some(index + 1),
-                                        item: &item,
-                                        context: &context,
+                                        item,
+                                        context: &popular.context,
                                         show_cover: !app.settings.tracklist_compact,
                                         show_album: false,
                                         added_at: None,
@@ -123,8 +115,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
 
             if liked_by_artist > 0 && ui.available_width() >= 900.0 {
                 let total_w = ui.available_width();
-                let right_w = 280.0_f32.min(total_w * 0.30);
-                let left_w = (total_w - right_w - 28.0).max(400.0);
+                // At a 1690-point viewport the second column starts 1065 points in.
+                let left_w = (total_w * 0.617).round();
+                let right_w = total_w - left_w - 28.0;
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 28.0;
                     ui.vertical(|ui| {
@@ -490,7 +483,7 @@ fn upcoming_release(
 fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Option<&Artist>) {
     let palette = app.palette;
     let locale = app.locale;
-    let byline = artist_byline(locale, artist, app.play_counts.get(&artist.uri).copied());
+    let listeners = app.play_counts.get(&artist.uri).copied();
     let images = hero_images(
         &artist.images,
         preview.map(|artist| artist.images.as_slice()),
@@ -594,12 +587,16 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
 
     // Anchor the metadata to the portrait baseline and lay out the title above it.
     let mut y = rect.bottom() - 24.0;
-    if !byline.is_empty() {
-        let stats = byline
-            .iter()
-            .map(|(value, _)| value.as_str())
+    let stats = if is_wide_banner && let Some(count) = listeners {
+        banner_listeners_text(locale, count)
+    } else {
+        artist_byline(locale, artist, listeners)
+            .into_iter()
+            .map(|(value, _)| value)
             .collect::<Vec<_>>()
-            .join("  •  ");
+            .join("  •  ")
+    };
+    if !stats.is_empty() {
         let galley = widgets::ellipsized(
             ui,
             &stats,
@@ -609,13 +606,19 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
             2,
         );
         y -= galley.size().y;
-        if galley.elided {
-            ui.interact(
+        if galley.elided || is_wide_banner && listeners.is_some() {
+            let detail = if is_wide_banner && let Some(count) = listeners {
+                monthly_listeners_text(locale, count)
+            } else {
+                stats
+            };
+            let response = ui.interact(
                 egui::Rect::from_min_size(egui::pos2(text_left, y), galley.size()),
                 ui.scope_id().with("artist-stats"),
                 egui::Sense::hover(),
-            )
-            .on_hover_text(stats);
+            );
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &detail));
+            response.on_hover_text(detail);
         }
         ui.painter()
             .galley(egui::pos2(text_left, y), galley, hero_sub);
@@ -671,6 +674,35 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
         .galley(egui::pos2(text_left, y - label.size().y), label, hero_fg);
 
     ui.add_space(16.0);
+}
+
+fn banner_listeners_text(locale: Locale, total: u64) -> String {
+    if total < 1_000_000 || !matches!(locale, Locale::Russian | Locale::English) {
+        return monthly_listeners_text(locale, total);
+    }
+    let tenths = total / 100_000 + u64::from(total % 100_000 >= 50_000);
+    let whole = tenths / 10;
+    let fraction = tenths % 10;
+    let decimal = if locale == Locale::Russian { ',' } else { '.' };
+    let number = if fraction == 0 {
+        whole.to_string()
+    } else {
+        format!("{whole}{decimal}{fraction}")
+    };
+    let suffix = if locale == Locale::Russian {
+        " млн"
+    } else {
+        "M"
+    };
+    // The unit determines the grammatical form even when the exact
+    // audience happens to end in one (e.g. 1,000,001).
+    ngettext(
+        locale,
+        "{count} monthly listener",
+        "{count} monthly listeners",
+        1_000_000,
+    )
+    .replace("{count}", &format!("{number}{suffix}"))
 }
 
 pub(super) fn monthly_listeners_text(locale: Locale, total: u64) -> String {
@@ -754,6 +786,9 @@ fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
                 offset_uri: None,
                 offset_index: None,
             });
+        }
+        if ui.available_width() >= 300.0 {
+            super::collection::shuffle_button(app, ui);
         }
         if theme::pill_button(
             ui,
@@ -942,6 +977,30 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
 mod tests {
     use super::*;
     use crate::api::models::Followers;
+
+    #[test]
+    fn banners_round_to_tenths_and_keep_small_audiences_exact() {
+        assert_eq!(
+            banner_listeners_text(Locale::Russian, 46_773_588),
+            "46,8 млн слушателей за месяц"
+        );
+        assert_eq!(
+            banner_listeners_text(Locale::English, 46_773_588),
+            "46.8M monthly listeners"
+        );
+        assert_eq!(
+            banner_listeners_text(Locale::English, 1_950_000),
+            "2M monthly listeners"
+        );
+        assert_eq!(
+            banner_listeners_text(Locale::Russian, 1),
+            "1 слушатель за месяц"
+        );
+        assert_eq!(
+            banner_listeners_text(Locale::English, 999_999),
+            "999,999 monthly listeners"
+        );
+    }
 
     #[test]
     fn the_byline_leads_with_monthly_listeners_once_spotify_gives_them() {

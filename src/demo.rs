@@ -464,7 +464,7 @@ pub fn populate(app: &mut App) {
     // Artist page.
     let mut artist_page = ArtistPage {
         artist: Loadable::Loaded(artist(0)),
-        top_tracks: Loadable::Loaded(tracks.iter().take(10).cloned().collect()),
+        top_tracks: Loadable::Loaded(tracks.iter().take(10).cloned().collect::<Vec<_>>().into()),
         related: Loadable::Loaded((1..8).map(artist).collect()),
         ..ArtistPage::default()
     };
@@ -1205,6 +1205,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     };
                     app.receive_recommendations(Err(error));
                 }
+            }
+            "artist-banner" => {
+                let uri = artist(0).uri;
+                app.play_counts.insert(uri.clone(), 46_773_588);
+                app.artist_headers.insert(uri, image(100)[0].url.clone());
             }
             "artist-upcoming" => {
                 app.artist_prereleases.insert(

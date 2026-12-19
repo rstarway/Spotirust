@@ -384,6 +384,7 @@ const PAGE_WIDTH: f32 = 8.0 * widgets::CARD_WIDTH + 7.0 * widgets::CARD_GAP / 2.
 #[derive(Clone, Copy)]
 enum Column {
     Home,
+    Detail,
     Settings,
     Standard,
 }
@@ -392,6 +393,11 @@ impl Column {
     fn for_page(page: &Page) -> Self {
         match page {
             Page::Home => Self::Home,
+            Page::Artist(_)
+            | Page::Playlist(_)
+            | Page::Album(_)
+            | Page::LikedSongs
+            | Page::LikedByArtist(_) => Self::Detail,
             Page::Settings => Self::Settings,
             _ => Self::Standard,
         }
@@ -400,6 +406,7 @@ impl Column {
     fn limit(self) -> f32 {
         match self {
             Self::Home => 12.0 * widgets::CardLayout::WIDE.width(),
+            Self::Detail => 10.0 * widgets::CardLayout::WIDE.width(),
             Self::Settings => settings::GROUP_WIDTH,
             Self::Standard => PAGE_WIDTH,
         }
@@ -1213,6 +1220,20 @@ mod tests {
             },
         );
         frame.textures_delta.clear();
+        let viewport = Rect::from_min_size(egui::Pos2::ZERO, vec2(1690.0, 1200.0));
+        for page in [
+            Page::Artist("a".into()),
+            Page::Playlist("p".into()),
+            Page::Album("b".into()),
+            Page::LikedSongs,
+        ] {
+            let bounds = page_column(
+                viewport.shrink2(vec2(widgets::PAGE_PADDING, 0.0)),
+                Column::for_page(&page).limit(),
+            );
+            assert_eq!(bounds.left(), 24.0);
+            assert_eq!(bounds.width(), 1642.0);
+        }
         assert_eq!(Column::for_page(&Page::Search).limit(), PAGE_WIDTH);
         assert_eq!(Column::for_page(&Page::Artists).limit(), PAGE_WIDTH);
     }

@@ -399,6 +399,38 @@ pub(super) fn header_id() -> egui::Id {
     egui::Id::unique("collection-header-play")
 }
 
+pub(super) fn shuffle_button(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let shuffle = app.playing_context_shuffle();
+    if theme::icon_button(
+        ui,
+        Icon::Shuffle,
+        26.0,
+        if shuffle {
+            palette.accent
+        } else {
+            palette.secondary
+        },
+        // Keep shuffle green under the pointer, or turning it on
+        // looks like nothing happened until the pointer leaves.
+        if shuffle {
+            palette.accent_hover
+        } else {
+            palette.text
+        },
+        &if shuffle {
+            gettext(locale, "Shuffle off")
+        } else {
+            gettext(locale, "Shuffle")
+        },
+    )
+    .clicked()
+    {
+        app.actions.push(Action::SetShuffle(!shuffle));
+    }
+}
+
 /// The big play button and its neighbours; returns the filter text if a
 /// filter field was shown.
 pub fn actions_row(
@@ -489,33 +521,7 @@ pub fn actions_row(
             {
                 app.actions.push(action);
             }
-            let shuffle = app.playing_context_shuffle();
-            if theme::icon_button(
-                ui,
-                Icon::Shuffle,
-                26.0,
-                if shuffle {
-                    palette.accent
-                } else {
-                    palette.secondary
-                },
-                // Keep shuffle green under the pointer, or turning it on
-                // looks like nothing happened until the pointer leaves.
-                if shuffle {
-                    palette.accent_hover
-                } else {
-                    palette.text
-                },
-                &if shuffle {
-                    gettext(locale, "Shuffle off")
-                } else {
-                    gettext(locale, "Shuffle")
-                },
-            )
-            .clicked()
-            {
-                app.actions.push(Action::SetShuffle(!shuffle));
-            }
+            shuffle_button(app, ui);
         } else if actions.plays_shown_rows
             && let Some(uris) = &actions.view
             && ui
