@@ -516,6 +516,30 @@ pub fn actions_row(
             {
                 app.actions.push(Action::SetShuffle(!shuffle));
             }
+        } else if actions.plays_shown_rows
+            && let Some(uris) = &actions.view
+            && ui
+                .add_enabled_ui(!uris.is_empty(), |ui| {
+                    theme::circle_button(
+                        ui,
+                        Icon::PlayFilled,
+                        56.0,
+                        palette.accent,
+                        palette.accent_hover,
+                        palette.on_accent,
+                        &gettext(locale, "Play"),
+                    )
+                })
+                .inner
+                .on_disabled_hover_text(gettext(locale, "No playable songs in this view").as_ref())
+                .clicked()
+            && let Some(first) = uris.first()
+        {
+            app.actions.push(Action::PlayFromRow {
+                context: RowContext::Uris(Arc::clone(uris)),
+                uri: first.clone(),
+                index: 0,
+            });
         }
         if let Some((uri, saved)) = &actions.saved {
             // A saved button stays green under the pointer, like shuffle.
@@ -714,8 +738,12 @@ pub fn remember_table_items(
             user_names_revision,
             items: Arc::clone(&items),
             playlist_positions: None,
-            playlist_raw_count: 0,
-            duration_ms: if page == Page::LikedSongs {
+            source_len: if page.is_liked() {
+                app.library.liked.items.len()
+            } else {
+                0
+            },
+            duration_ms: if page.is_liked() {
                 total_duration(&items)
             } else {
                 0
@@ -2766,8 +2794,8 @@ pub(crate) fn playlist_cached_table_items(
             && cache.user_names_revision == names_revision
             && same_owner(cache)
             && cache.playlist_append_revision == Some(revision)
-            && cache.playlist_raw_count <= list.items.len())
-        .then_some(cache.playlist_raw_count)
+            && cache.source_len <= list.items.len())
+        .then_some(cache.source_len)
     });
     if let Some(start) = append_from {
         let (new_rows, new_positions, new_duration) = playlist_rows(
@@ -2787,7 +2815,7 @@ pub(crate) fn playlist_cached_table_items(
             rows.extend(new_rows);
             old_positions.extend(new_positions);
             cache.items_revision = revision;
-            cache.playlist_raw_count = list.items.len();
+            cache.source_len = list.items.len();
             cache.duration_ms += new_duration;
             cache.playlist_append_revision = None;
             let result = (
@@ -2808,7 +2836,7 @@ pub(crate) fn playlist_cached_table_items(
     let positions = Arc::new(positions);
     if let Some(cache) = app.table_rows.get_mut(&key) {
         cache.playlist_positions = Some(Arc::clone(&positions));
-        cache.playlist_raw_count = list.items.len();
+        cache.source_len = list.items.len();
         cache.duration_ms = duration_ms;
         cache.playlist_has_dates = has_dates;
         cache.playlist_owner = Some((owner_id.map(str::to_string), owner_name.to_string()));
@@ -3695,22 +3723,48 @@ fn liked_row(saved: &crate::api::models::SavedTrack) -> TableItem {
     )
 }
 
+/// Match all credits, including collaborations. A name alone cannot identify
+/// an artist, and an explicit ID takes precedence over a stale URI.
+pub(super) fn liked_artist_credit<'a>(
+    track: &'a crate::api::models::Track,
+    id: &str,
+) -> Option<&'a crate::api::models::ArtistRef> {
+    track.artists.iter().find(|artist| {
+        artist
+            .id
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .or_else(|| artist.uri.as_deref()?.strip_prefix("spotify:artist:"))
+            == Some(id)
+            && !id.is_empty()
+    })
+}
+
+fn liked_rows(songs: &[crate::api::models::SavedTrack], artist: Option<&str>) -> Vec<TableItem> {
+    songs
+        .iter()
+        .filter(|saved| artist.is_none_or(|id| liked_artist_credit(&saved.track, id).is_some()))
+        .map(liked_row)
+        .collect()
+}
+
 /// A page that only adds songs after the loaded ones adds their rows to the
 /// cached rows, rather than every row being made again for each page.
-fn extend_liked_rows(app: &mut App, revision: u64, names: u64) -> Option<Arc<Vec<TableItem>>> {
-    let cached = app.table_rows.get(&Page::LikedSongs)?;
+fn extend_liked_rows(
+    app: &mut App,
+    page: &Page,
+    artist: Option<&str>,
+    revision: u64,
+    names: u64,
+) -> Option<Arc<Vec<TableItem>>> {
+    let cached = app.table_rows.get(page)?;
     if cached.user_names_revision != names || !app.liked_view_extends(cached.items_revision) {
         return None;
     }
-    let rows: Vec<TableItem> = app
-        .library
-        .liked
-        .items
-        .get(cached.items.len()..)?
-        .iter()
-        .map(liked_row)
-        .collect();
-    let cached = app.table_rows.get_mut(&Page::LikedSongs)?;
+    let songs = &app.library.liked.items;
+    let rows = liked_rows(songs.get(cached.source_len..)?, artist);
+    let cached = app.table_rows.get_mut(page)?;
+    cached.source_len = songs.len();
     cached.duration_ms += total_duration(&rows);
     cached.view = None;
     cached.loose_uris = None;
@@ -3718,23 +3772,30 @@ fn extend_liked_rows(app: &mut App, revision: u64, names: u64) -> Option<Arc<Vec
     cached.generation = revision;
     cached.items_revision = revision;
     let items = Arc::clone(&cached.items);
-    app.retain_table_rows(&Page::LikedSongs);
+    app.retain_table_rows(page);
     Some(items)
 }
 
 pub fn liked(app: &mut App, ui: &mut egui::Ui) {
+    liked_page(app, ui, Page::LikedSongs);
+}
+
+pub(crate) fn liked_page(app: &mut App, ui: &mut egui::Ui, page: Page) {
+    let artist = match &page {
+        Page::LikedByArtist(id) => Some(id.as_str()),
+        _ => None,
+    };
     let palette = app.palette;
     let revision = app.library.liked.revision;
     let names = app.user_names_revision;
-    let items =
-        if let Some(items) = table_items_hit(app, &Page::LikedSongs, revision, revision, names) {
-            items
-        } else if let Some(items) = extend_liked_rows(app, revision, names) {
-            items
-        } else {
-            let rows = app.library.liked.items.iter().map(liked_row).collect();
-            remember_table_items(app, Page::LikedSongs, revision, revision, names, rows)
-        };
+    let items = if let Some(items) = table_items_hit(app, &page, revision, revision, names) {
+        items
+    } else if let Some(items) = extend_liked_rows(app, &page, artist, revision, names) {
+        items
+    } else {
+        let rows = liked_rows(&app.library.liked.items, artist);
+        remember_table_items(app, page.clone(), revision, revision, names, rows)
+    };
     if items.is_empty() && !app.network_reachable {
         widgets::empty_state(
             ui,
@@ -3748,15 +3809,37 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
         );
         return;
     }
-    let total = app.library.liked.total.unwrap_or(items.len() as u32);
-    let user = app
-        .user
-        .as_ref()
-        .map(|user| user.name().to_string())
-        .unwrap_or_default();
+    let loaded = items.len() as u32;
+    let (total, owner) = if let Some(id) = artist {
+        let name = items
+            .first()
+            .and_then(|row| match &row.0 {
+                PlayableItem::Track(track) => {
+                    liked_artist_credit(track, id).map(|a| a.name.as_str())
+                }
+                _ => None,
+            })
+            .filter(|name| !name.is_empty())
+            .or_else(|| {
+                app.artist_pages
+                    .get(id)
+                    .and_then(|p| p.artist.get())
+                    .or_else(|| app.known_artist(id))
+                    .map(|a| a.name.as_str())
+            })
+            .unwrap_or(id);
+        (loaded, (name.to_owned(), Some(Page::Artist(id.to_owned()))))
+    } else {
+        let user = app
+            .user
+            .as_ref()
+            .map(|user| user.name().to_owned())
+            .unwrap_or_default();
+        (app.library.liked.total.unwrap_or(loaded), (user, None))
+    };
     let locale = app.locale;
     let count_text = if app.library.liked.is_complete() {
-        songs_and_duration(locale, total, app.table_rows[&Page::LikedSongs].duration_ms)
+        songs_and_duration(locale, total, app.table_rows[&page].duration_ms)
     } else {
         song_count(locale, total)
     };
@@ -3770,7 +3853,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
             kind: gettext(locale, "Playlist"),
             title: &liked_title,
             description: None,
-            byline: vec![(user, None), (count_text, None)],
+            byline: vec![owner, (count_text, None)],
             byline_tooltip: None,
             avatar: None,
             round: false,
@@ -3779,22 +3862,26 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
     let collection_uri = app
         .user
         .as_ref()
+        .filter(|_| artist.is_none())
         .map(|user| crate::link::liked_songs_uri(&user.id));
-    let filter_id = egui::Id::unique("liked-filter");
+    let filter_id = match artist {
+        Some(id) => egui::Id::unique(("liked-artist-filter", id)),
+        None => egui::Id::unique("liked-filter"),
+    };
     let mut filter = ui
         .data(|data| data.get_temp::<String>(filter_id))
         .unwrap_or_default();
     let needle = filter.trim().to_lowercase();
-    let sort = app.table_sorts.get(&Page::LikedSongs).copied();
+    let sort = app.table_sorts.get(&page).copied();
     let table_view = prepare_table_view(
         app,
-        &Page::LikedSongs,
+        &page,
         &items,
         ViewOptions {
             context_uri: None,
             needle: &needle,
             sort,
-            plays_shown_rows: false,
+            plays_shown_rows: artist.is_some(),
         },
         app.library.liked.revision,
     );
@@ -3809,7 +3896,7 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
         reload: None,
         name: &liked_title,
         save_radio: None,
-        plays_shown_rows: false,
+        plays_shown_rows: artist.is_some(),
     };
     if !app.network_reachable {
         disabled_actions_row(app, ui, actions, Some(&mut filter));
@@ -3822,12 +3909,20 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
             uri,
             editable_playlist: None,
         },
-        None => loose_context(app, &Page::LikedSongs, &items),
+        None => match &table_view.view_uris {
+            Some(uris) => RowContext::Uris(Arc::clone(uris)),
+            None => loose_context(app, &page, &items),
+        },
     };
     let loading = app.library.liked.loading;
     let error = app.library.liked.error.clone();
-    let can_load_more = app.library.liked.can_load_more();
-    let _ = &palette;
+    let can_load_more =
+        app.network_reachable && error.is_none() && app.library.liked.can_load_more();
+    if artist.is_some() && items.is_empty() && can_load_more {
+        app.actions.push(Action::LoadMore(page));
+        widgets::loading_row(ui, &palette, locale);
+        return;
+    }
     table(
         app,
         ui,
@@ -3841,13 +3936,13 @@ pub fn liked(app: &mut App, ui: &mut egui::Ui) {
             show_added: true,
             show_added_by: false,
             show_plays: false,
-            page: Page::LikedSongs,
+            page: page.clone(),
             loading,
             error: error.as_deref(),
             can_load_more,
             filter: &filter,
             items_revision: app.library.liked.revision,
-            plays_shown_rows: false,
+            plays_shown_rows: artist.is_some(),
         },
     );
 }
@@ -3874,7 +3969,7 @@ fn playlist_summary<T>(
 }
 
 /// `1,234 songs` in a playlist, album or Liked Songs byline.
-fn song_count(locale: Locale, count: u32) -> String {
+pub(super) fn song_count(locale: Locale, count: u32) -> String {
     ngettext(
         locale,
         // Translators: {count} is a number of songs.

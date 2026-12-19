@@ -324,7 +324,7 @@ fn page_tint(app: &mut App, ctx: &Context) -> Option<Color32> {
             .and_then(|show| pick_image(&show.images, 64))
             .map(str::to_string),
         Page::Radio(seed) => pick_image(&app.radio_images(seed), 64).map(str::to_string),
-        Page::LikedSongs => {
+        Page::LikedSongs | Page::LikedByArtist(_) => {
             return app
                 .settings
                 .accent_from_art
@@ -456,6 +456,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                 .show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     let rect = ui.max_rect();
+                    ui.shrink_clip_rect(rect);
                     let page = app.page().clone();
                     let overview = matches!(
                         page,
@@ -500,6 +501,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                                 Page::NewReleases => new_releases::page(app, ui),
                                 Page::Search => search::show(app, ui),
                                 Page::LikedSongs => collection::liked(app, ui),
+                                Page::LikedByArtist(_) => collection::liked_page(app, ui, page),
                                 Page::Albums | Page::Artists | Page::Podcasts | Page::Episodes => {
                                     library::show(app, ui, page)
                                 }
@@ -576,6 +578,10 @@ fn sticky_page_header(
             };
             (al.name.clone(), Some(al.uri.clone()))
         }
+        Page::LikedByArtist(_) => (
+            crate::i18n::gettext(app.locale, "Liked Songs").into_owned(),
+            None,
+        ),
         Page::LikedSongs => (
             crate::i18n::gettext(app.locale, "Liked Songs").into_owned(),
             app.user

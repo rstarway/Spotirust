@@ -31,22 +31,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             // The same overview supplies both play counts and the upcoming release.
             app.actions
                 .push(Action::RequestPlayCounts(artist.uri.clone()));
-            // Popular (+ "Liked Songs by artist" side card on wide screens, matching Spotify Desktop).
-            let liked_by_artist = if ui.available_width() >= 900.0 {
+            let liked_by_artist = {
                 let liked = &app.library.liked;
                 page.view.liked_count(
                     liked.revision,
                     &liked.items,
                     |revision| app.liked_view_extends(revision),
-                    |item| {
-                        item.track.artists.iter().any(|a| {
-                            a.id.as_deref() == Some(artist.id.as_str())
-                                || a.name.eq_ignore_ascii_case(&artist.name)
-                        })
-                    },
+                    |item| super::collection::liked_artist_credit(&item.track, id).is_some(),
                 )
-            } else {
-                0
             };
             let render_popular_tracks = |app: &mut App, ui: &mut egui::Ui| {
                 widgets::shelf_heading(ui, &palette, &gettext(locale, "Popular"));
@@ -129,7 +121,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 }
             };
 
-            if liked_by_artist > 0 {
+            if liked_by_artist > 0 && ui.available_width() >= 900.0 {
                 let total_w = ui.available_width();
                 let right_w = 280.0_f32.min(total_w * 0.30);
                 let left_w = (total_w - right_w - 28.0).max(400.0);
@@ -141,11 +133,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     });
                     ui.vertical(|ui| {
                         ui.set_width(right_w);
-                        artist_liked_card(app, ui, artist, liked_by_artist);
+                        artist_liked_card(app, ui, id, artist, liked_by_artist);
                     });
                 });
             } else {
                 render_popular_tracks(app, ui);
+                if liked_by_artist > 0 {
+                    ui.add_space(16.0);
+                    artist_liked_card(app, ui, id, artist, liked_by_artist);
+                }
             }
             ui.add_space(20.0);
 
@@ -788,33 +784,23 @@ fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
     ui.add_space(20.0);
 }
 
-fn artist_liked_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist, liked_count: usize) {
+fn artist_liked_card(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    id: &str,
+    artist: &Artist,
+    liked_count: usize,
+) {
     let palette = app.palette;
-    let is_ru = app.locale.tag().starts_with("ru");
-    let heading = if is_ru {
-        "Тебе понравилось"
+    let heading = if app.locale == Locale::Russian {
+        "Тебе понравилось".into()
     } else {
-        "Liked Songs"
+        gettext(app.locale, "Liked Songs")
     };
-    widgets::shelf_heading(ui, &palette, heading);
+    widgets::shelf_heading(ui, &palette, &heading);
     ui.add_space(10.0);
-
-    let count_text = if is_ru {
-        if liked_count == 1 {
-            "1 трек".to_string()
-        } else {
-            format!("{liked_count} треков")
-        }
-    } else if liked_count == 1 {
-        "You've liked 1 song".to_string()
-    } else {
-        format!("You've liked {liked_count} songs")
-    };
-    let by_text = if is_ru {
-        format!("Автор: {}", artist.name)
-    } else {
-        format!("By {}", artist.name)
-    };
+    let count_text = super::collection::song_count(app.locale, liked_count as u32);
+    let by_text = gettext(app.locale, "By {owner}").replace("{owner}", &artist.name);
 
     let row = ui.horizontal(|ui| {
         let (art_rect, _) = ui.allocate_exact_size(egui::Vec2::splat(76.0), egui::Sense::hover());
@@ -852,11 +838,20 @@ fn artist_liked_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist, liked_co
     });
 
     let resp = row.response.interact(egui::Sense::click());
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    if resp.clicked() {
-        app.actions.push(Action::Open(Page::LikedSongs));
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!("{heading}, {by_text}, {count_text}"),
+        )
+    });
+    theme::focus_ring(ui, &resp);
+    if resp
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .clicked()
+    {
+        app.actions
+            .push(Action::Open(Page::LikedByArtist(id.to_owned())));
     }
 }
 

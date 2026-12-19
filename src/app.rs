@@ -4155,7 +4155,7 @@ impl App {
                 }
             }
             Page::Search => {}
-            Page::LikedSongs => {
+            Page::LikedSongs | Page::LikedByArtist(_) => {
                 if !self.liked_songs.cache_checked {
                     self.ensure_liked_songs();
                 } else if !self.library.liked.loaded_once || self.library.liked.error.is_some() {
@@ -7201,7 +7201,7 @@ impl App {
                 }
             }
             Page::Search => {}
-            Page::LikedSongs => self.ensure_liked_songs(),
+            Page::LikedSongs | Page::LikedByArtist(_) => self.ensure_liked_songs(),
             Page::Albums => {
                 if self.network_reachable && !self.library.albums.loaded_once {
                     self.load_more(Page::Albums);
@@ -7765,13 +7765,13 @@ impl App {
 
     pub fn load_more(&mut self, page: Page) {
         if !self.network_reachable {
-            if matches!(page, Page::LikedSongs) && !self.liked_songs.cache_checked {
+            if page.is_liked() && !self.liked_songs.cache_checked {
                 self.ensure_liked_songs();
             }
             return;
         }
         match page {
-            Page::LikedSongs => {
+            Page::LikedSongs | Page::LikedByArtist(_) => {
                 if !self.liked_songs.cache_checked {
                     self.ensure_liked_songs();
                 } else if let Some(offset) = self.liked_songs.request_offset() {
@@ -8078,7 +8078,7 @@ impl App {
                 self.load_new_releases();
                 return;
             }
-            Page::LikedSongs => {
+            Page::LikedSongs | Page::LikedByArtist(_) => {
                 self.refresh_liked_songs();
                 return;
             }
@@ -10067,7 +10067,7 @@ impl App {
                                         && cache.items_revision == page.items.revision
                                         && cache.user_names_revision == self.user_names_revision
                                         && cache.playlist_positions.is_some()
-                                        && cache.playlist_raw_count == page.items.items.len()
+                                        && cache.source_len == page.items.items.len()
                                 });
                             if !extends_checkpoint {
                                 page.cache_append_valid = false;
@@ -10412,7 +10412,7 @@ impl App {
                     self.checkpoint_liked_songs(false);
                     self.replay_liked_play();
                 }
-                if succeeded && (more || self.table_sorts.contains_key(&Page::LikedSongs)) {
+                if succeeded && (more || self.liked_sort_needs_all_pages()) {
                     self.load_more(Page::LikedSongs);
                 }
             }
@@ -11279,7 +11279,7 @@ impl App {
         self.cancel_pending_link();
         self.linked_song = None;
         self.touch_page(&page);
-        if page == Page::LikedSongs {
+        if page.is_liked() {
             self.liked_probe_wanted = true;
         }
         if *self.page() == page {
@@ -17017,7 +17017,7 @@ impl App {
         }
         let interval = if self.liked_probe_wanted {
             Duration::from_secs(5)
-        } else if self.page() == &Page::LikedSongs {
+        } else if self.page().is_liked() {
             Duration::from_secs(30)
         } else {
             return;
@@ -17039,9 +17039,30 @@ impl App {
         self.backend.api(ApiRequest::LikedHead {
             generation: self.liked_songs.generation,
         });
-        if self.page() == &Page::LikedSongs {
+        if self.page().is_liked() {
             ctx.request_repaint_after(Duration::from_secs(30));
         }
+    }
+
+    fn liked_sort_needs_all_pages(&self) -> bool {
+        self.table_sorts.contains_key(&Page::LikedSongs)
+            || (matches!(self.page(), Page::LikedByArtist(_))
+                && self.table_sorts.contains_key(self.page()))
+    }
+
+    /// Seed the same snapshot used for edits and paging. The offline demo
+    /// backend cannot answer a disk-cache or refresh request.
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) fn populate_demo_likes(
+        &mut self,
+        page: crate::api::models::Page<crate::api::models::SavedTrack>,
+    ) {
+        self.liked_songs = crate::liked::LikedSongs::default();
+        self.liked_songs.cache_checked = true;
+        self.liked_songs.start_refresh(1);
+        self.liked_songs
+            .absorb(0, page, jiff::Timestamp::now().as_second());
+        self.sync_liked_songs();
     }
 
     fn ensure_liked_songs(&mut self) {
@@ -17105,7 +17126,7 @@ impl App {
             && self.network_reachable
         {
             self.refresh_liked_songs();
-        } else if self.table_sorts.contains_key(&Page::LikedSongs) && self.network_reachable {
+        } else if self.liked_sort_needs_all_pages() && self.network_reachable {
             self.load_more(Page::LikedSongs);
         }
         self.replay_liked_play();

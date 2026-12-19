@@ -41,7 +41,8 @@ pub struct TableRowsCache {
     pub items: Arc<Vec<TableItem>>,
     /// Playlist rows retain their server slots, including gaps for unavailable items.
     pub playlist_positions: Option<Arc<Vec<usize>>>,
-    pub playlist_raw_count: usize,
+    /// Source rows scanned before unavailable items or other artists are excluded.
+    pub source_len: usize,
     pub duration_ms: u64,
     /// Derived indices and playback URIs share the lifetime of the rows.
     pub view: Option<Arc<TableCache>>,
@@ -150,6 +151,8 @@ pub enum Page {
     NewReleases,
     Search,
     LikedSongs,
+    /// A local view over saved tracks, keyed by the credited artist's ID.
+    LikedByArtist(String),
     Albums,
     Artists,
     Podcasts,
@@ -167,6 +170,10 @@ pub enum Page {
 }
 
 impl Page {
+    pub fn is_liked(&self) -> bool {
+        matches!(self, Self::LikedSongs | Self::LikedByArtist(_))
+    }
+
     pub fn encode(&self) -> String {
         match self {
             Page::Home => "home".into(),
@@ -174,6 +181,7 @@ impl Page {
             Page::NewReleases => "new-releases".into(),
             Page::Search => "search".into(),
             Page::LikedSongs => "liked".into(),
+            Page::LikedByArtist(id) => format!("liked-artist:{id}"),
             Page::Albums => "albums".into(),
             Page::Artists => "artists".into(),
             Page::Podcasts => "podcasts".into(),
@@ -208,6 +216,7 @@ impl Page {
                     "playlist" => Page::Playlist(id.into()),
                     "album" => Page::Album(id.into()),
                     "artist" => Page::Artist(id.into()),
+                    "liked-artist" if crate::link::is_id(id) => Page::LikedByArtist(id.into()),
                     "user" if crate::link::user_id(id) => Page::User(id.into()),
                     "show" => Page::Show(id.into()),
                     "radio" if crate::util::station_uri(id).is_some() => Page::Radio(id.into()),

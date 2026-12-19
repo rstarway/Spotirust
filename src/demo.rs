@@ -512,19 +512,16 @@ pub fn populate(app: &mut App) {
     }
 
     // Library.
-    app.library.liked.absorb(
-        0,
-        page(
-            tracks
-                .iter()
-                .filter(|track| app.saved.get(&track.uri) == Some(&true))
-                .map(|track| SavedTrack {
-                    added_at: Some("2026-06-12T08:30:00Z".into()),
-                    track: track.clone(),
-                })
-                .collect(),
-        ),
-    );
+    app.populate_demo_likes(page(
+        tracks
+            .iter()
+            .filter(|track| app.saved.get(&track.uri) == Some(&true))
+            .map(|track| SavedTrack {
+                added_at: Some("2026-06-12T08:30:00Z".into()),
+                track: track.clone(),
+            })
+            .collect(),
+    ));
     app.library.albums.absorb(
         0,
         page(
@@ -3513,6 +3510,116 @@ mod tests {
         }
         assert!(app.actions.is_empty());
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_likes_open_the_same_slice_in_stacked_and_wide_layouts() {
+        use crate::model::{Action, RowContext};
+        let page = Page::LikedByArtist("art0".into());
+        assert_eq!(Page::decode(&page.encode()), Some(page.clone()));
+        assert_eq!(Page::decode("liked-artist:"), None);
+        assert_eq!(Page::decode("liked-artist:spotify:artist:art0"), None);
+        for width in [620.0, 1240.0] {
+            let (ctx, mut app) = accessible_app("artist-likes");
+            app.locale = crate::i18n::Locale::English;
+            app.open(Page::Artist("art0".into()));
+            let mut other = track(1);
+            other.artists[0].name = artist(0).name;
+            other.artists[0].uri = Some(artist(0).uri);
+            let mut collab = track(2);
+            let mut guest = artist_ref(0);
+            guest.id = None;
+            collab.artists.push(guest);
+            collab.name = "Guest appearance".into();
+            let liked = &mut app.library.liked;
+            liked.items = [track(0), other, collab]
+                .into_iter()
+                .map(|track| SavedTrack {
+                    track,
+                    added_at: None,
+                })
+                .collect();
+            liked.total = Some(3);
+            liked.revision += 1;
+            let size = egui::vec2(width, 2100.0);
+            let artist_view =
+                |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0");
+            view_frame_sized(&ctx, &mut app, vec![], artist_view, size);
+            let painted = view_frame_sized(&ctx, &mut app, vec![], artist_view, size);
+            let pos = sidebar_text(&painted, "By Bonobo").center();
+            assert!(pos.x <= width && pos.y < size.y);
+            sidebar_text(&painted, "2 songs");
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(pos, egui::PointerButton::Primary),
+                artist_view,
+                size,
+            );
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|a| matches!(a, Action::Open(p) if p == &page))
+            );
+            app.actions.clear();
+            app.open(page.clone());
+            let likes = |app: &mut App, ui: &mut egui::Ui| {
+                crate::ui::collection::liked_page(app, ui, app.page().clone())
+            };
+            view_frame_sized(&ctx, &mut app, vec![], likes, size);
+            assert!(!app.library.liked.loading);
+            let rows = &app.table_rows[&page];
+            assert_eq!(rows.source_len, 3);
+            assert_eq!(rows.items.len(), 2);
+            assert_eq!(
+                rows.duration_ms,
+                u64::from(track(0).duration_ms + track(2).duration_ms)
+            );
+            assert_eq!(
+                rows.view.as_ref().unwrap().view_uris.as_deref().unwrap(),
+                [track(0).uri, track(2).uri]
+            );
+            let filter_id = egui::Id::unique(("liked-artist-filter", "art0"));
+            ctx.data_mut(|d| d.insert_temp(filter_id, String::from("guest")));
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                },
+                |ui| likes(&mut app, ui),
+            );
+            output.textures_delta.clear();
+            let tree = output.platform_output.accesskit_update.unwrap();
+            let play = accessible_node(&tree, "Play", egui::Role::Button);
+            let rect = tree
+                .nodes
+                .iter()
+                .find(|(id, _)| id == &play)
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap();
+            let play_pos = egui::pos2(
+                (rect.x0 + rect.x1) as f32 * 0.5,
+                (rect.y0 + rect.y1) as f32 * 0.5,
+            );
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(play_pos, egui::PointerButton::Primary),
+                likes,
+                size,
+            );
+            assert!(app.actions.iter().any(|a| matches!(a, Action::PlayFromRow {
+                context: RowContext::Uris(uris), uri, index: 0,
+            } if uris.as_ref() == [track(2).uri] && uri == &track(2).uri)));
+            app.actions.clear();
+            app.apply(Action::Back, &ctx);
+            assert_eq!(app.page(), &Page::Artist("art0".into()));
+            app.backend.shutdown();
+        }
     }
 
     #[test]
