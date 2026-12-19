@@ -43,7 +43,8 @@ pub struct TableRowsCache {
     pub playlist_positions: Option<Arc<Vec<usize>>>,
     /// Source rows scanned before unavailable items or other artists are excluded.
     pub source_len: usize,
-    pub duration_ms: u64,
+    /// None when even one source row lacks a known duration.
+    pub duration_ms: Option<u64>,
     /// Derived indices and playback URIs share the lifetime of the rows.
     pub view: Option<Arc<TableCache>>,
     pub loose_uris: Option<Arc<[String]>>,

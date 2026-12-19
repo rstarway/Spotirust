@@ -375,7 +375,7 @@ pub struct Actions<'a> {
     pub saved: Option<(String, bool)>,
     pub saved_icons: (Icon, Icon),
     pub saved_tooltips: (Cow<'a, str>, Cow<'a, str>),
-    pub owned_playlist: Option<Playlist>,
+    pub owned_playlist: Option<&'a Playlist>,
     /// A playlist page can be refreshed from its More menu.
     pub reload: Option<(Page, bool)>,
     pub name: &'a str,
@@ -604,13 +604,7 @@ pub fn actions_row(
                         app.actions.push(Action::SaveRadio(seed.clone()));
                     }
                 } else {
-                    widgets::context_menu_items(
-                        ui,
-                        app,
-                        uri,
-                        actions.name,
-                        actions.owned_playlist.as_ref(),
-                    );
+                    widgets::context_menu_items(ui, app, uri, actions.name, actions.owned_playlist);
                 }
                 if let Some((page, loading)) = &actions.reload {
                     widgets::menu_separator(ui, &palette);
@@ -752,7 +746,7 @@ pub fn remember_table_items(
             duration_ms: if page.is_liked() {
                 total_duration(&items)
             } else {
-                0
+                None
             },
             view: None,
             loose_uris: None,
@@ -2709,10 +2703,14 @@ fn view_indices(
     visible
 }
 
-fn total_duration(items: &[TableItem]) -> u64 {
+fn known_duration(ms: u32) -> Option<u64> {
+    (ms > 0).then_some(u64::from(ms))
+}
+
+fn total_duration(items: &[TableItem]) -> Option<u64> {
     items
         .iter()
-        .map(|(item, _, _)| item.duration_ms() as u64)
+        .map(|(item, _, _)| known_duration(item.duration_ms()))
         .sum()
 }
 
@@ -2730,16 +2728,18 @@ fn playlist_rows(
     owner_id: Option<&str>,
     owner_name: &str,
     names: &std::collections::HashMap<String, Option<String>>,
-) -> (Vec<TableItem>, Vec<usize>, u64) {
+) -> (Vec<TableItem>, Vec<usize>, Option<u64>) {
     let mut rows = Vec::new();
     let mut positions = Vec::new();
-    let mut duration_ms = 0;
+    let mut duration_ms = Some(0);
     for (index, item) in list.iter().enumerate() {
         if let Some(mut playable) = item.playable().cloned() {
             if let PlayableItem::Track(track) = &mut playable {
                 track.is_local |= item.is_local;
             }
-            duration_ms += playable.duration_ms() as u64;
+            duration_ms = duration_ms
+                .zip(known_duration(playable.duration_ms()))
+                .map(|(total, ms)| total + ms);
             let adder = item
                 .added_by
                 .as_ref()
@@ -2756,6 +2756,9 @@ fn playlist_rows(
                 });
             positions.push(start + index);
             rows.push((playable, item.added_at.clone(), adder));
+        } else {
+            // Missing entries still count towards the playlist's total.
+            duration_ms = None;
         }
     }
     (rows, positions, duration_ms)
@@ -2768,7 +2771,7 @@ pub(crate) fn playlist_cached_table_items(
     list: &PagedList<crate::api::models::PlaylistItem>,
     owner_id: Option<&str>,
     owner_name: &str,
-) -> (Arc<Vec<TableItem>>, Arc<Vec<usize>>, u64, bool) {
+) -> (Arc<Vec<TableItem>>, Arc<Vec<usize>>, Option<u64>, bool) {
     let key = Page::Playlist(id.to_string());
     let revision = list.revision;
     let names_revision = app.user_names_revision;
@@ -2822,7 +2825,7 @@ pub(crate) fn playlist_cached_table_items(
             old_positions.extend(new_positions);
             cache.items_revision = revision;
             cache.source_len = list.items.len();
-            cache.duration_ms += new_duration;
+            cache.duration_ms = cache.duration_ms.zip(new_duration).map(|(a, b)| a + b);
             cache.playlist_append_revision = None;
             let result = (
                 Arc::clone(&cache.items),
@@ -3645,7 +3648,7 @@ fn playlist_actions<'a>(
             gettext(locale, "Add to Your Library"),
             gettext(locale, "Remove from Your Library"),
         ),
-        owned_playlist: owned.then(|| playlist.clone()),
+        owned_playlist: owned.then_some(playlist),
         reload,
         name: &playlist.name,
         save_radio: None,
@@ -3711,17 +3714,14 @@ fn album_hero(
         byline.push((year.to_string(), None));
     }
     let count = album.total_tracks.unwrap_or(tracks.items.len() as u32);
-    let duration: u64 = tracks
+    let duration = tracks
         .items
         .iter()
-        .map(|track| track.duration_ms as u64)
+        .map(|track| known_duration(track.duration_ms))
         .sum();
-    let count_text = if tracks.is_complete() {
-        songs_and_duration(app.locale, count, duration)
-    } else {
-        song_count(app.locale, count)
-    };
-    byline.push((count_text, None));
+    if let Some(text) = playlist_summary(app.locale, tracks, count, duration) {
+        byline.push((text, None));
+    }
     let images = hero_images(
         &album.images,
         preview.map(|album| album.images.as_slice()),
@@ -3795,7 +3795,10 @@ fn extend_liked_rows(
     let rows = liked_rows(songs.get(cached.source_len..)?, artist);
     let cached = app.table_rows.get_mut(page)?;
     cached.source_len = songs.len();
-    cached.duration_ms += total_duration(&rows);
+    cached.duration_ms = cached
+        .duration_ms
+        .zip(total_duration(&rows))
+        .map(|(a, b)| a + b);
     cached.view = None;
     cached.loose_uris = None;
     Arc::make_mut(&mut cached.items).extend(rows);
@@ -3868,8 +3871,11 @@ pub(crate) fn liked_page(app: &mut App, ui: &mut egui::Ui, page: Page) {
         (app.library.liked.total.unwrap_or(loaded), (user, None))
     };
     let locale = app.locale;
-    let count_text = if app.library.liked.is_complete() {
-        songs_and_duration(locale, total, app.table_rows[&page].duration_ms)
+    let count_text = if app.library.liked.is_complete()
+        && loaded == total
+        && let Some(duration) = app.table_rows[&page].duration_ms.filter(|ms| *ms > 0)
+    {
+        songs_and_duration(locale, total, duration)
     } else {
         song_count(locale, total)
     };
@@ -3981,7 +3987,7 @@ fn playlist_summary<T>(
     locale: Locale,
     rows: &PagedList<T>,
     count: u32,
-    duration_ms: u64,
+    duration_ms: Option<u64>,
 ) -> Option<String> {
     // A failed first page also sets loaded_once. It cannot confirm an empty list.
     let complete = rows.is_complete()
@@ -3991,7 +3997,10 @@ fn playlist_summary<T>(
     if count == 0 && !complete {
         return None;
     }
-    if complete && count > 0 && duration_ms > 0 {
+    if complete
+        && count > 0
+        && let Some(duration_ms) = duration_ms.filter(|ms| *ms > 0)
+    {
         Some(songs_and_duration(locale, count, duration_ms))
     } else {
         Some(song_count(locale, count))
@@ -4158,29 +4167,56 @@ mod tests {
     fn playlist_summary_distinguishes_unavailable_and_empty_lists() {
         for locale in [Locale::Russian, Locale::English] {
             let mut rows = PagedList::<()>::default();
-            assert_eq!(playlist_summary(locale, &rows, 0, 0), None);
+            assert_eq!(playlist_summary(locale, &rows, 0, None), None);
             rows.fail("unavailable".into());
-            assert_eq!(playlist_summary(locale, &rows, 0, 0), None);
+            assert_eq!(playlist_summary(locale, &rows, 0, None), None);
             assert_eq!(
-                playlist_summary(locale, &rows, 50, 0),
+                playlist_summary(locale, &rows, 50, None),
                 Some(song_count(locale, 50))
             );
             rows.error = None;
             rows.loading = true;
-            assert_eq!(playlist_summary(locale, &rows, 0, 0), None);
+            assert_eq!(playlist_summary(locale, &rows, 0, None), None);
             rows.absorb(0, crate::api::models::Page::whole(vec![]));
             assert_eq!(
-                playlist_summary(locale, &rows, 0, 0),
+                playlist_summary(locale, &rows, 0, None),
                 Some(song_count(locale, 0))
             );
             rows.absorb(0, crate::api::models::Page::whole(vec![()]));
             assert_eq!(
-                playlist_summary(locale, &rows, 1, 120_000),
+                playlist_summary(locale, &rows, 1, Some(120_000)),
                 Some(songs_and_duration(locale, 1, 120_000))
             );
             assert_eq!(
-                playlist_summary(locale, &rows, 2, 120_000),
+                playlist_summary(locale, &rows, 2, Some(120_000)),
                 Some(song_count(locale, 2))
+            );
+        }
+    }
+
+    #[test]
+    fn playlist_duration_requires_every_source_row() {
+        use crate::api::models::PlaylistItem;
+        let song = |ms| PlaylistItem {
+            item: Some(PlayableItem::Track(Track {
+                duration_ms: ms,
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        let duration = |list: &[PlaylistItem]| playlist_rows(list, 0, None, "", &HashMap::new()).2;
+        assert_eq!(duration(&[song(70_000), song(40_000)]), Some(110_000));
+        for unknown in [song(0), PlaylistItem::default()] {
+            let mut rows = PagedList::default();
+            rows.absorb(
+                0,
+                crate::api::models::Page::whole(vec![song(70_000), unknown, song(40_000)]),
+            );
+            let ms = duration(&rows.items);
+            assert_eq!(ms, None);
+            assert_eq!(
+                playlist_summary(Locale::English, &rows, 3, ms),
+                Some(song_count(Locale::English, 3))
             );
         }
     }
@@ -7635,11 +7671,14 @@ mod tests {
         };
         let first = uris(&mut app, &items);
         assert!(Arc::ptr_eq(&first, &uris(&mut app, &items)));
-        assert_eq!(app.table_rows[&Page::LikedSongs].duration_ms, 1_800_000);
+        assert_eq!(
+            app.table_rows[&Page::LikedSongs].duration_ms,
+            Some(1_800_000)
+        );
         let changed =
             cached_table_items(&mut app, Page::LikedSongs, 2, 2, 0, || make_large_tracks(3));
         assert_eq!(uris(&mut app, &changed).len(), 3);
-        assert_eq!(app.table_rows[&Page::LikedSongs].duration_ms, 540_000);
+        assert_eq!(app.table_rows[&Page::LikedSongs].duration_ms, Some(540_000));
     }
 
     #[test]

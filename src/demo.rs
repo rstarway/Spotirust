@@ -3651,7 +3651,7 @@ mod tests {
             assert_eq!(rows.items.len(), 2);
             assert_eq!(
                 rows.duration_ms,
-                u64::from(track(0).duration_ms + track(2).duration_ms)
+                Some(u64::from(track(0).duration_ms + track(2).duration_ms))
             );
             assert_eq!(
                 rows.view.as_ref().unwrap().view_uris.as_deref().unwrap(),

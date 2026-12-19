@@ -34377,8 +34377,12 @@ mod tests {
                 next: Some("next".into()),
             }),
         });
-        let (rows, positions, _, has_dates) = cached(&mut app);
+        let (rows, positions, duration, has_dates) = cached(&mut app);
         assert!(has_dates);
+        assert_eq!(
+            duration, None,
+            "missing slots invalidate the appended total"
+        );
         assert_eq!(Arc::as_ptr(&rows), old_rows, "old rows were rebuilt");
         assert_eq!(Arc::as_ptr(&positions), old_positions);
         assert_eq!(positions.as_slice(), [0, 2]);
