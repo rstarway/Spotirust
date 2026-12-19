@@ -300,3 +300,16 @@ The Windows demo opened the same paused 40-song playlist on a private desktop wi
 Each sample had no pending artwork at idle. All four runs released tracked textures, encoded artwork, cached table rows and both GPU counters after closing the window. The measured texture difference includes changes to which rows fit below the header. One pair per size cannot establish a working set advantage. Use these numbers to check cache lifetimes. Measure signed-in release builds separately.
 
 In a longer run with the banner at 1500 × 900 the probe counted 30 idle draws during a 43-second pause. The newest demo track starts at 30 seconds old. Its age label changes once per second until it reaches one minute. The median sampled CPU and GPU readings at the end of the pause were zero. To measure a fully stationary screen without relative date changes, use the Home control.
+
+### Episode list rendering
+
+Run `cargo test --locked --no-default-features --lib episode_lists_keep_the_same_visible_rows_with_large_libraries -- --nocapture --test-threads=1` on Windows. The offline debug fixture uses an 820 × 960 viewport and accessibility output. Each sample follows two warm-up frames. The table shows median microseconds over eleven frames, including the extraction of painted labels.
+
+| View | Episodes | Before (µs) | After (µs) |
+| --- | ---: | ---: | ---: |
+| Saved episodes | 50 | 190 | 150 |
+| Saved episodes | 5,000 | 3,701 | 141 |
+| Show | 50 | 160 | 116 |
+| Show | 5,000 | 3,746 | 115 |
+
+Both views used to copy every loaded episode before laying out visible rows. The show page now borrows its list and the saved view copies only rows it draws. The test compares the visible labels for both sizes. It sets no hardware-specific timing threshold. These samples exclude network access, GPU presentation and the rest of the window. They cannot establish overall frame rate or memory usage.

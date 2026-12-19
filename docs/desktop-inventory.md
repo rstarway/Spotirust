@@ -1,10 +1,10 @@
 # Desktop comparison inventory
 
-Windows · Beta 2.1 · companion to the [parity roadmap](desktop-parity.md)
+Windows · Beta 2.1 baseline and current development · companion to the [parity roadmap](desktop-parity.md)
 
-This is a test inventory, not a feature count. It covers the 17 destinations in [Page](../src/model.rs#L146), the eight variants of [Dialog](../src/model.rs#L1146) and additional ways into the UI. A route, action or translated string in source does not prove that the control ships, is reachable, or returns data.
+This is a test inventory, not a feature count. It covers the 19 destinations in [Page](../src/model.rs#L157), the eight variants of [Dialog](../src/model.rs#L1214) and additional ways into the UI. A route, action or translated string in source does not prove that the control ships, is reachable, or returns data.
 
-**Observed** uses the supplied Desktop captures and comparisons in the roadmap. **Check** means the official interaction, Spotirust behavior or both need a matching run. **Conditional** means that access, content, OS or build affects visibility. An absent control in one capture is insufficient evidence of removal. This inventory does not establish coverage of undisclosed experiments.
+**Demo** describes a route exercised with fixtures in the development build. **Observed** uses the supplied Desktop captures and comparisons in the roadmap. **Check** means the official interaction, Spotirust behavior or both need a matching run. **Conditional** means that access, content, OS or build affects visibility. An absent control in one capture is insufficient evidence of removal. This inventory does not establish coverage of undisclosed experiments.
 
 ## Destinations
 
@@ -29,6 +29,8 @@ Source names refer to [src/ui](../src/ui/) unless qualified. Each row describes 
 | D15 | Radio · model.rs Page::Radio, radio.rs | **Check** enter from a track, playlist, album and artist. Compare seed identity, saving, repeated items, unavailable stations and source restoration. |
 | D16 | Queue · queue.rs | **Observed** Desktop retained Queue while showing lyrics in the center. Compare full page and panel, Queue and Recents tabs, current item, user-added vs context rows, reorder, clear, save as playlist and history refresh. |
 | D17 | Settings · settings.rs | **Check** search a translated term, expand details, change theme and restore defaults. Compare search scope, section order, disabled reasons, restart hints and no results. Audit groups below separately. |
+| D18 | HomeSection · home.rs | **Demo** open Show all from each supported shelf. Check position on Back, empty results, partial grids and focus at the right edge. |
+| D19 | LikedByArtist · collection.rs | **Demo** select the liked card on a narrow or wide artist page. Filter, sort and return to Liked Songs. Verify local row order and playback targets. |
 
 ## Surfaces outside navigation
 

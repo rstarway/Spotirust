@@ -27,6 +27,11 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Collapse playlist search when empty and unfocused. Add a local sort menu including artist, date, duration and a return to custom order.
 - [x] Use supplied landscape art where its dimensions are known. Keep square artwork for the cover viewer. Hide incomplete running times.
 - [x] Measure both playlist layouts at 1500 × 900 and 3840 × 2160 and check window cache and GPU release.
+- [x] Open the track menu and cover from Now Playing. Keep the source link separate from the album and expose follow controls for listed artists.
+- [x] Limit wrapped preview lyrics to four lines. Retry an unavailable preview after reconnection, including when the panel was hidden.
+- [x] Keep episode progress clear of the menu and show the actual save or remove action. Test both episode views with 5,000 entries.
+- [x] Reset the search filter when selecting a browse category. Preserve pending library removals across concurrent reads.
+- [x] Apply audiobook filtering to the podcast grid. Leave unresolved shows visible and eligible for a new check on the next shelf read.
 - [ ] Check the same layouts on mixed-DPI displays and measure input latency, frame times and memory with the packaged build.
 - [x] Run isolated in-place upgrades with the released Beta 1, Beta 2 and Beta 2.1 executables. Verify unchanged files on a blocked attempt and a successful retry after unlocking.
 - [ ] Verify a signed update and relaunch from a running installation on a disposable account, then repeat with two builds that support the tray exit request.

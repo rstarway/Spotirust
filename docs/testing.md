@@ -474,9 +474,15 @@ Publish the four files in `signed` without renaming them under the exact tag `v<
 
 ### Playlist controls and artwork
 
-Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner` for the editorial fixture. Omit the show flag for the same playlist with a square cover. The preview tool also accepts `playlist-banner`. The landscape artwork is a test image. Its presence does not establish that Spotify supplies a photo for a particular playlist.
+Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner` for the editorial fixture. Omit the show flag for the same playlist with a square cover. The preview tool also accepts `playlist-banner`. The landscape artwork is a test image. Its presence does not establish that Spotify supplies a photo for a particular playlist. Compare image dimensions from the same playlist and snapshot. A named size by itself is insufficient. In one library sample the 60-pixel hint referred to a 64 × 64 file and an unsized image measured 640 × 640.
 
 1. Compare 1196 × 900 and 2316 × 1370 at 100% zoom with both side panels open. Check the owner, save count, contributors and running time. Follow the owner link, go back and enlarge the small cover beside Play.
 2. Select the magnifier, type an artist and press Escape. Check that the entire playlist returns. Sort by Artist, reverse direction, then choose Custom order. Check the order again after navigating away and back.
 3. At 1024 × 738, verify the square layout and the compact sort button with search active. Repeat with long translated labels, the light theme and a missing track.
 4. For performance comparisons, use the same warmed artwork directory and window size. The probe checks the visible page, loaded artwork, row cache, background release and renderer. A missing banner texture fails the banner comparison. The first demo song was added 30 seconds ago, so its label changes once a second during the first half minute.
+
+### Now Playing and episode rows
+
+Use a Windows demo build with `--demo-page artist:art0 --demo-show now-credits --demo-size 1500x960`. The paused fixture supplies five artists and synchronized sample lyrics. Try the source title, album link, track menu and cover viewer separately. Check the first and last artist links, follow states and the next lyric line. Repeat with `--demo-show now-credits,light` at 1520 × 1660.
+
+At 1024 × 738 use `--demo-page episodes`, then `--demo-page show:sh0`. Keep the right panel open. Open the menu on the second episode. The progress bar must end before the menu and a saved episode must offer removal. The episode title, play button and menu must remain independent. Compare the [episode list measurements](performance.md#episode-list-rendering) before changing row virtualization.

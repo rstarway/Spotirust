@@ -15,9 +15,11 @@ The comparison tables describe the published baseline. [The next beta checklist]
 | Catalog | The seven failures from the follow-up audit now have permanent tests. Search categories fail independently. Refreshes retain valid rows and reject stale responses. | Cold-cache behavior on a live account with partial results or quota errors. |
 | Setup | The installer checks the target before replacing files. Compatible installed copies can quit from the tray on request. | A complete signed update and relaunch. Through Beta 2.1 users still need to quit from the tray once. |
 | Home and Now Playing | Responsive shortcuts, a personalized heading, arrow paging, Show all grids, edge fades, a right rail and separate link, save, artist and credits actions. | Paired keyboard, touchpad, mixed-DPI and frame-time checks. |
+| Track details | The source, album, artist links, track menu and cover viewer have separate targets. Credits offer follow controls for named artists. A failed lyric preview can retry after reconnecting. | Compare live contributor roles, tour listings and video availability. The demo supplies track artists and sample lyrics only. |
+| Podcasts | Browse filters follow the selected category. Episode rows reserve menu space and avoid copying whole lists. Refreshes respect pending removals. The podcast grid keeps unclassified shows visible and skips confirmed audiobooks. | Check a partial library on a second account and compare the continuation and offline states. |
 | Artist | A wide banner can show a compact audience count. The exact count remains in About. Popular rows and playback order are prepared once per response. The liked card stacks below Popular on narrow pages. | Live catalog completeness and verified metadata for badges, artist bios and events. |
 | Playlist controls | Search, sort by artist and other columns, ascending and descending order and a reset to custom order. Date comparisons use absolute instants. Unknown dates stay last. | Compare live collaborative playlists, keyboard navigation and very long translations. |
-| Playlist layout | Landscape art with known dimensions can fill the page above the controls. Compact views keep the square cover. The cover viewer uses the square image when available. Timings require a complete set of known durations. | Confirm which live editorial playlists supply a separate photo. A session picture with a named size alone cannot establish its aspect ratio. |
+| Playlist layout | Landscape art with known dimensions can fill the page above the controls. Compact views keep the square cover. The cover viewer uses the square image when available. Timings require a complete set of known durations. | Confirm which live editorial playlists supply a separate photo. One editorial playlist with a wide Desktop header supplied four square files through the saved library. The measured sizes were 64, 300, 640 and 640 pixels per side. Look for an independent photo before changing the layout fallback. |
 | Playlists and profiles | Saves survive a matching snapshot. A profile distinguishes the public total from the number of cards returned and rejects late responses after a revisit. | The profile overview provides up to 100 cards. Only a source with a real continuation gets a Load more action. Dedicated landscape playlist art is still unverified. |
 
 ## Latest review
@@ -96,15 +98,17 @@ The reference set includes two 2560 × 1440 captures and a live Russian-language
 
 ### 5 · Remaining destinations and capabilities
 
-The inventory follows all 17 variants of `src/model.rs::Page`. A source review establishes available code paths. It does not certify a live match.
+The inventory follows all 19 variants of `src/model.rs::Page`. A source review establishes available code paths. It does not certify a live match.
 
 | Route | Evidence | Review or remaining work |
 | --- | --- | --- |
 | Home | Paired | Responsive shortcuts, personalized headings, Show all, visible browse filters |
+| HomeSection | Demo | Open Made for You, Top Mixes, Recent and Top Artists as grids. Check keyboard focus and the return position. |
 | TopSongs | Source | Compare profile top tracks, time range and private listening history boundaries |
 | NewReleases | Source | Compare notification feed versus followed-artist releases, dates, partial failures and track links |
 | Search | Source and reference Browse | Compare category navigation, results, recent queries and people search availability |
 | LikedSongs | Paired | Reference included user avatar, total time and a scrollable mood/genre row. Verify external saves and removals, partial caches and sort order |
+| LikedByArtist | Demo | Compare the local search, sorting and playback order with the full Liked Songs view. |
 | Albums | Source | Review library grid, sort, filter, empty and saved-state transitions |
 | Artists | Source | Review followed artist grid, unfollow feedback and return from detail |
 | Podcasts | Source and live observations of different entry points | Separate podcast discovery from followed shows. Verify Home and Browse independently |
