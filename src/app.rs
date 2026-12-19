@@ -33822,6 +33822,7 @@ mod tests {
             artist_profile: crate::session_reads::ArtistProfile {
                 verified: true,
                 biography: Some("Short biography".into()),
+                ..Default::default()
             },
             ..Default::default()
         };

@@ -1,6 +1,6 @@
 //! The artist page.
 
-use crate::api::models::{Artist, pick_image};
+use crate::api::models::{Album, Artist, pick_image};
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
 use crate::model::{Action, DiscographyFilter, Loadable, Page};
@@ -144,153 +144,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
                 ui.add_space(32.0);
             }
 
-            // Discography.
-            widgets::shelf_heading(ui, &palette, &gettext(locale, "Discography"));
-            ui.add_space(6.0);
-            let labels: Vec<_> = DiscographyFilter::ALL
-                .iter()
-                .map(|f| (*f, f.label(locale)))
-                .collect();
-            let options: Vec<(DiscographyFilter, &str)> = labels
-                .iter()
-                .map(|(filter, label)| (*filter, label.as_ref()))
-                .collect();
-            if let Some(filter) = widgets::chips(ui, &palette, &options, page.filter) {
-                app.actions.push(Action::SetDiscographyFilter {
-                    artist_id: id.to_string(),
-                    filter,
-                });
-            }
-            ui.add_space(10.0);
-            // Reserve the previous list's height while a new category loads.
-            // Its cards disappear immediately so they always match the chip.
             let playing_context = app.playing_context_uri();
             let card_art = app.art_px(widgets::CARD_ART);
-            let list = page.albums.get(page.filter.groups());
-            let loading = list.is_none_or(|list| !list.loaded_once && list.error.is_none());
-            let previous = page.view.discography_size;
-            let discography = ui.scope(|ui| {
-                if loading {
-                    ui.set_min_height(previous.map_or(0.0, |(height, _)| height));
-                }
-                match list {
-                    Some(list) if !loading => {
-                        let albums = page.view.albums(
-                            page.filter.groups(),
-                            list.revision,
-                            list.items.iter().map(|album| album.name.as_str()),
-                        );
-                        widgets::grid(ui, |ui| {
-                            for &index in albums {
-                                let album = &list.items[index];
-                                let subtitle = format!(
-                                    "{} • {}",
-                                    album.year().unwrap_or(""),
-                                    app.album_kind_label(album)
-                                );
-                                let context_here =
-                                    playing_context.as_deref() == Some(album.uri.as_str());
-                                let playing_here = context_here && app.believed_playing();
-                                let card = widgets::card(
-                                    ui,
-                                    app,
-                                    pick_image(&album.images, card_art),
-                                    &album.name,
-                                    subtitle.trim_start_matches(" • "),
-                                    widgets::CardCover::square(playing_here),
-                                );
-                                if card.play {
-                                    if context_here {
-                                        app.actions.push(Action::TogglePlay);
-                                    } else {
-                                        app.actions.push(Action::PlayContext {
-                                            uri: album.uri.clone(),
-                                            offset_uri: None,
-                                            offset_index: None,
-                                        });
-                                    }
-                                }
-                                if card.clicked {
-                                    app.actions
-                                        .push(Action::Open(Page::Album(album.id.clone())));
-                                }
-                                super::card_menu::show(
-                                    ui,
-                                    &card.response,
-                                    ("discography-menu", &album.uri),
-                                    |ui| {
-                                        widgets::context_menu_items(
-                                            ui,
-                                            app,
-                                            &album.uri,
-                                            &album.name,
-                                            None,
-                                        )
-                                    },
-                                );
-                            }
-                        });
-                        if list.loading {
-                            widgets::loading_row(ui, &palette, app.locale);
-                        } else if let Some(error) = &list.error {
-                            let error = error.clone();
-                            widgets::error_row(ui, app, &error, None);
-                            if list.can_load_more()
-                                && theme::soft_button(
-                                    ui,
-                                    &palette,
-                                    None,
-                                    &gettext(locale, "Retry"),
-                                    false,
-                                )
-                                .clicked()
-                            {
-                                app.actions
-                                    .push(Action::LoadMoreArtistAlbums(id.to_string()));
-                            }
-                        } else if list.items.is_empty() {
-                            theme::subtle(
-                                ui,
-                                &palette,
-                                &gettext(locale, "Nothing in this category."),
-                            );
-                        } else if list.can_load_more() {
-                            ui.add_space(8.0);
-                            if theme::soft_button(
-                                ui,
-                                &palette,
-                                None,
-                                &gettext(locale, "Load more"),
-                                false,
-                            )
-                            .clicked()
-                            {
-                                app.actions
-                                    .push(Action::LoadMoreArtistAlbums(id.to_string()));
-                            }
-                        }
-                        albums.len()
-                    }
-                    _ => {
-                        let count = previous.map_or(6, |(_, count)| count.max(1));
-                        widgets::grid(ui, |ui| {
-                            widgets::skeleton_cards_filling(
-                                ui,
-                                &palette,
-                                app.locale,
-                                count,
-                                false,
-                                previous.map_or(0.0, |(height, _)| height),
-                            )
-                        });
-                        count
-                    }
-                }
-            });
-            if !loading {
-                page.view.discography_size =
-                    Some((discography.response.rect.height(), discography.inner));
-            }
+            discography(
+                app,
+                ui,
+                artist,
+                playing_context.as_deref(),
+                page.filter,
+                &page.albums,
+                &mut page.view,
+            );
             ui.add_space(20.0);
 
             // Related.
@@ -400,6 +264,254 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
         }
     }
     app.artist_pages.insert(id.to_string(), page);
+}
+
+fn release_card(
+    ui: &mut egui::Ui,
+    app: &mut App,
+    album: &Album,
+    playing_context: Option<&str>,
+    layout: widgets::CardLayout,
+) {
+    let year = album.year().unwrap_or_default();
+    let subtitle = if album.album_group.is_none() && album.album_type.is_none() {
+        year.to_owned()
+    } else {
+        format!("{year} • {}", app.album_kind_label(album))
+    };
+    let context_here = playing_context == Some(album.uri.as_str());
+    let playing_here = context_here && app.believed_playing();
+    let card = widgets::sized_card(
+        ui,
+        app,
+        pick_image(&album.images, app.art_px(layout.art())),
+        &album.name,
+        subtitle.trim_start_matches(" • "),
+        widgets::CardCover::square(playing_here),
+        layout,
+    );
+    if card.play {
+        if context_here {
+            app.actions.push(Action::TogglePlay);
+        } else {
+            app.actions.push(Action::PlayContext {
+                uri: album.uri.clone(),
+                offset_uri: None,
+                offset_index: None,
+            });
+        }
+    }
+    if card.clicked {
+        app.actions
+            .push(Action::Open(Page::Album(album.id.clone())));
+    }
+    super::card_menu::show(ui, &card.response, ("discography-menu", &album.uri), |ui| {
+        widgets::context_menu_items(ui, app, &album.uri, &album.name, None)
+    });
+}
+
+fn discography(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    artist: &Artist,
+    playing_context: Option<&str>,
+    filter: DiscographyFilter,
+    lists: &std::collections::HashMap<String, crate::model::PagedList<Album>>,
+    view: &mut crate::artist_view::ArtistView,
+) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let id = artist.id.as_str();
+    let ranked = app
+        .artist_profile(&artist.uri)
+        .filter(|profile| !profile.ranked_releases.is_empty())
+        .map(|profile| profile.ranked_releases.clone());
+    let expanded = view.expanded_releases;
+    let heading = if expanded {
+        gettext(locale, "Discography")
+    } else {
+        gettext(locale, "Music")
+    };
+    let toggle = if expanded {
+        gettext(locale, "Show less")
+    } else {
+        gettext(locale, "Show all")
+    };
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            widgets::shelf_heading(ui, &palette, &heading);
+        },
+        |ui| {
+            let button = theme::link(
+                ui,
+                toggle.as_ref(),
+                theme::semibold(13.0),
+                palette.secondary,
+            );
+            button.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Link, true, format!("{toggle} — {heading}"))
+            });
+            if button.clicked() {
+                view.expanded_releases = !expanded;
+                view.discography_size = None;
+            }
+        },
+    );
+    ui.add_space(6.0);
+    // Keep an active compilation or guest appearance filter reachable on collapse.
+    let categories = if expanded
+        || matches!(
+            filter,
+            DiscographyFilter::Compilations | DiscographyFilter::AppearsOn
+        ) {
+        &DiscographyFilter::ALL[..]
+    } else {
+        &DiscographyFilter::ALL[..3]
+    };
+    let labels: Vec<_> = categories
+        .iter()
+        .map(|&f| {
+            let label = if !expanded && ranked.is_some() && f == DiscographyFilter::All {
+                gettext(locale, "Popular releases")
+            } else {
+                f.label(locale)
+            };
+            (f, label)
+        })
+        .collect();
+    let options: Vec<_> = labels
+        .iter()
+        .map(|(f, label)| (*f, label.as_ref()))
+        .collect();
+    if let Some(selected) = widgets::chips(ui, &palette, &options, filter)
+        && selected != filter
+    {
+        app.actions.push(Action::SetDiscographyFilter {
+            artist_id: id.to_string(),
+            filter: selected,
+        });
+    }
+    ui.add_space(10.0);
+    if !expanded
+        && filter == DiscographyFilter::All
+        && let Some(ranked) = ranked
+    {
+        let row = ui.scope(|ui| {
+            widgets::paged_cards(
+                ui,
+                &palette,
+                locale,
+                "artist-releases",
+                Some(egui::Id::unique(("artist-release-owner", id, "ranked"))),
+                |ui, layout| {
+                    for album in ranked.iter() {
+                        release_card(ui, app, album, playing_context, layout);
+                    }
+                },
+            );
+        });
+        view.discography_size = Some((row.response.rect.height(), ranked.len()));
+        return;
+    }
+    let list = lists.get(filter.groups());
+    let loading = list.is_none_or(|list| !list.loaded_once && list.error.is_none());
+    let previous = view.discography_size;
+    let discography = ui.scope(|ui| {
+        if loading {
+            ui.set_min_height(previous.map_or(0.0, |(height, _)| height));
+        }
+        match list {
+            Some(list) if !loading => {
+                let albums = view.albums(
+                    filter.groups(),
+                    list.revision,
+                    list.items.iter().map(|album| album.name.as_str()),
+                );
+                // Keep the overview cheap when a user collapses a long paginated grid.
+                let albums = if expanded {
+                    albums
+                } else {
+                    &albums[..albums.len().min(10)]
+                };
+                let cards = |ui: &mut egui::Ui, layout: widgets::CardLayout| {
+                    for &index in albums {
+                        release_card(ui, app, &list.items[index], playing_context, layout);
+                    }
+                };
+                if !albums.is_empty() {
+                    if expanded {
+                        widgets::CardLayout::section_grid(ui, cards);
+                    } else {
+                        widgets::paged_cards(
+                            ui,
+                            &palette,
+                            locale,
+                            "artist-releases",
+                            Some(egui::Id::unique((
+                                "artist-release-owner",
+                                id,
+                                filter.groups(),
+                            ))),
+                            cards,
+                        );
+                    }
+                }
+                if list.loading {
+                    widgets::loading_row(ui, &palette, app.locale);
+                } else if let Some(error) = &list.error {
+                    let error = error.clone();
+                    widgets::error_row(ui, app, &error, None);
+                    if list.can_load_more()
+                        && theme::soft_button(ui, &palette, None, &gettext(locale, "Retry"), false)
+                            .clicked()
+                    {
+                        app.actions
+                            .push(Action::LoadMoreArtistAlbums(id.to_string()));
+                    }
+                } else if list.items.is_empty() {
+                    theme::subtle(ui, &palette, &gettext(locale, "Nothing in this category."));
+                } else if expanded && list.can_load_more() {
+                    ui.add_space(8.0);
+                    if theme::soft_button(ui, &palette, None, &gettext(locale, "Load more"), false)
+                        .clicked()
+                    {
+                        app.actions
+                            .push(Action::LoadMoreArtistAlbums(id.to_string()));
+                    }
+                }
+                albums.len()
+            }
+            _ => {
+                let count = previous.map_or(6, |(_, count)| count.max(1));
+
+                if !expanded {
+                    let cols = (ui.available_width()
+                        / widgets::CardLayout::home(ui.available_width()).width())
+                    .floor()
+                    .max(1.0) as usize;
+                    ui.horizontal(|ui| {
+                        widgets::skeleton_cards(ui, &palette, locale, cols.min(count), false)
+                    });
+                } else {
+                    widgets::grid(ui, |ui| {
+                        widgets::skeleton_cards_filling(
+                            ui,
+                            &palette,
+                            locale,
+                            count,
+                            false,
+                            previous.map_or(0.0, |(height, _)| height),
+                        )
+                    });
+                }
+                count
+            }
+        }
+    });
+    if !loading {
+        view.discography_size = Some((discography.response.rect.height(), discography.inner));
+    }
 }
 
 fn upcoming_release(
@@ -521,7 +633,7 @@ fn artist_hero(
         egui::pos2(alloc_rect.right() + pad, alloc_rect.bottom()),
     );
     if is_wide_banner {
-        widgets::paint_banner(app, ui, rect, url, Icon::User, wash);
+        widgets::paint_banner(app, ui, rect, url, widgets::Banner::Artist, wash);
     }
 
     // Portraits share the page gradient so the color continues behind the actions.

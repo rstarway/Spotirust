@@ -330,14 +330,23 @@ pub(super) fn banner_height(ui: &Ui, minimum: f32) -> f32 {
     (width * 0.33 - 12.0).max(minimum).min(height_limit)
 }
 
+pub(super) enum Banner {
+    Artist,
+    Playlist,
+}
+
 pub(super) fn paint_banner(
     app: &App,
     ui: &Ui,
     rect: Rect,
     url: Option<&str>,
-    fallback: Icon,
+    banner: Banner,
     wash: Option<super::Wash>,
 ) {
+    let fallback = match banner {
+        Banner::Artist => Icon::User,
+        Banner::Playlist => Icon::Music,
+    };
     let rect = rect
         .with_min_x(ui.clip_rect().left())
         .with_max_x(ui.clip_rect().right());
@@ -362,8 +371,8 @@ pub(super) fn paint_banner(
         Color32::from_black_alpha(204),
     );
 
-    // Resolve partially transparent animation frames against the panel so
-    // the photo and the controls share the exact same opaque edge color.
+    // Artist photos end at a sharp edge. The colored wash starts below
+    // the photograph. Only playlist artwork blends into that wash.
     let panel = app.palette.panel;
     let (top, bottom) = wash.unwrap_or((panel, panel));
     let edge = panel.blend(top.lerp_to_gamma(bottom, 0.5));
@@ -372,7 +381,7 @@ pub(super) fn paint_banner(
     if ui.is_rect_visible(actions) {
         paint_vertical_gradient(ui, actions, edge, base);
     }
-    if ui.is_rect_visible(rect) {
+    if matches!(banner, Banner::Playlist) && ui.is_rect_visible(rect) {
         let reach = if app.palette.dark {
             (rect.height() * 0.32).min(154.0)
         } else {
@@ -3256,7 +3265,6 @@ pub(super) fn home_shelf(
     add_contents: impl FnOnce(&mut Ui, CardLayout),
 ) -> bool {
     let width = ui.available_width();
-    let layout = CardLayout::home(width);
     let font = theme::bold(if width >= WIDE_HOME_MIN {
         24.0
     } else if width >= 500.0 {
@@ -3315,6 +3323,20 @@ pub(super) fn home_shelf(
             .inner
         }
     };
+    paged_cards(ui, palette, locale, id, None, add_contents);
+    clicked
+}
+
+/// A single card row shared by Home and the artist overview.
+pub(super) fn paged_cards(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    id: &str,
+    owner: Option<egui::Id>,
+    add_contents: impl FnOnce(&mut Ui, CardLayout),
+) {
+    let layout = CardLayout::home(ui.available_width());
     // Let the first cover line up with the heading. Use the right gutter for
     // the partial last card without widening the enclosing vertical scroll area.
     let available = ui.available_rect_before_wrap();
@@ -3324,11 +3346,25 @@ pub(super) fn home_shelf(
         .min(ui.clip_rect().right())
         .max(available.right());
     let mut shelf = ui.new_child(UiBuilder::new().id_salt(id).max_rect(bounds));
+    if let Some(owner) = owner {
+        let key = shelf.make_persistent_id("shelf-owner");
+        let pending = shelf.make_persistent_id(("shelf-step", id));
+        let changed = shelf.data_mut(|data| {
+            if data.get_temp::<egui::Id>(key) == Some(owner) {
+                return false;
+            }
+            data.insert_temp(key, owner);
+            data.remove::<f32>(pending);
+            true
+        });
+        if changed {
+            crate::autoscroll::reset(&shelf, id);
+        }
+    }
     shelf_cards(&mut shelf, palette, locale, id, layout, |ui| {
         add_contents(ui, layout)
     });
     ui.advance_cursor_after_rect(available.with_max_y(shelf.min_rect().bottom()));
-    clicked
 }
 
 fn shelf_cards(

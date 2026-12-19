@@ -16,6 +16,14 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: src/ui/artist.rs
+msgid "Popular releases"
+msgstr "Sorties populaires"
+
+#: src/ui/now_playing.rs
+msgid "Record label"
+msgstr "Label"
+
 #: src/ui/artist.rs src/ui/now_playing.rs
 msgid "Verified by Spotify"
 msgstr "Vérifié par Spotify"

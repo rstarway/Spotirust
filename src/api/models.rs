@@ -297,6 +297,7 @@ impl Album {
             .or(self.album_type.as_deref())
             .unwrap_or("album")
         {
+            "single" | "ep" if self.album_type.as_deref() == Some("ep") => "EP".into(),
             "single" => gettext(locale, "Single"),
             "compilation" => gettext(locale, "Compilation"),
             "appears_on" => gettext(locale, "Appears On"),

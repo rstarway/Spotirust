@@ -12,6 +12,17 @@ mod platform;
 
 pub use platform::{Autoscroll, Outcome, lyrics, playlist, row, show};
 
+/// Drop both the scroll animation and pending middle-click movement when
+/// a different list takes over a reusable scroll area.
+pub(crate) fn reset(ui: &egui::Ui, salt: impl egui::AsIdSalt) {
+    let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+    ui.ctx().data_mut(|data| {
+        data.remove::<egui::scroll_area::State>(id);
+        #[cfg(any(windows, target_os = "linux"))]
+        data.remove::<egui::Vec2>(platform::pending_offset_id(id));
+    });
+}
+
 /// Reuse the central panel's two scroll areas. Setting just the offset leaves
 /// kinetic scrolling and animated targets from the previous occupant alive.
 pub(crate) fn show_page<R>(
@@ -22,12 +33,7 @@ pub(crate) fn show_page<R>(
     let salt = ("page", visit.slot);
     let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
     if let Some(offset) = visit.restore {
-        let id = ui.make_persistent_id(egui::IdSalt::new(salt));
-        ui.ctx().data_mut(|data| {
-            data.remove::<egui::scroll_area::State>(id);
-            #[cfg(any(windows, target_os = "linux"))]
-            data.remove::<egui::Vec2>(platform::pending_offset_id(id));
-        });
+        reset(ui, salt);
         area = area.vertical_scroll_offset(offset);
     }
     show(ui, salt, area, egui::Vec2b::new(false, true), contents)

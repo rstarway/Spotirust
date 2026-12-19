@@ -3600,7 +3600,7 @@ fn playlist_banner(
     let height = widgets::banner_height(ui, 335.0);
     let (body, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let rect = body.with_min_y(body.top() - 12.0);
-    widgets::paint_banner(app, ui, rect, Some(url), Icon::Music, wash);
+    widgets::paint_banner(app, ui, rect, Some(url), widgets::Banner::Playlist, wash);
     let mut palette = app.palette;
     palette.text = egui::Color32::WHITE;
     palette.secondary = egui::Color32::from_white_alpha(232);

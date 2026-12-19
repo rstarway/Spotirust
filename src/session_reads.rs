@@ -157,12 +157,107 @@ pub struct ArtistReleases {
     pub preview: bool,
 }
 
+fn overview_album(
+    rel: &serde_json::Value,
+    id: &str,
+    artist_name: &str,
+    group_name: &str,
+) -> Option<Album> {
+    let rel_uri = rel.get("uri")?.as_str()?;
+    let rel_id = rel_uri
+        .strip_prefix("spotify:album:")
+        .filter(|v| crate::link::is_id(v))?;
+    let name = rel.get("name")?.as_str().filter(|v| !v.trim().is_empty())?;
+    let album_type = rel
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .map(|t| t.to_ascii_lowercase())
+        .unwrap_or_else(|| group_name.to_string());
+    let release_date = rel
+        .pointer("/date/isoString")
+        .and_then(serde_json::Value::as_str)
+        .map(|s| s.split('T').next().unwrap_or(s).to_string())
+        .or_else(|| {
+            rel.pointer("/date/year")
+                .and_then(serde_json::Value::as_u64)
+                .map(|y| y.to_string())
+        });
+    let images: Vec<Image> = rel
+        .pointer("/coverArt/sources")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|src| {
+            Some(Image {
+                url: src.get("url")?.as_str()?.to_string(),
+                width: src
+                    .get("width")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok()),
+                height: src
+                    .get("height")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok()),
+            })
+        })
+        .collect();
+    let total_tracks = rel
+        .pointer("/tracks/totalCount")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .unwrap_or(0);
+    Some(Album {
+        id: rel_id.to_string(),
+        uri: rel_uri.to_string(),
+        name: name.to_string(),
+        album_type: (!album_type.is_empty()).then_some(album_type),
+        album_group: (!group_name.is_empty()).then(|| group_name.to_string()),
+        release_date,
+        total_tracks: Some(total_tracks),
+        artists: vec![ArtistRef {
+            id: Some(id.to_string()),
+            uri: Some(format!("spotify:artist:{id}")),
+            name: artist_name.to_owned(),
+        }],
+        images,
+        ..Default::default()
+    })
+}
+
+/// Keep Spotify's order. Date-sorted catalog pages are a separate view.
+fn ranked_releases(artist: &serde_json::Value, id: &str) -> std::sync::Arc<[Album]> {
+    let name = artist
+        .pointer("/profile/name")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default();
+    let mut seen = std::collections::HashSet::new();
+    artist
+        .pointer("/discography/popularReleasesAlbums/items")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|release| {
+            let kind = release
+                .get("type")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let group = if kind.eq_ignore_ascii_case("ep") {
+                "single"
+            } else {
+                ""
+            };
+            let album = overview_album(release, id, name, group)?;
+            seen.insert(album.id.clone()).then_some(album)
+        })
+        .take(10)
+        .collect()
+}
+
 fn parse_artist_releases(
     body: &serde_json::Value,
     id: &str,
     groups: &str,
 ) -> Result<ArtistReleases, Failure> {
-    let uri = format!("spotify:artist:{id}");
     let artist_name = body
         .pointer("/data/artistUnion/profile/name")
         .and_then(serde_json::Value::as_str)
@@ -207,82 +302,13 @@ fn parse_artist_releases(
             let releases = releases.map_or(std::slice::from_ref(entry), Vec::as_slice);
             preview |= releases.is_empty();
             for rel in releases {
-                let Some(rel_uri) = rel.get("uri").and_then(serde_json::Value::as_str) else {
+                let Some(album) = overview_album(rel, id, artist_name, group_name) else {
                     preview = true;
                     continue;
                 };
-                let Some(rel_id) = rel_uri
-                    .strip_prefix("spotify:album:")
-                    .filter(|v| !v.is_empty() && v.bytes().all(|c| c.is_ascii_alphanumeric()))
-                else {
-                    preview = true;
-                    continue;
-                };
-                let Some(name) = rel
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|v| !v.trim().is_empty())
-                else {
-                    preview = true;
-                    continue;
-                };
-                if !seen.insert(rel_id) {
-                    continue;
+                if seen.insert(album.id.clone()) {
+                    items.push(album);
                 }
-                let album_type = rel
-                    .get("type")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|t| t.to_ascii_lowercase())
-                    .unwrap_or_else(|| group_name.to_string());
-                let release_date = rel
-                    .pointer("/date/isoString")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s.split('T').next().unwrap_or(s).to_string())
-                    .or_else(|| {
-                        rel.pointer("/date/year")
-                            .and_then(serde_json::Value::as_u64)
-                            .map(|y| y.to_string())
-                    });
-                let images: Vec<Image> = rel
-                    .pointer("/coverArt/sources")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|src| {
-                        Some(Image {
-                            url: src.get("url")?.as_str()?.to_string(),
-                            width: src
-                                .get("width")
-                                .and_then(serde_json::Value::as_u64)
-                                .and_then(|v| u32::try_from(v).ok()),
-                            height: src
-                                .get("height")
-                                .and_then(serde_json::Value::as_u64)
-                                .and_then(|v| u32::try_from(v).ok()),
-                        })
-                    })
-                    .collect();
-                let total_tracks = rel
-                    .pointer("/tracks/totalCount")
-                    .and_then(serde_json::Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok())
-                    .unwrap_or(0);
-                items.push(Album {
-                    id: rel_id.to_string(),
-                    uri: rel_uri.to_string(),
-                    name: name.to_string(),
-                    album_type: Some(album_type),
-                    album_group: Some(group_name.to_string()),
-                    release_date,
-                    total_tracks: Some(total_tracks),
-                    artists: vec![ArtistRef {
-                        id: Some(id.to_string()),
-                        uri: Some(uri.clone()),
-                        name: artist_name.to_owned(),
-                    }],
-                    images,
-                    ..Default::default()
-                });
             }
         }
     }
@@ -572,6 +598,7 @@ const MAX_PLAY_COUNT_ROWS: usize = 1000;
 pub struct ArtistProfile {
     pub verified: bool,
     pub biography: Option<String>,
+    pub ranked_releases: std::sync::Arc<[Album]>,
 }
 
 fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
@@ -598,6 +625,7 @@ fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
     ArtistProfile {
         verified,
         biography,
+        ..Default::default()
     }
 }
 
@@ -689,6 +717,9 @@ pub async fn page_metadata(
                 "Spotify returned a different artist"
             );
             profile = artist_profile(artist);
+            if let Some(id) = uri.strip_prefix("spotify:artist:") {
+                profile.ranked_releases = ranked_releases(artist, id);
+            }
             upcoming = upcoming_release(artist);
             if let Some(top) = artist
                 .pointer("/discography/topTracks")
@@ -2487,6 +2518,40 @@ mod tests {
         assert!(super::upcoming_release(&artist).is_some());
         assert!(super::upcoming_release(&serde_json::json!({"preRelease": "odd"})).is_none());
         assert!(super::upcoming_release(&serde_json::json!({})).is_none());
+    }
+
+    #[test]
+    fn ranked_releases_keep_spotify_order_and_never_promote_the_latest_album() {
+        let releases: Vec<_> = (0..15)
+            .map(|i| {
+                serde_json::json!({
+                    "uri": format!("spotify:album:a{i}"), "name":"Same title", "type":"ALBUM",
+                    "date":{"year":2000+i}
+                })
+            })
+            .collect();
+        let mut artist = serde_json::json!({"discography":{"latest":releases[14]}});
+        assert!(super::ranked_releases(&artist, "a").is_empty());
+        let mut entries = vec![
+            serde_json::Value::Null,
+            serde_json::json!({"uri":"spotify:track:t","name":"wrong","type":"ALBUM"}),
+            releases[0].clone(),
+        ];
+        entries.extend(releases);
+        artist["discography"]["popularReleasesAlbums"] = serde_json::json!({"items":entries});
+        let parsed = super::ranked_releases(&artist, "a");
+        assert_eq!(parsed.len(), 10);
+        assert_eq!(parsed[0].id, "a0");
+        assert_eq!(parsed[1].id, "a1");
+        assert_eq!(parsed[9].year(), Some("2009"));
+        artist["discography"]["popularReleasesAlbums"]["items"] = serde_json::json!([
+            {"uri":"spotify:album:one","name":"First","type":"EP"},
+            {"uri":"spotify:album:two","name":"Second"}
+        ]);
+        let parsed = super::ranked_releases(&artist, "a");
+        assert!(parsed[0].is_single_release());
+        assert_eq!(parsed[0].kind_label(crate::i18n::Locale::English), "EP");
+        assert!(parsed[1].album_type.is_none());
     }
 
     #[test]

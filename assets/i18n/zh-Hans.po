@@ -16,6 +16,14 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/artist.rs
+msgid "Popular releases"
+msgstr "热门发行作品"
+
+#: src/ui/now_playing.rs
+msgid "Record label"
+msgstr "唱片公司"
+
 #: src/ui/artist.rs src/ui/now_playing.rs
 msgid "Verified by Spotify"
 msgstr "Spotify 认证"

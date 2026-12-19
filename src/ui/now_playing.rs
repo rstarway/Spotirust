@@ -272,7 +272,8 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
 
 /// Keep the source separate from the current item. A song in a playlist
 /// links to its playlist here and to its album from the artwork below.
-fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: bool) {
+fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: bool) -> bool {
+    let mut reveal_credits = false;
     let palette = app.palette;
     let locale = app.locale;
     let context = app.playing_from();
@@ -331,6 +332,23 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
                 if let Some(item) = app.playable_for(now) {
                     let context = app.editable_context_playlist();
                     widgets::item_menu(menu, app, &item, context.as_ref(), None);
+                    widgets::menu_separator(menu, &palette);
+                    if widgets::menu_item(
+                        menu,
+                        &palette,
+                        Some(Icon::Mic),
+                        &gettext(locale, "Show the lyrics"),
+                    ) {
+                        app.actions.push(Action::ToggleLyricsPanel);
+                    }
+                    if !now.artists.is_empty() || !now.album_name.is_empty() {
+                        reveal_credits = widgets::menu_item(
+                            menu,
+                            &palette,
+                            Some(Icon::Info),
+                            &gettext(locale, "Credits"),
+                        );
+                    }
                 }
             });
         }
@@ -345,6 +363,7 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
                 }));
         }
     });
+    reveal_credits
 }
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
@@ -413,7 +432,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 content.set_clip_rect(ui.clip_rect().intersect(bounds));
                 let ui = &mut content;
 
-                panel_header(app, ui, &now, changed);
+                let reveal_credits = panel_header(app, ui, &now, changed);
                 ui.add_space(14.0);
 
                 egui::ScrollArea::vertical()
@@ -484,7 +503,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             );
                         }
 
-                        credits_card(app, ui, &now);
+                        credits_card(app, ui, &now, reveal_credits);
 
                         next_in_queue_card(app, ui);
 
@@ -864,7 +883,30 @@ fn about_artist_card(
     }
 }
 
-fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) {
+// Do not scan the library or fetch an album every time a track changes.
+fn credit_album<'a>(app: &'a App, now: &NowPlaying) -> Option<&'a crate::api::models::Album> {
+    let id = now.album_id.as_deref().filter(|id| !id.is_empty())?;
+    let page = app.album_pages.get(id).and_then(|page| page.album.get());
+    let track = now
+        .id
+        .as_ref()
+        .and_then(|key| app.track_cache.get(key))
+        .and_then(|t| t.album.as_ref());
+    let remote = app.remote.as_ref().and_then(|r| match &r.state.item {
+        Some(crate::api::models::PlayableItem::Track(t)) if t.uri == now.uri => t.album.as_ref(),
+        _ => None,
+    });
+    [page, track, remote]
+        .into_iter()
+        .flatten()
+        .filter(|a| a.id == id)
+        .max_by_key(|album| {
+            u8::from(album.label.as_deref().is_some_and(|s| !s.trim().is_empty()))
+                + u8::from(album.copyrights.iter().any(|c| !c.text.trim().is_empty()))
+        })
+}
+
+fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool) {
     if now.is_episode || (now.artists.is_empty() && now.album_name.is_empty()) {
         return;
     }
@@ -872,7 +914,23 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
     let locale = app.locale;
     let title = gettext(locale, "Credits");
     let expanded_id = ui.make_persistent_id("now-credits-expanded");
-    let mut expanded = now.artists.len() > 3
+    let expandable = now.artists.len() > 3
+        || credit_album(app, now).is_some_and(|album| {
+            album.label.as_deref().is_some_and(|s| !s.trim().is_empty())
+                || album.copyrights.iter().any(|c| !c.text.trim().is_empty())
+        });
+    if reveal {
+        let start = ui.next_widget_position();
+        ui.scroll_to_rect_animation(
+            Rect::from_min_size(start, Vec2::splat(1.0)),
+            Some(Align::Min),
+            crate::motion::scroll(ui.ctx(), 0.23),
+        );
+        if expandable {
+            ui.data_mut(|data| data.insert_temp(expanded_id, now.uri.clone()));
+        }
+    }
+    let mut expanded = expandable
         && ui
             .data(|data| data.get_temp::<String>(expanded_id).as_deref() == Some(now.uri.as_str()));
     let main_artist_role = gettext(locale, "Main Artist");
@@ -892,7 +950,7 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
                     theme::text(ui, title, theme::bold(16.0), palette.text);
                 },
                 |ui| {
-                    if now.artists.len() > 3 {
+                    if expandable {
                         let label = if expanded {
                             gettext(locale, "Show less")
                         } else {
@@ -973,6 +1031,43 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
                     theme::text(ui, album_role, theme::regular(12.0), palette.secondary);
                 });
             }
+            if expanded && let Some(album) = credit_album(app, now) {
+                if let Some(label) = album
+                    .label
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        theme::text(ui, label, theme::medium(14.0), palette.text);
+                        theme::text(
+                            ui,
+                            gettext(locale, "Record label"),
+                            theme::regular(13.5),
+                            palette.secondary,
+                        );
+                    });
+                }
+                for notice in &album.copyrights {
+                    let text = notice.text.trim();
+                    if !text.is_empty() {
+                        let galley = widgets::ellipsized(
+                            ui,
+                            text,
+                            theme::regular(12.5),
+                            palette.secondary,
+                            ui.available_width(),
+                            3,
+                        );
+                        let clipped = galley.elided;
+                        let response = ui.add(egui::Label::new(galley).selectable(true));
+                        if clipped {
+                            response.on_hover_text(text);
+                        }
+                    }
+                }
+            }
         });
 }
 
@@ -991,29 +1086,33 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
         .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            egui::Sides::new().shrink_left().show(
-                ui,
-                |ui| {
-                    theme::text(
-                        ui,
-                        gettext(locale, "Next in queue"),
-                        theme::bold(16.0),
-                        palette.text,
-                    );
-                },
-                |ui| {
-                    if theme::link(
-                        ui,
-                        gettext(locale, "Open queue"),
-                        theme::semibold(12.5),
-                        palette.secondary,
-                    )
-                    .clicked()
-                    {
-                        open_queue = true;
-                    }
-                },
-            );
+            let title = gettext(locale, "Next in queue");
+            let action = gettext(locale, "Open queue");
+            let width = |text: &str, font| {
+                ui.painter()
+                    .layout_no_wrap(text.to_owned(), font, palette.text)
+                    .size()
+                    .x
+            };
+            let compact =
+                width(&title, theme::bold(16.0)) + width(&action, theme::semibold(12.5)) + 16.0
+                    > ui.available_width();
+            let heading = |ui: &mut egui::Ui| {
+                theme::text(ui, title, theme::bold(16.0), palette.text);
+            };
+            let link = |ui: &mut egui::Ui| {
+                theme::link(ui, action, theme::semibold(12.5), palette.secondary).clicked()
+            };
+            open_queue = if compact {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    heading(ui);
+                    link(ui)
+                })
+                .inner
+            } else {
+                egui::Sides::new().shrink_left().show(ui, heading, link).1
+            };
             ui.add_space(10.0);
             let row = ui.horizontal(|ui| {
                 let (art_rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());

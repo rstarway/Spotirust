@@ -1254,6 +1254,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     header_image: Some(image(100)[0].url.clone()),
                     artist_profile: crate::session_reads::ArtistProfile {
                         verified: true,
+                        ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
                         biography: Some("Field recordings from train stations, soft piano loops and live drums come together on the trio’s second album. The band recorded it over two winters in a converted cinema.".into()),
                     },
                     ..Default::default()
@@ -3701,6 +3702,7 @@ mod tests {
                     artist_profile: crate::session_reads::ArtistProfile {
                         verified: true,
                         biography: Some("Short description".into()),
+                        ..Default::default()
                     },
                     header_image: banner.then(|| image(100)[0].url.clone()),
                     play_counts: std::collections::HashMap::from([(id.clone(), 46_773_588)]),
@@ -3790,11 +3792,10 @@ mod tests {
             assert_eq!(gradient.width(), width);
             assert_eq!(gradient.height(), 170.0);
             assert!(
-                out.shapes.iter().any(|s| matches!(&s.shape,
-                egui::Shape::Mesh(mesh) if mesh.calc_bounds().bottom() == gradient.top()
-                && mesh.vertices.first().is_some_and(|v| v.color == egui::Color32::TRANSPARENT)
-                && mesh.vertices.last().is_some_and(|v| v.color == mid))),
-                "the photo must fade to the same color as the controls"
+                !out.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Mesh(mesh) if mesh.calc_bounds().top() < gradient.top()
+                && mesh.vertices.iter().any(|v| v.color == mid))),
+                "the action tint must never extend onto the artist photograph"
             );
         }
         app.backend.shutdown();
@@ -4006,6 +4007,30 @@ mod tests {
             assert!(
                 matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &artist(1).uri)
             );
+            click(&mut app, "More · Now playing", Role::Button);
+            let menu = draw(&mut app, vec![]);
+            let id = accessible_node(&menu, "Credits", Role::Button);
+            let bounds = menu
+                .nodes
+                .iter()
+                .find(|(n, _)| *n == id)
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap();
+            let at = egui::pos2(
+                (bounds.x0 + bounds.x1) as f32 * 0.5,
+                (bounds.y0 + bounds.y1) as f32 * 0.5,
+            );
+            draw(&mut app, pointer_click(at, egui::PointerButton::Primary));
+            let revealed = draw(&mut app, vec![]);
+            accessible_node(&revealed, "Show less", Role::Link);
+            assert!(
+                revealed.nodes.iter().any(
+                    |(_, n)| n.label() == Some("Ninja Tune") || n.value() == Some("Ninja Tune")
+                )
+            );
+            click(&mut app, "Show less", Role::Link);
             click(&mut app, "Show all", Role::Link);
             assert!(app.actions.is_empty());
             click(&mut app, &artist(4).name, Role::Link);
@@ -4015,6 +4040,8 @@ mod tests {
             click(&mut app, "More · Now playing", Role::Button);
             let menu = draw(&mut app, vec![]);
             accessible_node(&menu, "Add to queue", Role::Button);
+            accessible_node(&menu, "Show the lyrics", Role::Button);
+            accessible_node(&menu, "Credits", Role::Button);
             assert!(app.actions.is_empty());
             app.remote.as_mut().unwrap().state.item = Some(PlayableItem::Track(track(1)));
             let switched = draw(&mut app, vec![]);
@@ -10560,6 +10587,61 @@ mod tests {
     }
 
     #[test]
+    fn artist_music_shelf_switches_between_ranking_and_catalog_without_refetching() {
+        let (ctx, mut app) = accessible_app("ranked-discography");
+        app.locale = crate::i18n::Locale::English;
+        fn view(app: &mut App, ui: &mut egui::Ui) {
+            crate::ui::artist::show(app, ui, "art0", None);
+        }
+        let mut sample = album(0);
+        sample.name = "Ranked first".into();
+        app.demo_artist_metadata(
+            artist(0).uri,
+            crate::session_reads::PageMetadata {
+                artist_profile: crate::session_reads::ArtistProfile {
+                    ranked_releases: vec![sample, album(1)].into(),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        );
+        let draw = |app: &mut App, events| view_frame(&ctx, app, events, view);
+        let click = |app: &mut App, label: &str| {
+            let frame = draw(app, vec![]);
+            let pos = sidebar_text(&frame, label).center();
+            app.actions.clear();
+            draw(app, pointer_click(pos, egui::PointerButton::Primary));
+            draw(app, vec![])
+        };
+        draw(&mut app, vec![]);
+        let start = draw(&mut app, vec![]);
+        assert!(start.iter().any(|(s, _)| s == "Popular releases"));
+        assert!(!start.iter().any(|(s, _)| s == "Compilations"));
+        click(&mut app, "Ranked first");
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a,Action::Open(Page::Album(id)) if id=="alb0"))
+        );
+        let expanded = click(&mut app, "Show all");
+        assert!(expanded.iter().any(|(s, _)| s == "Compilations"));
+        assert!(!expanded.iter().any(|(s, _)| s == "Ranked first"));
+        assert!(app.actions.is_empty());
+        let collapsed = click(&mut app, "Show less");
+        assert!(collapsed.iter().any(|(s, _)| s == "Ranked first"));
+        assert!(!collapsed.iter().any(|(s, _)| s == "Compilations"));
+        app.demo_artist_metadata(artist(0).uri, Default::default());
+        let fallback = draw(&mut app, vec![]);
+        assert!(
+            !fallback
+                .iter()
+                .any(|(s, _)| s == "Popular releases" || s == "Ranked first")
+        );
+        assert!(fallback.iter().any(|(s, _)| s == "All"));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn library_and_discography_cards_open_their_own_menus() {
         for (page, section, title, uri, labels) in [
             (
@@ -10585,7 +10667,7 @@ mod tests {
             ),
             (
                 Page::Artist("art0".into()),
-                "Discography",
+                "Music",
                 album(1).name,
                 album(1).uri,
                 vec!["Add to queue", "Shuffle play"],
@@ -17224,6 +17306,11 @@ mod tests {
         } else {
             crate::settings::ThemeChoice::Dark
         };
+        app.artist_pages
+            .get_mut("art0")
+            .unwrap()
+            .view
+            .expanded_releases = true;
         // More than six placeholders can fill: preserving the old height
         // must work for a long discography too.
         let releases: Vec<_> = (0..20)
