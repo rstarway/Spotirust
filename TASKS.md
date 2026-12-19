@@ -1,6 +1,6 @@
 # Spotirust tasks
 
-## Road to the first public Windows release
+## Windows release roadmap
 
 | Stage | Goal | Status |
 | --- | --- | --- |
@@ -11,11 +11,25 @@
 | 5 | Handle Spotify links from Discord and browsers, with reversible Windows integration. | In progress |
 | 6 | Review all screens in Russian and English, in both themes and up to 4K. | In progress |
 | 7 | Audit stability, licensing and release packaging. | In progress |
-| 8 | Publish the approved GitHub release. | Pending verification |
+| 8 | Publish a tested installer, portable build and signed checksums. | Beta 2.1 available · next build in development |
 
-## Before inviting Windows testers
+## Next Windows beta
 
-Keep the full checklist below for regression coverage. These are the remaining end-to-end checks for the first candidate.
+See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, baseline and verification criteria. The changes below are in the source tree. The downloadable Beta 2.1 predates them.
+
+- [x] Stop automatic retries after catalog errors and reject late results on refreshed pages.
+- [x] Check file locks before replacing the Windows client. Test unrelated processes, delayed exit, multiple copies and the no-close option.
+- [x] Page Home shelves with arrows, retain horizontal gestures and adapt shortcut and card sizes to the available space.
+- [x] Add a collapsed Now Playing rail, distinguish the source from the album and separate link, save and artist actions.
+- [x] Open matching saved songs from narrow and wide artist pages. Keep the search, sort order and playback list local to the selected artist.
+- [x] Preserve known playlist saves and show how many public playlists a profile actually loaded.
+- [ ] Check the same layouts on mixed-DPI displays and measure input latency, frame times and memory with the packaged build.
+- [ ] Verify a full in-place upgrade from the published build, then repeat with two builds that support the tray exit request.
+- [ ] Validate an editorial playlist banner source and a reliable continuation for large public profiles. Keep square covers and partial counts where data is missing.
+
+## End-to-end checks before tagging
+
+Repeat these checks on the release candidate.
 
 1. Sign in with a second eligible account on a clean Windows profile. Confirm the library loads, restart and disconnect. Check that the next user cannot see the previous user's data.
 2. Repeat the Discord playlist check from a cold start, then open a non-Spotify link. Verify the destination, one running player and unchanged playback. Repeat after restoring the browser and removing Spotirust.

@@ -92,6 +92,13 @@ Use disposable data for any shortcut that changes the library or signs out. Avoi
 
 ## Development progress after Beta 2.1
 
+The following observations use the offline demo. Reproduce the wide artist layout with `--demo-page artist:art0 --demo-show artist-banner --demo-size 2316x1370 --demo-language ru`. Use `--demo-show light,artist-banner` for the light theme, `--demo-page liked-artist:art0` for the saved subset and `--demo-show profile-preview` for a partial public shelf.
+
+* A 1690-point center panel places the artist title and Popular 24 points from the left. The second column starts at 1065. Below 900 points of usable content the liked card moves under Popular. The action tint starts at the bottom of the actual banner and fades over 170 points. The scroll test checks the mesh at two sizes and an offset of 220.
+* The artist card matches a Spotify ID or, when missing, the credited artist URI. It includes collaborations and excludes artists who only share the name. The library may still be loading. Search and play operate on the matching rows currently available.
+* Now Playing uses individual actions for linking, saving and following. A simulated pointer test checks 280 and 420 points with five credits. No playback command is sent by the test.
+* Loading placeholders stop requesting animation frames offscreen, in the background, under reduced motion and in power saving mode.
+
 * Horizontal shelves keep native horizontal input and use previous and next buttons on overflow. A 918-point viewport advances three card pitches. The last step clamps to the remaining distance. Regression tests exercise both themes, resizing and clicks over cards.
 * Home shortcuts now use 48, 64 or 80 points depending on available space. Wide artist pages allow a taller hero and a larger title.
 * Explicitly closing Now Playing leaves a 32-point rail when there is room. Hover or keyboard focus reveals artwork up to 44 points. Reopening reserves the final width immediately and slides the content into the clipped panel over 200 ms. Reduced motion and low power skip the effect.

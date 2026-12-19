@@ -42,6 +42,10 @@ The installer has no Windows Authenticode signature. This beta requires Spotify 
 
 <p align="center"><em>Playlist and queue · Album and lyrics</em><br>Captured with the built-in <a href="src/demo.rs">sample library</a> and <a href="https://picsum.photos/">Lorem Picsum</a> artwork.</p>
 
+## In development
+
+The [next Windows beta](TASKS.md#next-windows-beta) adds paging arrows on Home, a collapsible Now Playing panel and a searchable list of your liked tracks on each artist page. These changes are available in the source tree. The downloads above are still Beta 2.1.
+
 ## Build from source
 
 On x64 Windows, install Git, Rust via rustup with the MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK. The repository [pins the Rust toolchain](rust-toolchain.toml). Run these commands from the repository root.
