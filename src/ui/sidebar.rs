@@ -827,15 +827,65 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 }
 
 /// Official Spotify Desktop "Your Library" icon: two vertical bars + outlined book/panel rect.
-fn spotify_library_button(ui: &mut egui::Ui, palette: &Palette, tooltip: &str) -> egui::Response {
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+fn spotify_library_button(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    tooltip: &str,
+    collapsed: bool,
+) -> egui::Response {
+    let (_, rect) = ui.allocate_space(Vec2::splat(30.0));
+    // The button changes parents when the library collapses. Keep the same
+    // target so a keyboard user can reverse the action without tabbing back.
+    let id = egui::Id::unique("library-rail-toggle");
+    // egui turns every repeated Enter into a click on the focused
+    // widget. Consume only those repeats, leaving fresh presses and clicks.
+    if ui.memory(|m| m.has_focus(id)) {
+        ui.input_mut(|input| {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: egui::Key::Enter,
+                        pressed: true,
+                        repeat: true,
+                        ..
+                    }
+                )
+            });
+        });
+    }
+    let response = ui
+        .interact(rect, id, Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tooltip));
     if ui.is_rect_visible(rect) {
-        let color = if response.hovered() || response.has_focus() {
-            palette.text
-        } else {
-            palette.secondary
-        };
         let c = rect.center();
+        if response.hovered() || response.has_focus() {
+            let stroke = egui::Stroke::new(1.7, palette.text);
+            let dir = if collapsed { 1.0 } else { -1.0 };
+            ui.painter().rect_stroke(
+                Rect::from_center_size(c, Vec2::splat(18.0)),
+                2,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            ui.painter().line_segment(
+                [c + vec2(-3.0 * dir, -8.0), c + vec2(-3.0 * dir, 8.0)],
+                stroke,
+            );
+            ui.painter().add(egui::Shape::line(
+                vec![
+                    c + vec2(1.5 * dir, -3.0),
+                    c + vec2(4.5 * dir, 0.0),
+                    c + vec2(1.5 * dir, 3.0),
+                ],
+                stroke,
+            ));
+            theme::focus_ring(ui, &response);
+            return response.on_hover_text(tooltip);
+        }
+        let color = palette.secondary;
         let top = c.y - 8.5;
         let bot = c.y + 8.5;
         let stroke = egui::Stroke::new(1.8, color);
@@ -860,7 +910,9 @@ fn collapsed_contents(app: &mut App, ui: &mut egui::Ui) {
     let locale = app.locale;
     ui.vertical_centered(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
-        if spotify_library_button(ui, &palette, &gettext(locale, "Expand Your Library")).clicked() {
+        if spotify_library_button(ui, &palette, &gettext(locale, "Expand Your Library"), true)
+            .clicked()
+        {
             app.actions.push(Action::ToggleLibraryRail);
         }
         if theme::icon_button(
@@ -1495,7 +1547,13 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
 
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        if spotify_library_button(ui, &palette, &gettext(locale, "Collapse Your Library")).clicked()
+        if spotify_library_button(
+            ui,
+            &palette,
+            &gettext(locale, "Collapse Your Library"),
+            false,
+        )
+        .clicked()
         {
             app.actions.push(Action::ToggleLibraryRail);
         }

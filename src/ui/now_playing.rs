@@ -61,19 +61,21 @@ pub(super) fn collapsed_rail(app: &mut App, ui: &mut egui::Ui) {
     };
     let palette = app.palette;
     let id = egui::Id::unique("reopen-now-playing");
-    let active = ui
-        .ctx()
-        .read_response(id)
-        .is_some_and(|last| last.hovered() || last.has_focus());
-    let reveal = if app.budget == crate::power::Budget::Normal && !crate::motion::reduced(ui.ctx())
-    {
+    let last = ui.ctx().read_response(id);
+    // After PointerGone egui can still report a hit at the last position.
+    let active = last
+        .as_ref()
+        .is_some_and(|r| r.hover_pos().is_some() || r.has_focus());
+    // A previous hover must not widen a freshly collapsed panel. Snap the
+    // animation state too when motion is disabled, so it cannot resume later.
+    let animate = last.is_some()
+        && app.budget == crate::power::Budget::Normal
+        && !crate::motion::reduced(ui.ctx());
+    let progress =
         ui.ctx()
-            .animate_bool_with_time(id.with("hover"), active, 0.27)
-    } else if active {
-        1.0
-    } else {
-        0.0
-    };
+            .animate_bool_with_time(id.with("hover"), active, if animate { 0.27 } else { 0.0 });
+    // Symmetric easing keeps the position continuous on a quick reversal.
+    let reveal = egui::emath::easing::quadratic_in_out(progress);
     let width = (RAIL + REVEAL * reveal).min(room);
     egui::Panel::right("now-playing-rail")
         .exact_size(width + f32::from(theme::SHELL_GAP))
@@ -130,27 +132,41 @@ pub(super) fn collapsed_rail(app: &mut App, ui: &mut egui::Ui) {
         });
 }
 
+#[derive(Clone, Copy)]
+struct Entry {
+    start: f64,
+    frame: u64,
+}
+
 pub(crate) fn begin_open(ctx: &egui::Context) {
-    let now = ctx.input(|i| i.time);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("now-playing-open-time"), now));
+    let entry = Entry {
+        start: ctx.input(|i| i.time),
+        frame: ctx.cumulative_frame_nr(),
+    };
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("now-playing-open-time"), entry));
 }
 
 fn entry_offset(ctx: &egui::Context, budget: crate::power::Budget, width: f32) -> f32 {
     let id = egui::Id::unique("now-playing-open-time");
-    let Some(start) = ctx.data(|d| d.get_temp::<f64>(id)) else {
+    let Some(entry) = ctx.data(|d| d.get_temp::<Entry>(id)) else {
         return 0.0;
     };
-    let elapsed = ctx.input(|i| i.time) - start;
+    let frame = ctx.cumulative_frame_nr();
+    let elapsed = ctx.input(|i| i.time) - entry.start;
     if budget != crate::power::Budget::Normal
         || crate::motion::reduced(ctx)
-        || elapsed >= SLIDE_DURATION
+        || frame.saturating_sub(entry.frame) > 1
+        || !(0.0..SLIDE_DURATION).contains(&elapsed)
     {
-        ctx.data_mut(|d| d.remove::<f64>(id));
+        ctx.data_mut(|d| d.remove::<Entry>(id));
         return 0.0;
     }
+    ctx.data_mut(|d| d.insert_temp(id, Entry { frame, ..entry }));
     ctx.request_repaint();
-    let remaining = (1.0 - elapsed / SLIDE_DURATION).clamp(0.0, 1.0) as f32;
-    width * remaining.powi(3)
+    // Fit the recorded 420-point panel trajectory (docs/desktop-motion.md).
+    // The squared remainder brings velocity to zero at the end of the slide.
+    let t = (elapsed / SLIDE_DURATION) as f32;
+    width * (1.0 - t).powi(2) * (1.0 - 1.27 * t + 1.15 * t * t)
 }
 
 fn item_page(now: &NowPlaying) -> Option<Page> {
@@ -411,6 +427,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             bottom: 0,
         }));
     let response = panel.show(ui, |ui| {
+        let panel_width = ui.available_width();
         Frame::new()
             .fill(palette.panel)
             .corner_radius(CornerRadius::same(theme::RADIUS))
@@ -418,7 +435,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 // Keep the column and image sizes fixed while the content enters.
                 let bounds = ui.available_rect_before_wrap();
-                let offset = entry_offset(ui.ctx(), app.budget, bounds.width());
+                let offset = entry_offset(ui.ctx(), app.budget, panel_width);
                 let budget = if offset > 0.0 {
                     crate::power::Budget::Saver
                 } else {
@@ -1206,12 +1223,78 @@ mod tests {
         };
         assert_eq!(draw(0.0, false, Budget::Normal), 0.0);
         assert_eq!(draw(1.0, true, Budget::Normal), 400.0);
-        assert!((draw(1.1, false, Budget::Normal) - 50.0).abs() < 0.1);
+        assert!((draw(1.1, false, Budget::Normal) - 65.25).abs() < 0.1);
         assert_eq!(draw(1.21, false, Budget::Normal), 0.0);
         assert_eq!(draw(2.0, true, Budget::Saver), 0.0);
         assert_eq!(draw(2.02, false, Budget::Normal), 0.0);
         crate::motion::apply(&ctx, true);
         assert_eq!(draw(3.0, true, Budget::Normal), 0.0);
+    }
+
+    #[test]
+    fn entry_matches_the_recording_at_different_refresh_rates_and_widths() {
+        let reference = [420, 320, 236, 175, 129, 99, 69, 46, 28, 17, 8, 3, 0];
+        for hz in [60, 120, 144] {
+            let ctx = egui::Context::default();
+            let mut last = 1.0;
+            for frame in 0..=hz / 4 {
+                let t = f64::from(frame) / f64::from(hz);
+                let width = if t < 0.09 { 420.0 } else { 272.0 };
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        time: Some(t),
+                        ..Default::default()
+                    },
+                    |_| {
+                        if frame == 0 {
+                            begin_open(&ctx);
+                        }
+                        let offset = entry_offset(&ctx, crate::power::Budget::Normal, width);
+                        let fraction = offset / width;
+                        assert!((0.0..=last).contains(&fraction));
+                        if frame * 60 % hz == 0 && frame * 60 / hz <= 12 {
+                            let expected = reference[(frame * 60 / hz) as usize] as f32;
+                            assert!((fraction * 420.0 - expected).abs() <= 4.0);
+                        }
+                        if t >= SLIDE_DURATION {
+                            assert_eq!(offset, 0.0);
+                        }
+                        last = fraction;
+                    },
+                );
+                out.textures_delta.clear();
+                if t >= 0.24 {
+                    assert!(
+                        out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+                            > std::time::Duration::from_secs(1)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn entry_does_not_resume_after_another_panel_replaced_it() {
+        let ctx = egui::Context::default();
+        for frame in 0..4 {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(f64::from(frame) / 60.0),
+                    ..Default::default()
+                },
+                |_| {
+                    if frame == 0 {
+                        begin_open(&ctx);
+                    }
+                    if frame == 1 {
+                        return;
+                    }
+                    let offset = entry_offset(&ctx, crate::power::Budget::Normal, 420.0);
+                    assert_eq!(offset, if frame == 0 { 420.0 } else { 0.0 });
+                },
+            );
+            out.textures_delta.clear();
+        }
     }
 
     #[test]

@@ -25,15 +25,23 @@ Match a 66 × 35 patch of the artist banner at x2155, y183 in settled frame 638 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Offset | 320 | 236 | 175 | 129 | 99 | 69 | 46 | 28 | 17 | 8 | 3 | 0 |
 
-Start with a time-based deceleration curve. Compare the normalized trajectory at 60 and 120 Hz. Do not advance by a fixed distance per frame. Use a single transform for paint and input. Hidden card regions must not receive clicks. Preserve the scroll anchor, keyboard focus and the selected output. Test rapid reversals, a resize in flight, a pointer leaving the preview, Escape and reduced motion. Verify no animation repaint remains once settled. Reuse existing image handles.
+### Implementation and verification
 
-The current layout branches in `src/ui/mod.rs::show`, `sidebar.rs` and `now_playing.rs::visible` distinguish the library rail and visible side panels. The current reveal in `src/ui/transition.rs` changes opacity from 72% over 140 ms without translation. Replace that effect only for the measured entry. Add the right rail to the layout budget before changing artwork. Test explicit close, automatic hiding on narrow windows, Queue, Lyrics, Friends, Settings and full screen separately. Never let a transient rail overwrite the user's saved queue width.
+The library switches between the saved width and 72 px in one layout pass. Hover or keyboard focus replaces the book glyph with a directional arrow. Both states share an accessibility node, so a second Enter restores the expanded width. Holding Enter toggles the rail once. Space still controls playback once per press, and typing in a focused search field retains normal key repeat.
+
+The Now Playing rail reserves 32 px after an explicit close and grows to 44 px on hover or focus when space allows. It yields to the page on narrow windows. Losing the pointer clears the preview unless the rail has keyboard focus. Opening the panel allocates its final width immediately and slides a single clipped child containing the header and scroll area.
+
+For elapsed time divided by 200 ms, let `t` range from 0 to 1. The fitted offset in `src/ui/now_playing.rs` is `width × (1 − t)² × (1 − 1.27t + 1.15t²)`. Width includes the two 16 px insets and excludes the shell gap. At the twelve sampled times above, the largest absolute difference for a 420 px panel fell from 21.98 px to 3.25 px. These values compare the formulas against recorded positions. Frame delivery still depends on the renderer and display.
+
+The regression tests simulate 60, 120 and 144 Hz, change width during entry and verify that the animation stops requesting frames. Replacing the panel for a frame cancels a stale transition. Reduced motion and power saving skip the slide. A separate panel test requests two layout passes in the opening frame, checks that the column stays fixed and clicks inside and outside the moving cover. Check rapid reversals, retained scroll position, keyboard focus and monitor changes in a packaged build.
 
 ## Home shelves
 
 At the reference size the center spans x435–2125. The first shortcut starts at x475. Eight shortcuts form four columns and two rows with 80 px art and 12 px gaps. The first recommendation row begins at y411. Eight covers fit fully, followed by part of a ninth. Cover size is 172 px with a 196 px pitch. The edge fades into the panel. The dark circular next button is about 32 px across, centered near (2093, 523), vertically aligned with the card including its caption. There is no horizontal scrollbar. The page retains its vertical scrollbar.
 
-In `src/ui/home.rs` shortcut height is 48 points and the gap is 8. In `src/ui/widgets.rs` the default card is 172 points **including** padding, leaving 148 for artwork. `shelf_cards` uses horizontal scrolling with 7 points between cards. Measure DPI and app zoom before mapping pixels to points. Scope the first change to Home so artist and search grids do not silently change density.
+Beta 2.1 used 48 point shortcuts and a visible horizontal scrollbar. In the 0.2.0 source, `src/ui/home.rs::tile_height` uses 48, 64 or 80 points as available space crosses 1000 and 1320 points. At the widest setting, `CardLayout::WIDE` in `src/ui/widgets.rs` gives the artwork 172 points and the card 196 points. The shelf hides its scrollbar and pages with overlay arrows. The 230 ms scroll duration is an implementation choice pending measurement.
+
+### Acceptance checks
 
 1. Give each shelf stable state keyed by account, page and section identity. Use the same dimensions for loaded cards and placeholders. Allow captions to occupy two lines. Retain the partial next cover and fade only the overflowing edge.
 2. Keep horizontal gestures and drag autoscroll. Hide the horizontal scrollbar. Give the overlay arrows their own focusable hit targets above cards. Never start playback from an arrow click. Expose a previous arrow only when there is content to the left. Focus must remain reachable without hover.

@@ -78,6 +78,7 @@ Repeat these checks on the release candidate.
 - [ ] Compare first and repeat opening times across renderers, including a cold start. Measure physical input-to-display latency separately.
 - [ ] Investigate the long intervals between menu frames on a private Windows desktop. At 1280×800 the instrumented Direct3D 12 demo reached 79 ms at p95 even with less than 1 ms of UI work at p95. Compare scheduling and presentation on a visible test desktop before changing frame pacing.
 - [ ] Verify continuous resizing, display scale changes, interrupted animations and quick restores on a real desktop.
+- [x] Keep the library toggle focused across both layouts and [match Now Playing entry to the recording](docs/desktop-motion.md#implementation-and-verification). Cover keyboard activation, lost pointer, interrupted slides and reduced motion.
 - [x] Limit drag animation state to visible library rows and release it after settling. Test interrupted drags, idle scrolling and reduced motion.
 - [x] Let automatic Now Playing yield when the window narrows. Keep panel choices across window recreation and reserve the actual width of the collapsed library.
 - [x] Fit long labels in library rows and Home tiles while preserving full accessible names.

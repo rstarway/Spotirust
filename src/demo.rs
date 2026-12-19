@@ -4076,6 +4076,55 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_slide_keeps_the_column_fixed_and_clicks_inside_the_moving_cover() {
+        use crate::ui::now_playing::{begin_open, side_panel};
+        let (ctx, mut app) = accessible_app("slide-cover");
+        app.budget = crate::power::Budget::Normal;
+        app.settings.queue_width = 420.0 + f32::from(crate::theme::SHELL_GAP);
+        let mut draw = |time: f64, click: Option<f32>| {
+            app.actions.clear();
+            let mut passes = 0;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280.0, 800.0),
+                    )),
+                    time: Some(time),
+                    events: click
+                        .map(|x| pointer_click(egui::pos2(x, 200.0), egui::PointerButton::Primary))
+                        .unwrap_or_default(),
+                    ..Default::default()
+                },
+                |ui| {
+                    passes += 1;
+                    if time == 0.0 && passes == 1 {
+                        begin_open(&ctx);
+                        ctx.request_discard("measure the opening panel twice");
+                    }
+                    side_panel(&mut app, ui);
+                    assert_eq!(ui.available_width(), 852.0);
+                },
+            );
+            output.textures_delta.clear();
+            if time == 0.0 {
+                assert_eq!(passes, 2);
+            }
+            app.actions
+                .iter()
+                .any(|a| matches!(a, Action::Open(Page::Album(_))))
+        };
+        // At 100 ms the cover starts around x937. Its resting left edge is x868.
+        draw(0.0, None);
+        draw(0.099, None);
+        assert!(!draw(0.100, Some(890.0)));
+        assert!(draw(0.101, Some(1050.0)));
+        draw(0.25, None);
+        assert!(draw(0.26, Some(890.0)));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn now_playing_retries_the_profile_when_the_session_becomes_ready() {
         use crate::ui::now_playing::side_panel;
         let (ctx, mut app) = accessible_app("profile-session");
@@ -5036,6 +5085,68 @@ mod tests {
         app.library.shows.next_offset = None;
         let painted = view_frame(&ctx, &mut app, vec![], grid);
         assert!(painted.iter().any(|(text, _)| text == "No podcasts yet"));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn library_rail_keeps_focus_and_restores_its_width_on_keyboard_toggle() {
+        use egui::accesskit::{Action as AccessibleAction, Role};
+        let (ctx, mut app) = accessible_app("library-rail-toggle");
+        app.settings.sidebar_width = 360.0;
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let toggle = accessible_node(&tree, "Collapse Your Library", Role::Button);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![accessible_action(toggle, AccessibleAction::Focus, None)],
+        );
+        assert!(
+            ctx.read_response(egui::Id::unique("library-rail-toggle"))
+                .unwrap()
+                .has_focus()
+        );
+        let press = |key| keyboard(key, egui::Modifiers::NONE);
+        let release = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        use egui::Key::{Enter, Space};
+        accessible_frame(&ctx, &mut app, vec![press(Enter)]);
+        assert!(app.library_rail);
+        accessible_frame(&ctx, &mut app, vec![press(Enter)]);
+        assert!(app.library_rail, "held Enter reopened the library");
+        let tree = accessible_frame(&ctx, &mut app, vec![release(Enter)]);
+        assert_eq!(
+            accessible_node(&tree, "Expand Your Library", Role::Button),
+            toggle
+        );
+        assert!(
+            ctx.read_response(egui::Id::unique("library-rail-toggle"))
+                .unwrap()
+                .has_focus()
+        );
+        accessible_frame(&ctx, &mut app, vec![press(Enter)]);
+        assert!(!app.library_rail);
+        accessible_frame(&ctx, &mut app, vec![release(Enter)]);
+        assert_eq!(app.settings.sidebar_width, 360.0);
+        assert!(app.believed_playing());
+        for _ in 0..2 {
+            accessible_frame(&ctx, &mut app, vec![press(Space)]);
+            assert!(!app.library_rail, "Space belongs to the player");
+            assert!(!app.believed_playing(), "held Space must pause only once");
+        }
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![
+                release(Space),
+                accessible_action(toggle, AccessibleAction::Click, None),
+            ],
+        );
+        assert!(app.library_rail);
         app.backend.shutdown();
     }
 

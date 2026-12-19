@@ -199,6 +199,9 @@ cargo test --locked --no-default-features --lib sidebar::shifts
 cargo test --locked --no-default-features --features demo-memory --lib sidebar::ordering_tests
 cargo test --locked --no-default-features --lib automatic_now_playing_yields
 cargo test --locked --no-default-features --lib panel_choices_survive
+cargo test --locked --no-default-features --lib -- library_rail_keeps_focus now_playing_rail_resets
+cargo test --locked --no-default-features --lib -- now_playing_slide_keeps ui::now_playing::tests::entry_
+cargo test --locked --no-default-features --lib a_focused_text_field_keeps
 cargo test --locked --no-default-features --lib narrow_library_ellipsizes
 cargo test --locked --no-default-features --lib translated_sidebar_keeps
 cargo test --locked --no-default-features --lib topbar_controls_fit_at_high_zoom

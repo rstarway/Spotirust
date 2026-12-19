@@ -18452,6 +18452,69 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_rail_resets_after_hover_and_yields_to_the_page() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("rail-hover-reset");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        app.now_playing_open = Some(false);
+        app.budget = crate::power::Budget::Normal;
+        let saved = app.settings.queue_width;
+        let rail = egui::Id::unique("reopen-now-playing");
+        let mut frame = 0;
+        let mut draw = |app: &mut App, width, events| {
+            frame += 1;
+            let mut current = None;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(f64::from(frame) / 60.0),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    crate::ui::show(app, ui);
+                    current = ctx.read_response(rail).map(|r| r.rect);
+                },
+            );
+            out.textures_delta.clear();
+            current
+        };
+        let rect = draw(&mut app, 1200.0, vec![]).unwrap();
+        assert_eq!(rect.width(), 32.0);
+        let hover = || vec![egui::Event::PointerMoved(rect.center())];
+        for _ in 0..22 {
+            draw(&mut app, 1200.0, hover());
+        }
+        assert_eq!(draw(&mut app, 1200.0, hover()).unwrap().width(), 44.0);
+        app.now_playing_open = Some(true);
+        draw(&mut app, 1200.0, vec![egui::Event::PointerGone]);
+        app.now_playing_open = Some(false);
+        assert_eq!(draw(&mut app, 1200.0, vec![]).unwrap().width(), 32.0);
+        crate::motion::apply(&ctx, true);
+        ctx.memory_mut(|m| m.request_focus(rail));
+        assert_eq!(draw(&mut app, 1200.0, vec![]).unwrap().width(), 44.0);
+        ctx.memory_mut(|m| m.surrender_focus(rail));
+        assert_eq!(draw(&mut app, 1200.0, vec![]).unwrap().width(), 32.0);
+        assert_eq!(draw(&mut app, 1200.0, hover()).unwrap().width(), 44.0);
+        assert_eq!(
+            draw(&mut app, 1200.0, vec![egui::Event::PointerGone])
+                .unwrap()
+                .width(),
+            32.0
+        );
+        crate::motion::apply(&ctx, false);
+        assert_eq!(draw(&mut app, 1200.0, vec![]).unwrap().width(), 32.0);
+        draw(&mut app, 530.0, vec![]);
+        assert!(draw(&mut app, 530.0, vec![]).is_none());
+        assert_eq!(app.settings.queue_width, saved);
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn panel_choices_survive_window_recreation_and_release_the_rail_space() {
         let ctx = egui::Context::default();
         let mut app = test_app("panel-choices");

@@ -52,6 +52,21 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
         {
             actions.push(Action::ToggleWinampMilkdrop);
         }
+        // Holding Space should pause once. Discard its repeats here so they
+        // cannot activate the focused button after the first press either.
+        if !editing_text {
+            input.events.retain(|event| {
+                !matches!(
+                    event,
+                    egui::Event::Key {
+                        key: Key::Space,
+                        pressed: true,
+                        repeat: true,
+                        ..
+                    }
+                )
+            });
+        }
         let mut key = |modifiers: Modifiers, key: Key, action: Action| {
             if input.consume_key(modifiers, key) {
                 actions.push(action);
@@ -566,6 +581,19 @@ mod tests {
         space.push(egui::Event::Text(" ".into()));
         assert_eq!(frame(&mut app, &mut text, space), "[]");
         assert_eq!(text, "find this song ");
+        // Auto-repeat still types while editing. Release before switching
+        // focus so the later playback shortcut is a separate press.
+        let mut repeat = press(Key::Space, Modifiers::NONE);
+        repeat.push(egui::Event::Text(" ".into()));
+        repeat.push(egui::Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        assert_eq!(frame(&mut app, &mut text, repeat), "[]");
+        assert_eq!(text, "find this song  ");
 
         // With nothing being typed into, the shortcuts are the app's again.
         ctx.memory_mut(|memory| memory.surrender_focus(field));
