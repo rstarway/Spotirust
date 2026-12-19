@@ -22,7 +22,13 @@ The original tables below describe Beta 2.1. The following measurements come fro
 
 For reproducibility, follow the [artist demo steps](desktop-parity.md#checking-the-artist-page) with both saved panel widths at 428 points including gutters. Use a 2559 × 1386 working area and compare the upper left origins. The reference includes a taskbar below the working area. In the box from x488 through x657, count rows containing at least two pixels with every RGB channel above 208. Isolate the label and audience bands before measuring. A one-pixel difference is within rasterization tolerance.
 
-The gradient in the demo spans the bottom of the photograph and the action row. At x1100 the same color was visible from y619 through y622. The color depends on the artwork. Check continuity across the image edge, including while scrolling. The light theme uses a shorter fade to preserve the contrast of white labels.
+The first row of the artist action area is y621 in both captures. At x1100 the dark demo shows RGB (10, 15, 18) at y619–620 and (18, 59, 72) at y621–622. The photograph has neutral shading behind white text. Its accent color starts below the photograph and fades into the page over 170 points. Check that the boundary follows the lower edge while scrolling in both themes. Playlist artwork retains its existing fade.
+
+### Release shelf and credits
+
+1. Open Music on a wide artist page. Page through the compact row, switch to Albums and Singles and EPs, then open Show all. Check that compilations and appearances are available in the full grid.
+2. Repeat at a narrow width. Check keyboard navigation and the final card. Switch artists and verify that the previous row offset does not carry over.
+3. Open the Now Playing menu and select Credits. Check the expanded card, available rights notices and artist links. Reopen the menu and check the lyrics action with a track that has lyrics.
 
 ### Remaining work in the right panel
 
