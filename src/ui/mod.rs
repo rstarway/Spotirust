@@ -474,10 +474,12 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                     let scrolled = app.page_scroll.offset();
                     let countdown = matches!(&page, Page::Album(id)
                         if app.album_pages.get(id).is_some_and(|page| page.prerelease.is_some()));
-                    let wash = header_wash(&palette, overview, tint);
-                    if !countdown
-                        && let Some((top, bottom)) = animated_wash(ui.ctx(), wash, app.budget)
-                    {
+                    let wash = if countdown {
+                        None
+                    } else {
+                        animated_wash(ui.ctx(), header_wash(&palette, overview, tint), app.budget)
+                    };
+                    if let Some((top, bottom)) = wash {
                         let clipped = ui.clip_rect().intersect(rect);
                         let mut wash_ui = ui.new_child(egui::UiBuilder::new().max_rect(clipped));
                         wash_ui.set_clip_rect(clipped);
@@ -514,7 +516,7 @@ fn central(app: &mut App, ui: &mut egui::Ui) {
                                 }
                                 Page::Playlist(id) => collection::playlist(app, ui, &id),
                                 Page::Album(id) => collection::album(app, ui, &id),
-                                Page::Artist(id) => artist::show(app, ui, &id),
+                                Page::Artist(id) => artist::show(app, ui, &id, wash),
                                 Page::User(id) => collection::profile(app, ui, &id),
                                 Page::Show(id) => show::show(app, ui, &id),
                                 Page::Radio(seed) => radio::radio(app, ui, &seed),

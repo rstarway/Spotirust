@@ -11,7 +11,7 @@ use super::collection::{HeroArt, hero_images};
 use super::widgets::{self, TrackRow};
 
 /// Draws the artist page and keeps discography loading placeholders in place.
-pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
+pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash>) {
     if !app.artist_pages.contains_key(id) {
         app.ensure_loaded(Page::Artist(id.to_string()));
     }
@@ -24,7 +24,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let locale = app.locale;
     match &page.artist {
         Loadable::Loaded(artist) => {
-            artist_hero(app, ui, artist, preview.as_deref());
+            artist_hero(app, ui, artist, preview.as_deref(), wash);
             artist_actions(app, ui, artist);
             // The same overview supplies both play counts and the upcoming release.
             app.actions
@@ -349,7 +349,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
         }
         Loadable::Loading | Loadable::NotLoaded => {
             if let Some(artist) = &preview {
-                artist_hero(app, ui, artist, None);
+                artist_hero(app, ui, artist, None, wash);
             } else {
                 ui.add_space(40.0);
             }
@@ -374,7 +374,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
         Loadable::Failed(error) => {
             let error = error.clone();
             if let Some(artist) = &preview {
-                artist_hero(app, ui, artist, None);
+                artist_hero(app, ui, artist, None, wash);
             } else {
                 ui.add_space(40.0);
             }
@@ -480,7 +480,13 @@ fn upcoming_release(
     }
 }
 
-fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Option<&Artist>) {
+fn artist_hero(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    artist: &Artist,
+    preview: Option<&Artist>,
+    wash: Option<super::Wash>,
+) {
     let palette = app.palette;
     let locale = app.locale;
     let listeners = app.play_counts.get(&artist.uri).copied();
@@ -531,6 +537,20 @@ fn artist_hero(app: &mut App, ui: &mut egui::Ui, artist: &Artist, preview: Optio
             Icon::User,
             Some(app.backend.art()),
         );
+        // The standard page tint can be entirely behind a tall banner.
+        // Anchor the second half of that same fade to the actual image edge.
+        if let Some((top, bottom)) = wash {
+            let actions =
+                egui::Rect::from_min_size(rect.left_bottom(), egui::vec2(rect.width(), 170.0));
+            if ui.is_rect_visible(actions) {
+                widgets::paint_vertical_gradient(
+                    ui,
+                    actions,
+                    top.lerp_to_gamma(bottom, 0.5),
+                    bottom,
+                );
+            }
+        }
         let scrim_rect = egui::Rect::from_min_max(
             egui::pos2(rect.left(), rect.top() + height * 0.25),
             rect.right_bottom(),

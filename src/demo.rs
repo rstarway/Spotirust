@@ -2205,7 +2205,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ui| match &page {
-                        Page::Artist(id) => crate::ui::artist::show(&mut app, ui, id),
+                        Page::Artist(id) => crate::ui::artist::show(&mut app, ui, id, None),
                         Page::Playlist(id) => crate::ui::collection::playlist(&mut app, ui, id),
                         Page::Album(id) => crate::ui::collection::album(&mut app, ui, id),
                         _ => unreachable!(),
@@ -3518,6 +3518,56 @@ mod tests {
     }
 
     #[test]
+    fn artist_action_tint_follows_the_actual_banner_edge_and_scroll() {
+        let (ctx, mut app) = accessible_app("artist-banner");
+        let top = egui::Color32::from_rgb(112, 16, 16);
+        let bottom = egui::Color32::from_rgb(18, 18, 18);
+        let mid = top.lerp_to_gamma(bottom, 0.5);
+        app.artist_headers
+            .insert(artist(0).uri, image(100)[0].url.clone());
+        for (width, scroll, expected) in [
+            (1690.0, 0.0, 558.0),
+            (1690.0, 220.0, 338.0),
+            (484.0, 0.0, 220.0),
+        ] {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 1240.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    let body = egui::Rect::from_min_max(
+                        egui::pos2(24.0, 12.0 - scroll),
+                        egui::pos2(width - 24.0, 1240.0),
+                    );
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body));
+                    crate::ui::artist::show(&mut app, &mut child, "art0", Some((top, bottom)));
+                },
+            );
+            out.textures_delta.clear();
+            let gradient = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Mesh(mesh)
+                        if mesh.vertices.first().is_some_and(|v| v.color == mid) =>
+                    {
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                })
+                .expect("visible artist action gradient");
+            assert!((gradient.top() - expected).abs() <= 1.0, "{gradient:?}");
+            assert_eq!(gradient.width(), width);
+            assert_eq!(gradient.height(), 170.0);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn artist_likes_open_the_same_slice_in_stacked_and_wide_layouts() {
         use crate::model::{Action, RowContext};
         let page = Page::LikedByArtist("art0".into());
@@ -3548,7 +3598,7 @@ mod tests {
             liked.revision += 1;
             let size = egui::vec2(width, 2100.0);
             let artist_view =
-                |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0");
+                |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
             view_frame_sized(&ctx, &mut app, vec![], artist_view, size);
             let painted = view_frame_sized(&ctx, &mut app, vec![], artist_view, size);
             let pos = sidebar_text(&painted, "By Bonobo").center();
@@ -8928,7 +8978,7 @@ mod tests {
             crate::ui::collection::album(app, ui, "alb0");
         }
         fn artist(app: &mut App, ui: &mut egui::Ui) {
-            crate::ui::artist::show(app, ui, "art0");
+            crate::ui::artist::show(app, ui, "art0", None);
         }
         fn show(app: &mut App, ui: &mut egui::Ui) {
             crate::ui::show::show(app, ui, "sh0");
@@ -9036,7 +9086,7 @@ mod tests {
             crate::ui::collection::album(app, ui, "alb0");
         }
         fn artist(app: &mut App, ui: &mut egui::Ui) {
-            crate::ui::artist::show(app, ui, "art0");
+            crate::ui::artist::show(app, ui, "art0", None);
         }
         fn show(app: &mut App, ui: &mut egui::Ui) {
             crate::ui::show::show(app, ui, "sh0");
@@ -9965,7 +10015,7 @@ mod tests {
             app.open(page);
             fn view(app: &mut App, ui: &mut egui::Ui) {
                 if let Page::Artist(id) = app.page().clone() {
-                    crate::ui::artist::show(app, ui, &id);
+                    crate::ui::artist::show(app, ui, &id, None);
                 } else {
                     crate::ui::library::show(app, ui, app.page().clone());
                 }
