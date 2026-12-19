@@ -449,10 +449,39 @@ mod tests {
             CONFIG.publisher_key.unwrap().trim(),
             include_str!("../assets/update-public-key.hex").trim()
         );
-        assert_eq!(
-            offer("0.1.0-beta.3", true, Some("0.1.0-beta.2")),
-            Offer::Automatic
-        );
+        assert!(matches!(
+            CONFIG.prereleases,
+            fastframe_update::Prereleases::WhenRunningPrerelease
+        ));
+    }
+
+    #[test]
+    fn windows_updates_progress_from_beta_to_stable_without_downgrading() {
+        for (from, to) in [
+            ("0.1.0-beta.2", "0.1.0-beta.2.1"),
+            ("0.1.0-beta.2.1", "0.2.0-alpha.1"),
+            ("0.2.0-alpha.1", "0.2.0-beta.1"),
+            ("0.2.0-beta.1", "0.2.0"),
+            ("0.1.0-beta.2.1", "0.2.0"),
+        ] {
+            assert!(policy::installs_at_start(from, to, true, Some(from), true));
+            assert!(!policy::installs_at_start(to, from, true, Some(to), true));
+            assert!(!policy::installs_at_start(
+                from,
+                to,
+                false,
+                Some(from),
+                true
+            ));
+            assert!(!policy::installs_at_start(from, to, true, Some(to), true));
+            assert!(!policy::installs_at_start(
+                from,
+                to,
+                true,
+                Some(from),
+                false
+            ));
+        }
     }
 
     /// A start with nothing downloaded starts as usual.
