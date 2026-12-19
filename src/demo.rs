@@ -559,6 +559,10 @@ pub fn populate(app: &mut App) {
         ),
     );
 
+    for item in &app.library.episodes.items {
+        app.saved.insert(item.episode.uri.clone(), true);
+    }
+
     // Home.
     app.home.requested = true;
     app.home.loaded_at = Some(Instant::now());
@@ -8273,6 +8277,187 @@ mod tests {
                         .any(|(label, _)| label.contains("network error"))
                 );
             }
+        }
+        app.backend.shutdown();
+    }
+
+    /// Compare warm UI frames with the same visible rows and a different
+    /// number of offscreen episodes. Timing is diagnostic, never a CI limit.
+    #[test]
+    fn episode_lists_keep_the_same_visible_rows_with_large_libraries() {
+        let (ctx, mut app) = accessible_app("episode-rows");
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        for show in [false, true] {
+            let draw: fn(&mut App, &mut egui::Ui) = if show {
+                |app, ui| crate::ui::show::show(app, ui, "sh0")
+            } else {
+                |app, ui| crate::ui::library::show(app, ui, Page::Episodes)
+            };
+            let mut reference = None;
+            for count in [50, 5_000] {
+                let episodes = (0..count).map(|i| {
+                    let mut row = episode(i % 20, 0);
+                    row.name = format!("Fixture episode {i}");
+                    row.uri = format!("spotify:episode:test{i}");
+                    row.id = format!("test{i}");
+                    row
+                });
+                if show {
+                    app.show_pages.get_mut("sh0").unwrap().episodes.items = episodes.collect();
+                } else {
+                    app.library.episodes.items = episodes
+                        .map(|episode| SavedEpisode {
+                            added_at: None,
+                            episode,
+                        })
+                        .collect();
+                }
+                let mut times = Vec::new();
+                for pass in 0..13 {
+                    let start = std::time::Instant::now();
+                    let painted =
+                        view_frame_sized(&ctx, &mut app, vec![], draw, egui::vec2(820.0, 960.0));
+                    if pass < 2 {
+                        continue;
+                    }
+                    times.push(start.elapsed().as_micros());
+                    let titles: Vec<_> = painted
+                        .into_iter()
+                        .filter(|(s, _)| s.starts_with("Fixture episode "))
+                        .collect();
+                    assert!((1..=8).contains(&titles.len()), "{show} {count} {titles:?}");
+                    assert_eq!(reference.get_or_insert_with(|| titles.clone()), &titles);
+                }
+                times.sort_unstable();
+                eprintln!(
+                    "{} with {count} episodes, median {} us",
+                    if show { "Show" } else { "Saved" },
+                    times[5]
+                );
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn episode_buttons_keep_their_own_actions_and_saved_state() {
+        use egui::accesskit::Role;
+        let (ctx, mut app) = accessible_app("episode-row-controls");
+        app.locale = crate::i18n::Locale::English;
+        let mut item = app.library.episodes.items[1].episode.clone();
+        let draw = |app: &mut App, item: &Episode, width, events| {
+            app.actions.clear();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 620.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::show::episode_row(app, ui, item, None),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let center = |tree: &egui::accesskit::TreeUpdate, name: &str| {
+            let id = accessible_node(tree, name, Role::Button);
+            let b = tree
+                .nodes
+                .iter()
+                .find(|(node, _)| *node == id)
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap();
+            egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+        };
+        for width in [200.0, 280.0, 304.0, 436.0, 820.0] {
+            let tree = draw(&mut app, &item, width, vec![]);
+            let play = center(&tree, &format!("Play {}", item.name));
+            let more = center(&tree, &format!("More · {}", item.name));
+            assert!(play.x >= 16.0 && more.x <= width - 16.0 && more.x - play.x > 32.0);
+            draw(
+                &mut app,
+                &item,
+                width,
+                pointer_click(play, egui::PointerButton::Primary),
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::PlayEpisode { uri, resume_ms: Some(600_000) }] if uri == &item.uri)
+            );
+        }
+        let menu = |app: &mut App, item: &Episode| {
+            let tree = draw(app, item, 820.0, vec![]);
+            let more = center(&tree, &format!("More · {}", item.name));
+            draw(
+                app,
+                item,
+                820.0,
+                pointer_click(more, egui::PointerButton::Primary),
+            );
+            draw(app, item, 820.0, vec![])
+        };
+        let open = menu(&mut app, &item);
+        assert!(
+            !open
+                .nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Save episode"))
+        );
+        let remove = center(&open, "Remove from Your Library");
+        draw(
+            &mut app,
+            &item,
+            820.0,
+            pointer_click(remove, egui::PointerButton::Primary),
+        );
+        assert!(matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &item.uri));
+        app.saved.insert(item.uri.clone(), false);
+        let open = menu(&mut app, &item);
+        accessible_node(&open, "Save episode", Role::Button);
+        item.uri = "spotify:episode:other".into();
+        let switched = draw(&mut app, &item, 820.0, vec![]);
+        assert!(
+            !switched
+                .nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Save episode"))
+        );
+        assert!(app.actions.is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn browse_categories_replace_unrelated_search_filters() {
+        let (ctx, mut app) = accessible_app("browse-category-filter");
+        app.open(Page::Search);
+        app.search.committed.clear();
+        app.search.query.clear();
+        app.locale = crate::i18n::Locale::English;
+        app.search.filter = SearchFilter::Albums;
+        for (category, query, filter) in [
+            ("Podcasts", "podcast", SearchFilter::Podcasts),
+            ("Rock", "rock", SearchFilter::All),
+        ] {
+            let draw = crate::ui::search::show;
+            let painted = view_frame(&ctx, &mut app, vec![], draw);
+            let point = sidebar_text(&painted, category).center();
+            app.actions.clear();
+            view_frame(
+                &ctx,
+                &mut app,
+                pointer_click(point, egui::PointerButton::Primary),
+                draw,
+            );
+            for action in std::mem::take(&mut app.actions) {
+                app.apply(action, &ctx);
+            }
+            assert_eq!(app.search.committed, query);
+            assert_eq!(app.search.filter, filter, "{category}");
+            app.search.query.clear();
+            app.search.committed.clear();
         }
         app.backend.shutdown();
     }

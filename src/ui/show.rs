@@ -1,13 +1,11 @@
 //! Podcast pages and episode rows.
 
-use std::sync::Arc;
-
 use egui::{CornerRadius, Layout, Rect, Sense, UiBuilder, Vec2, pos2, vec2};
 
 use crate::api::models::{Episode, PlayableItem, Show, pick_image};
 use crate::app::App;
 use crate::i18n::{gettext, ngettext};
-use crate::model::{Action, Loadable, Page, RowContext};
+use crate::model::{Action, Loadable, Page};
 use crate::theme::{self, Icon};
 use crate::util;
 
@@ -56,8 +54,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             }
             theme::section_title(ui, &palette, &gettext(locale, "All episodes"));
             ui.add_space(6.0);
-            let episodes = page.episodes.items.clone();
-            let show_image = pick_image(&show.images, app.art_px(EPISODE_ART)).map(str::to_string);
+            let episodes = &page.episodes.items;
+            let show_image = pick_image(&show.images, app.art_px(EPISODE_ART));
             if episodes.is_empty() && !app.network_reachable {
                 widgets::empty_state(
                     ui,
@@ -72,7 +70,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             } else {
                 let render_episodes = |ui: &mut egui::Ui, app: &mut App| {
                     widgets::virtual_rows(ui, episodes.len(), EPISODE_ROW_HEIGHT, |ui, index| {
-                        episode_row(app, ui, &episodes[index], show_image.as_deref());
+                        episode_row(app, ui, &episodes[index], show_image);
                     });
                 };
                 if !app.network_reachable {
@@ -87,8 +85,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                     widgets::loading_row(ui, &palette, app.locale);
                 }
                 if let Some(error) = &page.episodes.error {
-                    let error = error.clone();
-                    widgets::error_row(ui, app, &error, Some(Page::Show(id.to_string())));
+                    widgets::error_row(ui, app, error, Some(Page::Show(id.to_string())));
                 }
                 widgets::load_more_when_near_end(
                     ui,
@@ -125,7 +122,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
             }
         }
         Loadable::Failed(error) => {
-            let error = error.clone();
             if let Some(show) = &preview {
                 show_hero(app, ui, show, None);
             } else {
@@ -151,7 +147,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str) {
                         show_actions(app, ui, show, None, true);
                     });
                 }
-                widgets::error_row(ui, app, &error, Some(Page::Show(id.to_string())));
+                widgets::error_row(ui, app, error, Some(Page::Show(id.to_string())));
             }
         }
     }
@@ -297,24 +293,25 @@ pub fn episode_row(
         );
     }
     let inner = rect.shrink2(vec2(12.0, 12.0));
-    let cover_rect = Rect::from_min_size(inner.min, Vec2::splat(EPISODE_ART));
-    let image = pick_image(&episode.images, app.art_px(EPISODE_ART)).or(fallback_image);
-    widgets::paint_cover(
-        ui,
-        &palette,
-        image,
-        cover_rect,
-        6.0,
-        Icon::Mic,
-        Some(app.backend.art()),
-    );
-    let text_left = cover_rect.right() + 16.0;
-    let text_rect = Rect::from_min_max(
-        pos2(text_left, inner.top()),
-        pos2(inner.right() - 40.0, inner.bottom()),
-    );
+    let mut text_left = inner.left();
+    if inner.width() >= 264.0 {
+        let size = (inner.width() - 208.0).min(EPISODE_ART);
+        let cover_rect = Rect::from_min_size(inner.min, Vec2::splat(size));
+        let image = pick_image(&episode.images, app.art_px(size)).or(fallback_image);
+        widgets::paint_cover(
+            ui,
+            &palette,
+            image,
+            cover_rect,
+            6.0,
+            Icon::Mic,
+            Some(app.backend.art()),
+        );
+        text_left = cover_rect.right() + 16.0;
+    }
+    let text_rect = Rect::from_min_max(pos2(text_left, inner.top()), inner.max);
     let painter = ui.painter().with_clip_rect(text_rect);
-    let now_playing = app.now_playing();
+    let now_playing = app.playback_snapshot();
     let is_current = now_playing
         .as_ref()
         .is_some_and(|now| now.uri == episode.uri);
@@ -323,10 +320,9 @@ pub fn episode_row(
     } else {
         palette.text
     };
-    crate::bidi::paint_line(
+    crate::bidi::paint_fitted_line(
         &painter,
-        text_left,
-        text_rect.right(),
+        text_rect,
         text_rect.top() + 10.0,
         &episode.name,
         theme::semibold(15.0),
@@ -340,7 +336,7 @@ pub fn episode_row(
         palette.secondary,
         text_rect.width(),
         2,
-        None,
+        Some(crate::bidi::ELLIPSIS),
     );
     let description_rect = Rect::from_min_size(
         pos2(text_left, text_rect.top() + 26.0),
@@ -381,7 +377,12 @@ pub fn episode_row(
         palette.text,
         palette.text_hover(),
         palette.window,
-        &gettext(locale, "Play"),
+        &if playing_here {
+            gettext(locale, "Pause {name}")
+        } else {
+            gettext(locale, "Play {name}")
+        }
+        .replace("{name}", &episode.name),
     )
     .clicked()
     {
@@ -394,60 +395,14 @@ pub fn episode_row(
             });
         }
     }
-    let mut meta = Vec::new();
-    if let Some(date) = &episode.release_date {
-        meta.push(util::format_date(app.locale, date));
-    }
-    let resume = episode.resume_point.as_ref();
-    let remaining = resume
-        .filter(|resume| !resume.fully_played && resume.resume_position_ms > 0)
-        .map(|resume| {
-            episode
-                .duration_ms
-                .saturating_sub(resume.resume_position_ms)
-        });
-    match remaining {
-        Some(left) => meta.push(
-            // Translators: {duration} is the time left in an episode, such as "12 min".
-            gettext(locale, "{duration} left")
-                .replace("{duration}", &util::format_episode_ms(app.locale, left)),
-        ),
-        None => meta.push(util::format_episode_ms(app.locale, episode.duration_ms)),
-    }
-    let meta_text = meta.join(" • ");
-    let meta_galley =
-        ui.painter()
-            .layout_no_wrap(meta_text, theme::regular(12.5), palette.secondary);
-    let meta_pos = pos2(button.right() + 12.0, footer_y - meta_galley.size().y / 2.0);
-    ui.painter()
-        .galley(meta_pos, meta_galley.clone(), palette.secondary);
-    let mut x = meta_pos.x + meta_galley.size().x + 10.0;
-    if let Some(resume) = resume {
-        if resume.fully_played {
-            let check = Rect::from_center_size(pos2(x + 8.0, footer_y), Vec2::splat(14.0));
-            Icon::CircleCheck
-                .image(palette.accent, 14.0)
-                .paint_at(ui, check);
-            ui.painter().text(
-                pos2(x + 20.0, footer_y),
-                egui::Align2::LEFT_CENTER,
-                gettext(locale, "Played"),
-                theme::regular(12.0),
-                palette.secondary,
-            );
-        } else if resume.resume_position_ms > 0 && episode.duration_ms > 0 {
-            let bar = Rect::from_min_size(pos2(x, footer_y - 2.0), vec2(72.0, 4.0));
-            ui.painter().rect_filled(bar, 2.0, palette.surface_active);
-            let fraction = resume.resume_position_ms as f32 / episode.duration_ms as f32;
-            let filled =
-                Rect::from_min_size(bar.min, vec2(bar.width() * fraction.clamp(0.0, 1.0), 4.0));
-            ui.painter().rect_filled(filled, 2.0, palette.accent);
-            x += 80.0;
-        }
-    }
-    let _ = x;
-    // More menu.
     let more_rect = Rect::from_center_size(pos2(inner.right() - 16.0, footer_y), Vec2::splat(32.0));
+    let meta = Rect::from_min_max(
+        pos2(button.right() + 10.0, button.top()),
+        pos2(more_rect.left() - 10.0, button.bottom()),
+    );
+    if meta.is_positive() {
+        episode_metadata(app, ui, episode, meta);
+    }
     let mut more_ui = ui.new_child(
         UiBuilder::new()
             .max_rect(more_rect)
@@ -461,18 +416,101 @@ pub fn episode_row(
         palette.text,
         &gettext(locale, "More"),
     );
-    let item = PlayableItem::Episode(episode.clone());
-    fastframe_ui::Menu::new().show(&more, |ui| widgets::item_menu(ui, app, &item, None, None));
-    fastframe_ui::Menu::new().show_context(&response, |ui| {
-        widgets::item_menu(ui, app, &item, None, None)
+    ui.ctx().accesskit_node_builder(more.id, |node| {
+        node.set_label(format!("{} · {}", gettext(locale, "More"), episode.name));
     });
+    let mut menu = |ui: &mut fastframe_ui::MenuUi<'_>| {
+        let item = PlayableItem::Episode(episode.clone());
+        widgets::item_menu(ui, app, &item, None, None);
+    };
+    fastframe_ui::Menu::new()
+        .id(more.id.with(&episode.uri))
+        .show(&more, &mut menu);
+    fastframe_ui::Menu::new()
+        .id(response.id.with(&episode.uri))
+        .show_context(&response, menu);
     if response.double_clicked() {
         app.actions.push(Action::PlayEpisode {
             uri: episode.uri.clone(),
             resume_ms: episode.resume_ms(),
         });
     }
-    let _ = RowContext::Uris(Arc::from([]));
+}
+
+/// Keep the duration readable before adding a release date or a progress bar.
+/// The overflow menu owns a separate column even in the narrowest layout.
+fn episode_metadata(app: &App, ui: &egui::Ui, episode: &Episode, rect: Rect) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let painter = ui.painter().with_clip_rect(rect);
+    let resume = episode.resume_point.as_ref();
+    let played = resume.is_some_and(|p| p.fully_played);
+    let elapsed = resume.map_or(0, |p| p.resume_position_ms);
+    let in_progress = !played && elapsed > 0 && episode.duration_ms > 0;
+    let duration = if in_progress {
+        // Translators: {duration} is the time left in an episode, such as "12 min".
+        gettext(locale, "{duration} left").replace(
+            "{duration}",
+            &util::format_episode_ms(locale, episode.duration_ms.saturating_sub(elapsed)),
+        )
+    } else {
+        util::format_episode_ms(locale, episode.duration_ms)
+    };
+    let reserve = if played {
+        24.0
+    } else if in_progress {
+        36.0
+    } else {
+        0.0
+    };
+    let width = (rect.width() - reserve).max(1.0);
+    let label = |text: &str| {
+        crate::bidi::layout_line(&painter, text, theme::regular(12.5), palette.secondary)
+    };
+    let meta = episode
+        .release_date
+        .as_deref()
+        .map(|date| label(&format!("{} • {duration}", util::format_date(locale, date))))
+        .filter(|galley| galley.size().x <= width)
+        .unwrap_or_else(|| {
+            crate::bidi::layout(
+                &painter,
+                &duration,
+                theme::regular(12.5),
+                palette.secondary,
+                width,
+                1,
+                Some(crate::bidi::ELLIPSIS),
+            )
+        });
+    let y = rect.center().y;
+    let x = rect.left() + meta.size().x + 8.0;
+    painter.galley(
+        pos2(rect.left(), y - meta.size().y / 2.0),
+        meta,
+        palette.secondary,
+    );
+    let room = rect.right() - x;
+    if played && room >= 14.0 {
+        let check = Rect::from_center_size(pos2(x + 7.0, y), Vec2::splat(14.0));
+        Icon::CircleCheck
+            .image(palette.accent, 14.0)
+            .paint_at(ui, check);
+        let done = label(&gettext(locale, "Played"));
+        if done.size().x + 20.0 <= room {
+            painter.galley(
+                pos2(x + 20.0, y - done.size().y / 2.0),
+                done,
+                palette.secondary,
+            );
+        }
+    } else if in_progress && room >= 24.0 {
+        let bar = Rect::from_min_size(pos2(x, y - 2.0), vec2(room.min(72.0), 4.0));
+        painter.rect_filled(bar, 2.0, palette.surface_active);
+        let fraction = (elapsed as f32 / episode.duration_ms as f32).min(1.0);
+        let filled = Rect::from_min_size(bar.min, vec2(bar.width() * fraction, 4.0));
+        painter.rect_filled(filled, 2.0, palette.accent);
+    }
 }
 
 #[cfg(test)]

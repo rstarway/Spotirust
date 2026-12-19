@@ -10461,7 +10461,9 @@ impl App {
                 Ok(page) => {
                     self.request_album_types(page.items.iter().map(|item| &item.album));
                     for item in &page.items {
-                        self.saved.insert(item.album.uri.clone(), true);
+                        if !self.saved_writes.contains_key(&item.album.uri) {
+                            self.saved.insert(item.album.uri.clone(), true);
+                        }
                     }
                     self.library.albums.absorb(offset, page);
                 }
@@ -10495,7 +10497,9 @@ impl App {
                         let mut fresh = Vec::new();
                         for artist in &page.items {
                             if seen.insert(&artist.uri) {
-                                self.saved.insert(artist.uri.clone(), true);
+                                if !self.saved_writes.contains_key(&artist.uri) {
+                                    self.saved.insert(artist.uri.clone(), true);
+                                }
                                 fresh.push(artist.clone());
                             }
                         }
@@ -10512,7 +10516,9 @@ impl App {
             ApiResponse::SavedShows { offset, result } => match result {
                 Ok(page) => {
                     for item in &page.items {
-                        self.saved.insert(item.show.uri.clone(), true);
+                        if !self.saved_writes.contains_key(&item.show.uri) {
+                            self.saved.insert(item.show.uri.clone(), true);
+                        }
                     }
                     let unknown: Vec<String> = page
                         .items
@@ -10549,7 +10555,9 @@ impl App {
             ApiResponse::SavedEpisodes { offset, result } => match result {
                 Ok(page) => {
                     for item in &page.items {
-                        self.saved.insert(item.episode.uri.clone(), true);
+                        if !self.saved_writes.contains_key(&item.episode.uri) {
+                            self.saved.insert(item.episode.uri.clone(), true);
+                        }
                     }
                     self.library.episodes.absorb(offset, page);
                 }
@@ -30091,6 +30099,85 @@ mod tests {
         assert!(app.library.episodes.items.is_empty() && !app.library.episodes.loaded_once);
         app.backend.shutdown();
         let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
+    }
+
+    #[test]
+    fn library_reads_do_not_reverse_removals_waiting_for_confirmation() {
+        use crate::api::models::{
+            CursorPage, Page as ApiPage, SavedAlbum, SavedEpisode, SavedShow,
+        };
+        let ctx = egui::Context::default();
+        let mut app = test_app("pending-library-removals");
+        app.backend.set_offline(true);
+        let album = "spotify:album:a";
+        let artist = "spotify:artist:a";
+        let show = "spotify:show:a";
+        let episode = "spotify:episode:a";
+        for (page, uri) in [
+            (Page::Albums, album),
+            (Page::Artists, artist),
+            (Page::Podcasts, show),
+            (Page::Episodes, episode),
+        ] {
+            app.apply(Action::LoadMore(page), &ctx);
+            app.saved.insert(uri.into(), true);
+            app.apply(Action::ToggleSaved(uri.into()), &ctx);
+            assert_eq!(app.saved_writes.get(uri), Some(&false));
+        }
+        app.handle_api(ApiResponse::SavedAlbums {
+            offset: 0,
+            result: Ok(ApiPage {
+                items: vec![SavedAlbum {
+                    album: web_album(album, "album", Some("album")),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        });
+        app.handle_api(ApiResponse::FollowedArtists {
+            after: None,
+            result: Ok(CursorPage {
+                items: vec![Artist {
+                    uri: artist.into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        });
+        app.handle_api(ApiResponse::SavedShows {
+            offset: 0,
+            result: Ok(ApiPage {
+                items: vec![SavedShow {
+                    show: Show {
+                        uri: show.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        });
+        app.handle_api(ApiResponse::SavedEpisodes {
+            offset: 0,
+            result: Ok(ApiPage {
+                items: vec![SavedEpisode {
+                    episode: crate::api::models::Episode {
+                        uri: episode.into(),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+        });
+        assert_eq!(app.library.albums.items.len(), 1);
+        assert_eq!(app.library.artists.items.len(), 1);
+        assert_eq!(app.library.shows.items.len(), 1);
+        assert_eq!(app.library.episodes.items.len(), 1);
+        for uri in [album, artist, show, episode] {
+            assert_eq!(app.is_saved(uri), Some(false), "{uri}");
+        }
+        app.backend.shutdown();
     }
 
     /// Home's podcast shelf reads a bounded number of saved shows once per

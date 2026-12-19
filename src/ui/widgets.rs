@@ -1238,13 +1238,15 @@ fn item_menu_at(
             app.actions.push(Action::ToggleSaved(uri.clone()));
         }
         add_to_playlist_menu(ui, app, std::slice::from_ref(item));
-    } else if menu_item(
-        ui,
-        &palette,
-        Some(Icon::Bookmark),
-        &gettext(locale, "Save episode"),
-    ) {
-        app.actions.push(Action::ToggleSaved(uri.clone()));
+    } else {
+        let (icon, text) = if app.is_saved(&uri) == Some(true) {
+            (Icon::CircleX, gettext(locale, "Remove from Your Library"))
+        } else {
+            (Icon::Bookmark, gettext(locale, "Save episode"))
+        };
+        if menu_item(ui, &palette, Some(icon), &text) {
+            app.actions.push(Action::ToggleSaved(uri.clone()));
+        }
     }
     // Removal names the row's song and position, so it stays available on
     // a sorted or filtered view. Moves are positional, so they stay on the unsorted

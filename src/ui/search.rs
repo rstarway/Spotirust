@@ -877,19 +877,29 @@ fn browse_all(app: &mut App, ui: &mut egui::Ui) {
     widgets::shelf_heading(ui, &palette, &gettext(app.locale, "Browse all"));
     ui.add_space(10.0);
 
-    const CATEGORIES: &[(&str, &str, [u8; 3])] = &[
-        ("Music", "music", [0xDC, 0x14, 0x8C]),
-        ("Podcasts", "podcast", [0x00, 0x64, 0x50]),
-        ("Pop", "pop", [0x14, 0x8A, 0x08]),
-        ("Hip-Hop", "hip hop", [0xBC, 0x59, 0x00]),
-        ("Rock", "rock", [0xE9, 0x14, 0x29]),
-        ("Indie", "indie", [0xE8, 0x11, 0x5B]),
-        ("Electronic", "electronic", [0x0D, 0x73, 0xEC]),
-        ("Chill", "chill", [0x47, 0x7D, 0x95]),
-        ("Focus", "focus", [0x50, 0x37, 0x50]),
-        ("Workout", "workout", [0x77, 0x77, 0x77]),
-        ("Anime", "anime", [0x8D, 0x67, 0xAB]),
-        ("Lo-Fi", "lofi", [0x1E, 0x32, 0x64]),
+    const CATEGORIES: &[(&str, &str, SearchFilter, [u8; 3])] = &[
+        ("Music", "music", SearchFilter::All, [0xDC, 0x14, 0x8C]),
+        (
+            "Podcasts",
+            "podcast",
+            SearchFilter::Podcasts,
+            [0x00, 0x64, 0x50],
+        ),
+        ("Pop", "pop", SearchFilter::All, [0x14, 0x8A, 0x08]),
+        ("Hip-Hop", "hip hop", SearchFilter::All, [0xBC, 0x59, 0x00]),
+        ("Rock", "rock", SearchFilter::All, [0xE9, 0x14, 0x29]),
+        ("Indie", "indie", SearchFilter::All, [0xE8, 0x11, 0x5B]),
+        (
+            "Electronic",
+            "electronic",
+            SearchFilter::All,
+            [0x0D, 0x73, 0xEC],
+        ),
+        ("Chill", "chill", SearchFilter::All, [0x47, 0x7D, 0x95]),
+        ("Focus", "focus", SearchFilter::All, [0x50, 0x37, 0x50]),
+        ("Workout", "workout", SearchFilter::All, [0x77, 0x77, 0x77]),
+        ("Anime", "anime", SearchFilter::All, [0x8D, 0x67, 0xAB]),
+        ("Lo-Fi", "lofi", SearchFilter::All, [0x1E, 0x32, 0x64]),
     ];
 
     let gap = 14.0;
@@ -901,7 +911,7 @@ fn browse_all(app: &mut App, ui: &mut egui::Ui) {
     for row in CATEGORIES.chunks(cols) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for &(label, query, [r, g, b]) in row {
+            for &(label, query, filter, [r, g, b]) in row {
                 let title = gettext(app.locale, label);
                 let (rect, response) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
                 response.widget_info(|| {
@@ -937,7 +947,13 @@ fn browse_all(app: &mut App, ui: &mut egui::Ui) {
                     egui::Color32::WHITE,
                 );
                 theme::focus_ring(ui, &response);
-                if response.clicked() {
+                if response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    if app.search.filter != filter {
+                        app.actions.push(Action::SetSearchFilter(filter));
+                    }
                     app.actions.push(Action::Search(query.to_string()));
                 }
             }
