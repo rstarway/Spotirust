@@ -4,10 +4,10 @@ Pass the executable printed by cargo test --locked --no-default-features --lib -
 No production client is started. The wizard has no registry, shortcut or launch actions.
 """
 from pathlib import Path
+import argparse
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -106,4 +106,7 @@ def test(binary):
 
 
 if __name__ == "__main__":
-    test(Path(sys.argv[1]).resolve(strict=True))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path, help="path to the local library test executable")
+    options = parser.parse_args()
+    test(options.binary.resolve(strict=True))

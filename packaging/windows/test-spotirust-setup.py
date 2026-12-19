@@ -5,6 +5,7 @@ with an isolated AppId, no shortcuts, no application launch or shell updates,
 and no installer inventory entry. Never invoke a production installer here.
 """
 
+import argparse
 import hashlib
 import os
 from pathlib import Path
@@ -480,6 +481,7 @@ def exercise(root, setup, app):
 
 
 if __name__ == "__main__":
+    argparse.ArgumentParser(description=__doc__).parse_args()
     run("cargo", "build", "--no-default-features", "--locked", "--example",
         "windows_setup_probe", "--target-dir", ROOT / "target")
     with tempfile.TemporaryDirectory(prefix="SpotirustSetup-") as workdir:
