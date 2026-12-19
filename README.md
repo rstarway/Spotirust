@@ -44,7 +44,7 @@ The installer has no Windows Authenticode signature. This beta requires Spotify 
 
 ## In development
 
-The [next Windows beta](TASKS.md#next-windows-beta) adds paging arrows on Home, a collapsible Now Playing panel and a searchable list of your liked tracks on each artist page. These changes are available in the source tree. The downloads above are still Beta 2.1.
+The [0.2.0 development build](TASKS.md#road-to-020) adds paging arrows on Home, a collapsible Now Playing panel, artist release shelves and searchable liked tracks on artist pages. Public profiles reuse the owner name and picture returned with their playlists. The downloads above are still Beta 2.1.
 
 ## Build from source
 

@@ -13,6 +13,20 @@
 | 7 | Audit stability, licensing and release packaging. | In progress |
 | 8 | Publish a tested installer, portable build and signed checksums. | Beta 2.1 available · next build in development |
 
+## Road to 0.2.0
+
+The source version is **0.2.0-alpha.1**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+
+| Workstream | Evidence in development | What still needs a real-world check |
+| --- | --- | --- |
+| Catalog and profiles | The profile reuses the owner details from the public shelf, retries inconclusive startup reads and drops stale replies. The artist page has a ranked shelf and a full grid. | Compare the release order, badges and profile counts on signed-in accounts. Check a profile with more than 100 public playlists. |
+| Desktop UI | Narrow and 4K fixtures cover both themes, Home paging, player menus and the artist banner edge. | Switch between Windows displays at 100%, 150% and 200%. Check frame pacing, memory and keyboard focus with the packaged build. |
+| Account and playback | Tests exercise account resets, reconnects and cold launches. | Repeat sign-in, library sync, playback, seek, sleep and sign-out on a disposable Windows profile. Repeat with another account. |
+| Windows links | Local tests cover startup links and forwarding to a running instance. | Repeat in Discord, Edge and Chrome. Check consent, ordinary URLs and restoring the previous handler on removal. |
+| Updates and release | Update policy tests cover Beta 2.1 through 0.2.0, rollback preferences and disabled updates. | Repeat the signed upgrade with two installed players and review the release assets, distribution and privacy items below. |
+
+The [beta checklist](#next-windows-beta) tracks a subset of this work. Its checkboxes have different costs and overlap with the [end-to-end checks](#end-to-end-checks-before-tagging).
+
 ## Next Windows beta
 
 See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, baseline and verification criteria. The changes below are in the source tree. The downloadable Beta 2.1 predates them.
@@ -40,7 +54,8 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Apply audiobook filtering to the podcast grid. Leave unresolved shows visible and eligible for a new check on the next shelf read.
 - [ ] Check the same layouts on mixed-DPI displays and measure input latency, frame times and memory with the packaged build.
 - [x] Run isolated in-place upgrades with the released Beta 1, Beta 2 and Beta 2.1 executables. Verify unchanged files on a blocked attempt and a successful retry after unlocking.
-- [ ] Verify a signed update and relaunch from a running installation on a disposable account, then repeat with two builds that support the tray exit request.
+- [x] [Rehearse a signed update locally](docs/testing.md#local-windows-update-rehearsal) with an ephemeral key and a test updater. Verify rejection of altered downloads, in-place replacement and the first frame of the relaunched 0.2.0-alpha.1 player.
+- [ ] Repeat with the publisher signature and two installed builds on a disposable account. Verify a normal tray exit, sign-in persistence and automatic restart.
 - [ ] Validate an editorial playlist banner source and a reliable continuation for large public profiles. Keep square covers and partial counts where data is missing.
 
 ## End-to-end checks before tagging
@@ -177,6 +192,7 @@ See the [Windows testing guide](docs/testing.md#graphics-and-memory) for the con
 - [x] Compare [both graphics paths in one executable](docs/performance.md#same-executable-different-renderer) with Spotifast on the same paused Home fixture. Record private memory by region type.
 - [ ] Trace the 11.39 MiB difference in private regions between graphics paths. Separate decoded artwork and UI allocations from device and driver allocations. Check that improvements preserve the background working set.
 
+- [x] Clear profile names, avatar references, local profile filters and retry state on sign-out. Reject late lookup results from the previous account.
 - [x] Bind recent searches to the confirmed account. Test switching accounts, restoring settings, rejecting ownerless lists and canceling pending searches at sign-out.
 - [x] Clear the resume point, recent contexts and local queue on sign-out. Verify the saved session and reject stale queue responses. Preserve the queue on same-account reconnect.
 - [x] Test cold starts from disk with matching, different and missing account IDs. Delay playback and navigation restoration until profile confirmation. Preserve window geometry and prioritize new navigation.
