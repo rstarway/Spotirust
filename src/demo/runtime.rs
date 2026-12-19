@@ -16,7 +16,7 @@ const MENU_END: usize = MENU_CLOSE * 2;
 const NAV_END: usize = MENU_END + 75;
 
 pub struct Probe {
-    home_only: bool,
+    fixed_page: Option<Page>,
     cycle: u32,
     cycles: u32,
     rest: Duration,
@@ -36,25 +36,33 @@ pub struct Probe {
 }
 
 pub fn start(app: &mut App, cycles: u32, rest: Duration) {
-    begin(app, cycles, rest, false);
+    assert!(app.offline);
+    app.open(Page::Artist("art0".into()));
+    begin(app, cycles, rest, None);
 }
 
 /// Keep the cold Home baseline independent of artist and menu allocations.
 pub fn start_home(app: &mut App, rest: Duration) {
-    begin(app, 1, rest, true);
+    assert!(app.offline);
+    super::apply_flags(app, Some("home"), Some("playing-next"));
+    begin(app, 1, rest, Some(Page::Home));
 }
 
-fn begin(app: &mut App, cycles: u32, rest: Duration, home_only: bool) {
+pub fn start_playlist(app: &mut App, rest: Duration, banner: bool) {
     assert!(app.offline);
-    if home_only {
-        super::apply_flags(app, Some("home"), Some("playing-next"));
-    } else {
-        app.open(Page::Artist("art0".into()));
-    }
+    super::apply_flags(
+        app,
+        Some("playlist:pl1"),
+        banner.then_some("playlist-banner"),
+    );
+    begin(app, 1, rest, Some(Page::Playlist("pl1".into())));
+}
+
+fn begin(app: &mut App, cycles: u32, rest: Duration, fixed_page: Option<Page>) {
     app.remote.as_mut().expect("demo snapshot").state.is_playing = false;
     log::info!("probe cycle=1 phase=opening");
     app.runtime_probe = Some(Probe {
-        home_only,
+        fixed_page,
         cycle: 1,
         cycles,
         rest,
@@ -105,16 +113,18 @@ pub fn run_headless(app: &mut App, waker: &crate::backend::Waker, size: [f32; 2]
             // Presentation normally consumes the shapes before the idle pause.
             drop(output);
             if let Some(start) = probe.idle {
-                // Home starts idle on its first frame. Without a native event
+                // A fixed page starts idle on its first frame. Without a native event
                 // loop the image workers cannot wake us to upload their results.
                 // Draw through the same first second excluded from idle counts.
                 let elapsed = start.elapsed();
                 let wait = probe.rest.saturating_sub(elapsed);
-                std::thread::sleep(if probe.home_only && elapsed < Duration::from_secs(1) {
-                    wait.min(Duration::from_millis(16))
-                } else {
-                    wait
-                });
+                std::thread::sleep(
+                    if probe.fixed_page.is_some() && elapsed < Duration::from_secs(1) {
+                        wait.min(Duration::from_millis(16))
+                    } else {
+                        wait
+                    },
+                );
             }
         }
         waker.detach();
@@ -175,7 +185,7 @@ impl Probe {
     /// labels or hold the window's device across teardown.
     #[cfg(feature = "demo-memory")]
     pub fn sample_device(&self, device: &wgpu::Device) {
-        if self.home_only {
+        if self.fixed_page.is_some() {
             return;
         }
         let phase = match self.frame {
@@ -198,6 +208,23 @@ impl Probe {
     fn sample(&self, app: &App, phase: &str) {
         let (pending, encoded, scaled) = app.backend.art().probe_art_bytes();
         let rows = app.table_rows_retained_bytes();
+        if phase == "idle"
+            && let Some(Page::Playlist(id)) = &self.fixed_page
+        {
+            let playlist = app.playlist_pages[id]
+                .playlist
+                .get()
+                .expect("demo playlist");
+            let art = app.backend.art();
+            let cover = playlist
+                .images
+                .iter()
+                .any(|img| img.width == img.height && art.has_copy(&img.url));
+            let banner = playlist
+                .banner_image()
+                .is_some_and(|img| art.has_copy(&img.url));
+            log::info!("probe playlist cover={cover} banner={banner}");
+        }
         #[cfg(feature = "demo-memory")]
         let heap = memory::sample();
         #[cfg(not(feature = "demo-memory"))]
@@ -211,7 +238,7 @@ impl Probe {
     /// egui events are local to the demo. No OS pointer input is generated.
     pub fn input(&mut self, input: &mut egui::RawInput) {
         input.events.clear();
-        if self.home_only || self.frame > MENU_END + 1 {
+        if self.fixed_page.is_some() || self.frame > MENU_END + 1 {
             return;
         }
         let pos = egui::pos2(27.0, 28.0);
@@ -259,7 +286,7 @@ impl Probe {
                 self.idle_draws += 1;
             }
         }
-        if !self.home_only && self.frame < MENU_END {
+        if self.fixed_page.is_none() && self.frame < MENU_END {
             let visible = shows_menu(output);
             if self.frame == MENU_CLOSE + 6 {
                 assert!(!visible, "the menu did not close before the second click");
@@ -326,8 +353,8 @@ impl Probe {
         if app.hide_intent || ctx.current_pass_index() > 0 {
             return;
         }
-        if self.home_only {
-            assert_eq!(app.page(), &Page::Home);
+        if let Some(page) = &self.fixed_page {
+            assert_eq!(app.page(), page);
             self.pause_then_close(app, ctx, now);
             return;
         }

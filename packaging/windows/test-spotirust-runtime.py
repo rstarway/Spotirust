@@ -315,14 +315,19 @@ def summarize(output, options):
     if f"probe cycle={cycles} phase=complete" not in log or len(renderers) != cycles:
         raise AssertionError("incomplete set of renderer or lifecycle samples")
     print(renderers[0])
-    if options.home:
+    if options.home or options.playlist:
+        workload = "Home" if options.home else f"playlist ({options.playlist})"
+        if options.playlist:
+            expected = "true" if options.playlist == "banner" else "false"
+            if f"probe playlist cover=true banner={expected}" not in log:
+                raise AssertionError(f"missing expected artwork for {workload}")
         if "phase=artist" in log or "phase=navigation" in log or "probe menu " in log:
-            raise AssertionError("the Home control unexpectedly navigated")
+            raise AssertionError(f"{workload} unexpectedly navigated")
         lifecycle = re.findall(
             r"probe lifecycle cycle=1 first_draw_us=(\d+) rest_seconds=(\d+) idle_draws=(\d+)", log)
         if len(lifecycle) != 1 or int(lifecycle[0][1]) != options.rest_seconds:
-            raise AssertionError("missing or inconsistent Home lifecycle")
-        print("Home first draw (microseconds), rest (seconds), idle draws", lifecycle[0])
+            raise AssertionError(f"missing or inconsistent lifecycle for {workload}")
+        print(workload, "first draw (microseconds), rest (seconds), idle draws", lifecycle[0])
     else:
         renderer_samples(log, output, renderers, options.rest_seconds)
     with (output / "process.csv").open() as stream:
@@ -356,9 +361,9 @@ def summarize(output, options):
                 key = cycle, phase
                 if key not in pages or key not in stats:
                     raise AssertionError(f"missing memory snapshot for {key}")
-                if options.home and options.warm_from and phase == "idle":
+                if (options.home or options.playlist) and options.warm_from and phase == "idle":
                     if int(stats[key]["pending"]) or not int(stats[key]["scaled"]):
-                        raise AssertionError(f"incomplete warm Home artwork at {key}: {stats[key]}")
+                        raise AssertionError(f"incomplete warm artwork at {key}: {stats[key]}")
                 if phase != "idle" and any(int(stats[key][k]) for k in ("encoded", "scaled", "rows")):
                     raise AssertionError(f"retained window caches in {key}: {stats[key]}")
                 samples = [r for r in records if int(r["cycle"]) == cycle and r["phase"] == phase]
@@ -422,6 +427,8 @@ def run(options):
                 "--demo-runtime-rest-seconds", str(options.rest_seconds)]
         if options.home:
             args.append("--demo-runtime-home")
+        elif options.playlist:
+            args.extend(["--demo-runtime-playlist", options.playlist])
         else:
             args.extend(["--demo-runtime-cycles", str(options.cycles)])
         # --demo-size pins both window limits for reproducible screenshots.
@@ -465,6 +472,8 @@ if __name__ == "__main__":
     workload.add_argument("--cycles", type=int, help="navigation cycles (default 12)")
     workload.add_argument("--home", action="store_true",
                           help="measure one paused Home session without navigation")
+    workload.add_argument("--playlist", choices=("square", "banner"),
+                          help="measure the same paused playlist in either layout")
     parser.add_argument("--rest-seconds", type=int, default=2,
                         help="pause for this many seconds both before and after each window closes")
     mode = parser.add_mutually_exclusive_group()
@@ -479,10 +488,10 @@ if __name__ == "__main__":
                         help="exercise native window sizes up to 4K instead of measuring idle CPU")
     parser.add_argument("--warm-from", type=Path, help="copy only artwork from a prior demo run")
     args = parser.parse_args()
-    if args.home and args.resize:
-        parser.error("--home requires a fixed window size")
+    if (args.home or args.playlist) and args.resize:
+        parser.error("--home and --playlist require a fixed window size")
     if args.cycles is None:
-        args.cycles = 1 if args.home else 12
+        args.cycles = 1 if args.home or args.playlist else 12
     if not 1 <= args.cycles <= 1000:
         parser.error("--cycles must be between 1 and 1000")
     if not 2 <= args.rest_seconds <= 60:

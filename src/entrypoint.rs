@@ -48,6 +48,12 @@ struct Cli {
     #[arg(long, requires = "demo_runtime_probe", conflicts_with_all = ["demo_runtime_cycles", "demo_page"])]
     demo_runtime_home: bool,
 
+    /// Compare a paused playlist with a square cover or a landscape banner.
+    #[cfg(all(windows, feature = "demo"))]
+    #[arg(long, requires = "demo_runtime_probe", value_parser = ["square", "banner"],
+        conflicts_with_all = ["demo_runtime_home", "demo_runtime_cycles", "demo_page"])]
+    demo_runtime_playlist: Option<String>,
+
     /// Repeat the native window lifecycle (default 12).
     #[cfg(all(windows, feature = "demo"))]
     #[arg(long, requires = "demo_runtime_probe", value_parser = clap::value_parser!(u32).range(1..=1000))]
@@ -729,6 +735,8 @@ pub(crate) fn run() -> eframe::Result<()> {
             let rest = std::time::Duration::from_secs(cli.demo_runtime_rest_seconds.unwrap_or(2));
             if cli.demo_runtime_home {
                 spotifast::demo::runtime::start_home(&mut app, rest);
+            } else if let Some(layout) = cli.demo_runtime_playlist.as_deref() {
+                spotifast::demo::runtime::start_playlist(&mut app, rest, layout == "banner");
             } else {
                 spotifast::demo::runtime::start(
                     &mut app,
@@ -2016,6 +2024,16 @@ mod tests {
         for flag in [cycles, "--demo-page"] {
             assert!(Cli::try_parse_from(["spotifast", "--demo", probe, home, flag, "1"]).is_err());
         }
+        let playlist = "--demo-runtime-playlist";
+        for layout in ["square", "banner"] {
+            let args = ["spotifast", "--demo", probe, playlist, layout];
+            assert!(Cli::try_parse_from(args).is_ok());
+            for conflict in [vec![home], vec![cycles, "2"], vec!["--demo-page", "home"]] {
+                assert!(Cli::try_parse_from(args.into_iter().chain(conflict)).is_err());
+            }
+        }
+        assert!(Cli::try_parse_from(["spotifast", "--demo", probe, playlist, "other"]).is_err());
+        assert!(Cli::try_parse_from(["spotifast", "--demo", playlist, "square"]).is_err());
         let rest = "--demo-runtime-rest-seconds";
         assert!(Cli::try_parse_from(["spotifast", "--demo", rest, "10"]).is_err());
         for invalid in ["0", "1", "61"] {
