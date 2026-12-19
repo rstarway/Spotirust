@@ -1053,6 +1053,15 @@ impl From<Vec<Track>> for ArtistTopTracks {
 }
 
 #[derive(Default)]
+pub struct ProfilePage {
+    pub owner: String,
+    pub generation: u64,
+    pub playlists: PagedList<Playlist>,
+    /// Only a count explicitly scoped to public playlists belongs in the header.
+    pub public_total: Option<u32>,
+}
+
+#[derive(Default)]
 pub struct ArtistPage {
     pub artist: Loadable<Artist>,
     pub top_tracks: Loadable<ArtistTopTracks>,

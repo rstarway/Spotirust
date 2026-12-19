@@ -697,7 +697,7 @@ pub struct App {
     playlist_cache_write_in_flight: bool,
     load_generation: u64,
     pub album_pages: HashMap<String, AlbumPage>,
-    pub profile_playlists: Option<(String, PagedList<Playlist>)>,
+    pub profile_page: Option<ProfilePage>,
     pub artist_pages: HashMap<String, ArtistPage>,
     /// Never reset on page eviction or account reset, so old replies cannot match.
     artist_top_tracks_generation: u64,
@@ -1498,7 +1498,7 @@ impl App {
             playlist_cache_write_in_flight: false,
             load_generation: 0,
             album_pages: HashMap::new(),
-            profile_playlists: None,
+            profile_page: None,
             artist_pages: HashMap::new(),
             artist_top_tracks_generation: 0,
             show_pages: HashMap::new(),
@@ -4273,11 +4273,11 @@ impl App {
             }
             Page::User(id) => {
                 if self
-                    .profile_playlists
+                    .profile_page
                     .as_ref()
-                    .is_some_and(|(owner, list)| *owner == id && list.error.is_some())
+                    .is_some_and(|profile| profile.owner == id && profile.playlists.error.is_some())
                 {
-                    self.profile_playlists = None;
+                    self.profile_page = None;
                 }
                 self.ensure_loaded(Page::User(id));
             }
@@ -4356,7 +4356,7 @@ impl App {
         self.hidden_songs_requested = false;
         self.link_request = None;
         self.artist_pages.clear();
-        self.profile_playlists = None;
+        self.profile_page = None;
         self.artist_prereleases.clear();
         self.artist_headers.clear();
         self.artist_metadata_reads.clear();
@@ -7320,17 +7320,21 @@ impl App {
             }
             Page::User(id) => {
                 if self
-                    .profile_playlists
+                    .profile_page
                     .as_ref()
-                    .is_none_or(|(owner, _)| owner != &id)
+                    .is_none_or(|profile| profile.owner != id)
                 {
-                    self.profile_playlists = Some((id.clone(), PagedList::default()));
+                    self.load_generation = self.load_generation.wrapping_add(1);
+                    self.profile_page = Some(ProfilePage {
+                        owner: id.clone(),
+                        generation: self.load_generation,
+                        ..Default::default()
+                    });
                 }
                 if self.network_reachable
-                    && self
-                        .profile_playlists
-                        .as_ref()
-                        .is_some_and(|(_, list)| !list.loaded_once && !list.loading)
+                    && self.profile_page.as_ref().is_some_and(|profile| {
+                        !profile.playlists.loaded_once && !profile.playlists.loading
+                    })
                 {
                     self.request_user_names(vec![id.clone()]);
                     self.load_more(Page::User(id));
@@ -7873,13 +7877,19 @@ impl App {
                 }
             }
             Page::User(id) => {
-                if let Some((owner, list)) = &mut self.profile_playlists
-                    && *owner == id
-                    && let Some(offset) = list.next_offset.filter(|_| list.can_load_more())
+                if let Some(profile) = &mut self.profile_page
+                    && profile.owner == id
+                    && let Some(offset) = profile
+                        .playlists
+                        .next_offset
+                        .filter(|_| profile.playlists.can_load_more())
                 {
-                    list.loading = true;
-                    self.backend
-                        .api(ApiRequest::ProfilePlaylists { id, offset });
+                    profile.playlists.loading = true;
+                    self.backend.api(ApiRequest::ProfilePlaylists {
+                        id,
+                        generation: profile.generation,
+                        offset,
+                    });
                 }
             }
             Page::Show(id) => {
@@ -8139,7 +8149,7 @@ impl App {
                     self.play_count_reads.remove(&uri);
                 }
             }
-            Page::User(_) => self.profile_playlists = None,
+            Page::User(_) => self.profile_page = None,
             Page::Show(id) => {
                 // Refresh keeps the podcast and its episodes on screen; the
                 // new episode list replaces them when it arrives.
@@ -10840,14 +10850,25 @@ impl App {
                     }
                 }
             }
-            ApiResponse::ProfilePlaylists { id, offset, result } => {
-                if let Some((owner, list)) = &mut self.profile_playlists
-                    && *owner == id
-                    && list.loading
-                    && list.next_offset == Some(offset)
+            ApiResponse::ProfilePlaylists {
+                id,
+                generation,
+                offset,
+                public_total,
+                result,
+            } => {
+                if let Some(profile) = &mut self.profile_page
+                    && profile.owner == id
+                    && profile.generation == generation
+                    && profile.playlists.loading
+                    && profile.playlists.next_offset == Some(offset)
                 {
+                    let list = &mut profile.playlists;
                     match result {
-                        Ok(page) => list.absorb(offset, page),
+                        Ok(page) => {
+                            profile.public_total = public_total;
+                            list.absorb(offset, page);
+                        }
                         Err(error) => list.fail(friendly_api_error(self.locale, &error)),
                     }
                 }
@@ -32099,28 +32120,43 @@ mod tests {
     #[test]
     fn only_the_current_profile_receives_public_playlists() {
         let mut app = headless_app();
-        app.profile_playlists = Some((
-            "alice".into(),
-            PagedList {
-                loading: true,
-                ..Default::default()
-            },
-        ));
-        let answer = |id: &str| ApiResponse::ProfilePlaylists {
+        app.backend.set_offline(true);
+        app.auth = AuthStatus::Connected {
+            username: "test".into(),
+        };
+        app.network_reachable = true;
+        app.ensure_loaded(Page::User("alice".into()));
+        let old = app.profile_page.as_ref().unwrap().generation;
+        app.ensure_loaded(Page::User("bob".into()));
+        app.ensure_loaded(Page::User("alice".into()));
+        let profile = app.profile_page.as_ref().unwrap();
+        let current = profile.generation;
+        assert_ne!(old, current);
+        assert!(profile.playlists.loading);
+        let answer = |id: &str, generation, offset| ApiResponse::ProfilePlaylists {
             id: id.into(),
-            offset: 0,
+            generation,
+            offset,
+            public_total: Some(101),
             result: Ok(crate::api::models::Page::whole(vec![Playlist {
                 id: id.into(),
                 ..Default::default()
             }])),
         };
-        app.handle_api(answer("bob"));
-        assert!(app.profile_playlists.as_ref().unwrap().1.items.is_empty());
-        app.handle_api(answer("alice"));
-        assert_eq!(
-            app.profile_playlists.as_ref().unwrap().1.items[0].id,
-            "alice"
-        );
+        app.handle_api(answer("bob", current, 0));
+        app.handle_api(answer("alice", old, 0));
+        app.handle_api(answer("alice", current, 50));
+        let waiting = app.profile_page.as_ref().unwrap();
+        assert!(waiting.playlists.items.is_empty() && waiting.playlists.loading);
+        assert_eq!(waiting.public_total, None);
+        app.handle_api(answer("alice", current, 0));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.playlists.items[0].id, "alice");
+        assert_eq!(profile.public_total, Some(101));
+        assert_eq!(profile.playlists.next_offset, None);
+        app.reset_data();
+        assert!(app.profile_page.is_none());
+        app.backend.shutdown();
     }
 
     #[test]

@@ -3452,6 +3452,18 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     } else {
         "Public playlists"
     };
+    let public_total = app
+        .profile_page
+        .as_ref()
+        .filter(|p| p.owner == id)
+        .and_then(|p| p.public_total);
+    let byline = public_total
+        .map(|total| {
+            let text = ngettext(app.locale, "{count} playlist", "{count} playlists", total)
+                .replace("{count}", &util::format_count_for(app.locale, total.into()));
+            vec![(text, None)]
+        })
+        .unwrap_or_default();
     hero(
         app,
         ui,
@@ -3465,7 +3477,7 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
             round: true,
             liked: false,
             avatar: None,
-            byline: vec![],
+            byline,
             byline_tooltip: None,
             description: None,
         },
@@ -3473,10 +3485,11 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     ui.add_space(16.0);
     theme::text(ui, heading, theme::semibold(22.0), palette.text);
     ui.add_space(10.0);
-    let Some((_, list)) = app
-        .profile_playlists
+    let Some(list) = app
+        .profile_page
         .as_ref()
-        .filter(|(owner, _)| owner == id)
+        .filter(|profile| profile.owner == id)
+        .map(|profile| &profile.playlists)
     else {
         app.ensure_loaded(page);
         return;
@@ -3487,6 +3500,17 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         list.error.clone(),
         list.can_load_more(),
     );
+    if let Some(total) = public_total.filter(|&n| n as usize > count) {
+        let loaded = util::format_count_for(app.locale, count as u64);
+        let total = util::format_count_for(app.locale, total.into());
+        let note = if ru {
+            format!("Показано {loaded} из {total}")
+        } else {
+            format!("Showing {loaded} of {total}")
+        };
+        theme::subtle(ui, &palette, &note);
+        ui.add_space(6.0);
+    }
     let filter_id = ui.make_persistent_id(("public-playlist-filter", id));
     let mut query = ui
         .data(|data| data.get_temp::<String>(filter_id))
@@ -3533,9 +3557,9 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         |ui, index| {
             let index = matches.as_ref().map_or(index, |rows| rows[index]);
             let Some(playlist) = app
-                .profile_playlists
+                .profile_page
                 .as_ref()
-                .and_then(|(_, list)| list.items.get(index))
+                .and_then(|profile| profile.playlists.items.get(index))
                 .cloned()
             else {
                 return;
@@ -3563,7 +3587,7 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         widgets::loading_row(ui, &palette, app.locale);
     } else if let Some(error) = error {
         widgets::error_row(ui, app, &error, Some(page));
-    } else if count == 0 {
+    } else if count == 0 && !more {
         theme::subtle(
             ui,
             &palette,

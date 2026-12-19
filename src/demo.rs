@@ -1206,6 +1206,27 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     app.receive_recommendations(Err(error));
                 }
             }
+            "profile-preview" => {
+                let owner = "demo".to_owned();
+                app.open(Page::User(owner.clone()));
+                app.user_names.insert(owner.clone(), Some("Carmine".into()));
+                let mut playlists = PagedList::default();
+                playlists.absorb(
+                    0,
+                    crate::demo::page(
+                        (0..PLAYLISTS.len())
+                            .map(playlist)
+                            .filter(|p| p.owner.id.as_deref() == Some(&owner))
+                            .collect(),
+                    ),
+                );
+                app.profile_page = Some(ProfilePage {
+                    owner,
+                    playlists,
+                    public_total: Some(101),
+                    ..Default::default()
+                });
+            }
             "artist-banner" => {
                 let uri = artist(0).uri;
                 app.play_counts.insert(uri.clone(), 46_773_588);

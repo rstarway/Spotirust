@@ -1347,8 +1347,14 @@ pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfil
     Some(profile_from_json(&json))
 }
 
-/// Only the public shelf, never the owner's private library.
-pub async fn public_playlists(session: &Session, id: &str) -> Option<Page<Playlist>> {
+pub struct PublicShelf {
+    pub items: Vec<Playlist>,
+    pub total: Option<u32>,
+}
+
+/// Only the public shelf, never the owner's private library. This endpoint
+/// accepts a limit but gives no continuation for the same ordering.
+pub async fn public_playlists(session: &Session, id: &str) -> Option<PublicShelf> {
     if !crate::link::user_id(id) {
         return None;
     }
@@ -1360,7 +1366,7 @@ pub async fn public_playlists(session: &Session, id: &str) -> Option<Page<Playli
     parse_public_playlists(&serde_json::from_slice(&bytes).ok()?, id)
 }
 
-fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<Page<Playlist>> {
+fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicShelf> {
     let rows = body.get("public_playlists")?.as_array()?;
     let mut seen = std::collections::HashSet::new();
     let mut items = Vec::new();
@@ -1403,12 +1409,14 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<Page<Pla
             ..Default::default()
         });
     }
-    if items.is_empty()
-        && (!rows.is_empty() || body["total_public_playlists_count"].as_u64().unwrap_or(0) > 0)
-    {
+    let reported = body["total_public_playlists_count"].as_u64();
+    if items.is_empty() && (!rows.is_empty() || reported.unwrap_or(0) > 0) {
         return None;
     }
-    Some(Page::whole(items))
+    let total = reported
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n as usize >= items.len());
+    Some(PublicShelf { items, total })
 }
 
 /// Reads the name and avatar out of a profile view answer.
@@ -2770,6 +2778,46 @@ mod tests {
             Some("2023-11-14T22:13:20Z")
         );
         assert_eq!(iso8601(0), None, "never recorded");
+    }
+
+    #[test]
+    fn public_shelf_keeps_reported_totals_separate_from_the_first_hundred() {
+        for total in [0_u32, 1, 100, 101] {
+            let rows = (0..total)
+                .map(|id| {
+                    serde_json::json!({
+                        "name": format!("List {id}"), "uri": format!("spotify:playlist:p{id}")
+                    })
+                })
+                .collect::<Vec<_>>();
+            let shelf = super::parse_public_playlists(
+                &serde_json::json!({
+                    "public_playlists": rows, "total_public_playlists_count": total
+                }),
+                "owner",
+            )
+            .unwrap();
+            assert_eq!(shelf.total, Some(total));
+            assert_eq!(shelf.items.len(), total.min(100) as usize);
+        }
+        let empty = serde_json::json!({"public_playlists": [], "total_public_playlists_count": 1});
+        assert!(super::parse_public_playlists(&empty, "owner").is_none());
+        for invalid in [
+            serde_json::Value::Null,
+            serde_json::json!(0),
+            serde_json::json!(u64::MAX),
+        ] {
+            let response = serde_json::json!({
+                "public_playlists": [{"name": "Public", "uri": "spotify:playlist:AbC"}],
+                "total_public_playlists_count": invalid
+            });
+            assert_eq!(
+                super::parse_public_playlists(&response, "owner")
+                    .unwrap()
+                    .total,
+                None
+            );
+        }
     }
 
     #[test]

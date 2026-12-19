@@ -374,6 +374,7 @@ pub enum ApiRequest {
     },
     ProfilePlaylists {
         id: String,
+        generation: u64,
         offset: u32,
     },
     RelatedArtists {
@@ -659,7 +660,9 @@ pub enum ApiResponse {
     },
     ProfilePlaylists {
         id: String,
+        generation: u64,
         offset: u32,
+        public_total: Option<u32>,
         result: ApiResult<Page<Playlist>>,
     },
     RelatedArtists {
@@ -5859,7 +5862,11 @@ async fn handle(
     }
     let session_engine =
         engine.filter(|engine| same_account(&engine.session().username(), api.account().as_ref()));
-    if let ApiRequest::ProfilePlaylists { id, offset: 0 } = &request
+    if let ApiRequest::ProfilePlaylists {
+        id,
+        generation,
+        offset: 0,
+    } = &request
         && let Some(engine) = session_engine
         && let Ok(Some(page)) = tokio::time::timeout(
             Duration::from_secs(10),
@@ -5871,8 +5878,10 @@ async fn handle(
         return (
             ApiResponse::ProfilePlaylists {
                 id: id.clone(),
+                generation: *generation,
                 offset: 0,
-                result: Ok(page),
+                public_total: page.total,
+                result: Ok(Page::whole(page.items)),
             },
             Vec::new(),
         );
@@ -6300,7 +6309,14 @@ async fn handle(
             groups,
             offset,
         },
-        ApiRequest::ProfilePlaylists { id, offset } => ApiResponse::ProfilePlaylists {
+        ApiRequest::ProfilePlaylists {
+            id,
+            generation,
+            offset,
+        } => ApiResponse::ProfilePlaylists {
+            // The Web API total can include rows filtered out by owner or visibility.
+            public_total: None,
+            generation,
             result: routed!(profile_playlists(&id, offset)),
             id,
             offset,
