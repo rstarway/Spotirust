@@ -663,6 +663,7 @@ pub enum ApiResponse {
         generation: u64,
         offset: u32,
         public_total: Option<u32>,
+        owner: Option<session_reads::UserProfile>,
         result: ApiResult<Page<Playlist>>,
     },
     RelatedArtists {
@@ -973,7 +974,10 @@ pub enum Command {
         next_offset: Option<u32>,
     },
     /// Resolve user ids to display names through the streaming session.
-    UserNames(Vec<String>),
+    UserNames {
+        generation: u64,
+        ids: Vec<String>,
+    },
     /// Read Spotify's play counts for an album's songs or an artist's
     /// popular songs, by the album's or the artist's URI.
     PlayCounts {
@@ -1205,6 +1209,7 @@ pub enum Event {
     /// A user id resolved to a display name and avatar (each `None` when
     /// nothing answers).
     UserName {
+        generation: u64,
         id: String,
         name: Option<String>,
         image: Option<String>,
@@ -1212,6 +1217,7 @@ pub enum Event {
     /// The lookup of a user id got no answer, as when Spotify rate limits
     /// it. Unlike a profile without a name, it is worth asking again.
     UserNameFailed {
+        generation: u64,
         id: String,
     },
     /// Play counts by track URI for the album or artist `uri`, or why they
@@ -2999,7 +3005,7 @@ impl Worker {
                         });
                     }
                 }
-                Command::UserNames(ids) => self.fetch_user_names(ids),
+                Command::UserNames { generation, ids } => self.fetch_user_names(generation, ids),
                 Command::PlayCounts { uri, generation } => self.fetch_play_counts(uri, generation),
                 Command::FriendActivity(generation) => self.fetch_friend_activity(generation),
                 Command::LoadLikedSongsCache { generation } => {
@@ -5175,7 +5181,7 @@ impl Worker {
 
     /// Ask Spotify who is behind each user id. Only the streaming session
     /// can ask; without one the interface shows the bare ids.
-    fn fetch_user_names(&self, ids: Vec<String>) {
+    fn fetch_user_names(&self, generation: u64, ids: Vec<String>) {
         let Some(engine) = self.engine.clone() else {
             return;
         };
@@ -5185,11 +5191,12 @@ impl Worker {
             for id in ids {
                 let event = match session_reads::user_profile(engine.session(), &id).await {
                     Some(profile) => Event::UserName {
+                        generation,
                         id,
                         name: profile.name,
                         image: profile.image_url,
                     },
-                    None => Event::UserNameFailed { id },
+                    None => Event::UserNameFailed { generation, id },
                 };
                 let _ = events.send(event);
                 waker.wake();
@@ -5899,6 +5906,7 @@ async fn handle(
                 generation: *generation,
                 offset: 0,
                 public_total: page.total,
+                owner: Some(page.profile),
                 result: Ok(Page::whole(page.items)),
             },
             Vec::new(),
@@ -6334,6 +6342,7 @@ async fn handle(
         } => ApiResponse::ProfilePlaylists {
             // The Web API total can include rows filtered out by owner or visibility.
             public_total: None,
+            owner: None,
             generation,
             result: routed!(profile_playlists(&id, offset)),
             id,

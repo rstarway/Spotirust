@@ -918,9 +918,12 @@ impl ApiClient {
                 &[("limit", "50".to_string()), ("offset", offset.to_string())],
             )
             .await?;
-        page.items.retain(|p| {
-            p.public != Some(false) && !p.id.is_empty() && p.owner.id.as_deref() == Some(id)
-        });
+        if page.offset != offset {
+            return Err(ApiError::Decode(
+                "Unexpected profile playlist offset".into(),
+            ));
+        }
+        retain_public_playlists(&mut page, id);
         Ok(page)
     }
 
@@ -1356,9 +1359,55 @@ impl ApiClient {
     }
 }
 
+// This endpoint can also include followed and private playlists. Unlike
+// the dedicated public shelf, a missing visibility flag is ambiguous here.
+fn retain_public_playlists(page: &mut Page<Playlist>, id: &str) {
+    // Advance by the original response window even if every row is hidden.
+    page.limit = page.limit.max(page.items.len() as u32);
+    let mut seen = HashSet::new();
+    page.items.retain(|p| {
+        p.public == Some(true)
+            && p.owner.id.as_deref() == Some(id)
+            && crate::link::is_id(&p.id)
+            && !p.name.trim().is_empty()
+            && seen.insert(p.id.clone())
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_fallback_keeps_only_explicitly_public_owned_playlists() {
+        let row = |id: &str, owner: &str, public| Playlist {
+            id: id.into(),
+            name: "Mix".into(),
+            owner: Owner {
+                id: Some(owner.into()),
+                ..Default::default()
+            },
+            public,
+            ..Default::default()
+        };
+        let mut page = Page {
+            items: vec![
+                row("visible", "alice", Some(true)),
+                row("private", "alice", Some(false)),
+                row("unknown", "alice", None),
+                row("followed", "bob", Some(true)),
+                row("visible", "alice", Some(true)),
+                row("bad/id", "alice", Some(true)),
+            ],
+            offset: 50,
+            next: Some("more".into()),
+            ..Default::default()
+        };
+        retain_public_playlists(&mut page, "alice");
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].id, "visible");
+        assert_eq!(page.next_offset(), Some(56));
+    }
 
     /// An unrelated Pathfinder request can finish while another reply is slow.
     #[tokio::test]

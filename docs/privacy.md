@@ -18,6 +18,7 @@ The app stores sign-in grants using platform storage. It also keeps preferences,
 | What you want to remove | What to do |
 | --- | --- |
 | A recent search | Use the × beside the entry. Signing out clears the recent search list. |
+| Public profile searches | The loaded playlist filter belongs to the current profile. Switching profiles or signing out drops it. Signing out clears the in-memory owner names and picture references. Cached image files have separate storage controls. |
 | Local play history | Before signing out, use **Settings → Storage → Clear history**. Spotirust keeps up to 500 plays per account. |
 | Artwork or audio | Use **Clear artwork** or **Clear audio** in Storage. The app can cache items again on the next visit. |
 | Saved sign-in and library data | Use **Settings → Account → Sign out**. This requests removal of saved access and cached library, playlist, Home and Liked Songs data. |

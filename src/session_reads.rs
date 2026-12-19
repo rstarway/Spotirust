@@ -1438,10 +1438,21 @@ pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfil
         .await
         .ok()?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    Some(profile_from_json(&json))
+    matching_profile(&json, user_id)
+}
+
+fn matching_profile(body: &serde_json::Value, id: &str) -> Option<UserProfile> {
+    body.as_object()?;
+    if let Some(uri) = body.get("uri")
+        && uri.as_str()?.strip_prefix("spotify:user:") != Some(id)
+    {
+        return None;
+    }
+    Some(profile_from_json(body))
 }
 
 pub struct PublicShelf {
+    pub profile: UserProfile,
     pub items: Vec<Playlist>,
     pub total: Option<u32>,
 }
@@ -1461,6 +1472,7 @@ pub async fn public_playlists(session: &Session, id: &str) -> Option<PublicShelf
 }
 
 fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicShelf> {
+    let profile = matching_profile(body, id)?;
     let rows = body.get("public_playlists")?.as_array()?;
     let mut seen = std::collections::HashSet::new();
     let mut items = Vec::new();
@@ -1497,7 +1509,7 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
             public: Some(true),
             owner: Owner {
                 id: Some(id.into()),
-                display_name: body["name"].as_str().map(str::to_owned),
+                display_name: profile.name.clone(),
                 ..Default::default()
             },
             ..Default::default()
@@ -1510,7 +1522,11 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
     let total = reported
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n as usize >= items.len());
-    Some(PublicShelf { items, total })
+    Some(PublicShelf {
+        profile,
+        items,
+        total,
+    })
 }
 
 /// Reads the name and avatar out of a profile view answer.
@@ -1518,7 +1534,7 @@ fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     let text = |key: &str| {
         json.get(key)
             .and_then(|value| value.as_str())
-            .filter(|value| !value.is_empty())
+            .filter(|value| !value.trim().is_empty())
             .map(str::to_string)
     };
     UserProfile {
@@ -2978,6 +2994,25 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn public_shelf_keeps_the_owner_even_without_playlists() {
+        let body = serde_json::json!({
+            "uri": "spotify:user:alice", "name": "Alice",
+            "image_url": "https://i.scdn.co/image/avatar", "public_playlists": [],
+            "total_public_playlists_count": 0
+        });
+        let shelf = super::parse_public_playlists(&body, "alice").unwrap();
+        assert_eq!(shelf.profile.name.as_deref(), Some("Alice"));
+        assert_eq!(
+            shelf.profile.image_url.as_deref(),
+            Some("https://i.scdn.co/image/avatar")
+        );
+        assert_eq!(shelf.total, Some(0));
+        assert!(super::parse_public_playlists(&body, "bob").is_none());
+        assert!(super::matching_profile(&body, "bob").is_none());
+        assert!(super::matching_profile(&serde_json::json!({"uri":42}), "alice").is_none());
     }
 
     #[test]

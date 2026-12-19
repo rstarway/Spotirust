@@ -971,6 +971,8 @@ pub struct App {
     /// is asked about only once per run, unless the lookup failed.
     pub user_names: HashMap<String, Option<String>>,
     pub user_names_revision: u64,
+    /// Reject lookups from a previous account, even for the same owner.
+    user_lookup_generation: u64,
     /// Lookups that got no answer: how many times the id was asked, and
     /// when the last one failed. See `retry_user_names_when_due`.
     user_name_failures: HashMap<String, (u32, Instant)>,
@@ -1653,6 +1655,7 @@ impl App {
             metadata_keys: Vec::new(),
             play_count_generation: 0,
             user_names_revision: 0,
+            user_lookup_generation: 0,
             user_name_failures: HashMap::new(),
             user_images: HashMap::new(),
             recent_contexts: Vec::new(),
@@ -3439,12 +3442,25 @@ impl App {
                 Event::FriendActivity { generation, result } => {
                     self.receive_friends(generation, result)
                 }
-                Event::UserName { id, name, image } => {
+                Event::UserName {
+                    generation,
+                    id,
+                    name,
+                    image,
+                } => {
+                    if generation != self.user_lookup_generation {
+                        continue;
+                    }
                     self.user_name_failures.remove(&id);
                     self.set_user_name(id.clone(), name);
                     self.set_user_image(id, image);
                 }
-                Event::UserNameFailed { id } => {
+                Event::UserNameFailed { generation, id } => {
+                    if generation != self.user_lookup_generation
+                        || self.user_names.get(&id).is_some_and(Option::is_some)
+                    {
+                        continue;
+                    }
                     // The first ask counts as one; later ones are counted
                     // when they are sent.
                     let now = Instant::now();
@@ -4029,6 +4045,19 @@ impl App {
                 }
                 if became_ready {
                     self.reread_playlists_over_session();
+                    // A profile opened during startup may still be waiting on
+                    // the Web API. Rotate its generation before using the session.
+                    if let Some(profile) = self.profile_page.as_mut()
+                        && profile.awaiting_session
+                    {
+                        self.load_generation = self.load_generation.wrapping_add(1);
+                        profile.generation = self.load_generation;
+                        profile.playlists.reset();
+                        profile.awaiting_session = false;
+                    }
+                    if let Page::User(id) = self.page() {
+                        self.ensure_loaded(Page::User(id.clone()));
+                    }
                     let artists: Vec<_> = self
                         .artist_pages
                         .iter()
@@ -4389,6 +4418,11 @@ impl App {
         self.link_request = None;
         self.artist_pages.clear();
         self.profile_page = None;
+        self.user_lookup_generation = self.user_lookup_generation.wrapping_add(1);
+        self.user_names_revision = self.user_names_revision.wrapping_add(1);
+        self.user_names = HashMap::new();
+        self.user_images = HashMap::new();
+        self.user_name_failures = HashMap::new();
         self.artist_prereleases.clear();
         self.artist_headers.clear();
         self.artist_metadata_reads.clear();
@@ -7376,8 +7410,15 @@ impl App {
                         !profile.playlists.loaded_once && !profile.playlists.loading
                     })
                 {
-                    self.request_user_names(vec![id.clone()]);
                     self.load_more(Page::User(id));
+                } else if self.local_ready
+                    && self.network_reachable
+                    && self
+                        .profile_page
+                        .as_ref()
+                        .is_some_and(|p| p.playlists.loaded_once)
+                {
+                    self.request_user_names(vec![id]);
                 }
             }
             Page::Show(id) => {
@@ -7959,6 +8000,7 @@ impl App {
                         .filter(|_| profile.playlists.can_load_more())
                 {
                     profile.playlists.loading = true;
+                    profile.awaiting_session = offset == 0 && !self.local_ready;
                     self.backend.api(ApiRequest::ProfilePlaylists {
                         id,
                         generation: profile.generation,
@@ -8890,7 +8932,10 @@ impl App {
         for id in &unknown {
             self.user_names.insert(id.clone(), None);
         }
-        self.backend.send(Command::UserNames(unknown));
+        self.backend.send(Command::UserNames {
+            generation: self.user_lookup_generation,
+            ids: unknown,
+        });
     }
 
     /// Asks again for the user names whose lookup failed, each after a wait
@@ -8916,7 +8961,10 @@ impl App {
             }
         }
         if !due.is_empty() {
-            self.backend.send(Command::UserNames(due));
+            self.backend.send(Command::UserNames {
+                generation: self.user_lookup_generation,
+                ids: due,
+            });
         }
         next
     }
@@ -10981,6 +11029,7 @@ impl App {
                 generation,
                 offset,
                 public_total,
+                owner,
                 result,
             } => {
                 if let Some(profile) = &mut self.profile_page
@@ -10993,9 +11042,23 @@ impl App {
                     match result {
                         Ok(page) => {
                             profile.public_total = public_total;
+                            // All rows on a Web API page may have been filtered.
+                            // Keep valid empty session shelves and paged results.
+                            profile.awaiting_session &= owner.is_none()
+                                && page.items.is_empty()
+                                && page.next_offset().is_none();
                             list.absorb(offset, page);
                         }
                         Err(error) => list.fail(friendly_api_error(self.locale, &error)),
+                    }
+                    // The session includes the owner even for an empty shelf.
+                    // Only the Web API fallback needs a separate profile read.
+                    if let Some(owner) = owner {
+                        self.user_name_failures.remove(&id);
+                        self.set_user_name(id.clone(), owner.name);
+                        self.set_user_image(id, owner.image_url);
+                    } else if offset == 0 && self.local_ready {
+                        self.request_user_names(vec![id]);
                     }
                 }
             }
@@ -28371,7 +28434,10 @@ mod tests {
         let id = "kasia-id";
         let failures = |app: &App| app.user_name_failures.get(id).map(|(asked, _)| *asked);
         let fail = |app: &mut App| {
-            app.handle_backend_events(vec![Event::UserNameFailed { id: id.into() }])
+            app.handle_backend_events(vec![Event::UserNameFailed {
+                generation: app.user_lookup_generation,
+                id: id.into(),
+            }])
         };
 
         app.request_user_names(vec![id.into()]);
@@ -28410,6 +28476,7 @@ mod tests {
 
         // An answer, whenever it comes, shows the name and ends the tries.
         app.handle_backend_events(vec![Event::UserName {
+            generation: app.user_lookup_generation,
             id: id.into(),
             name: Some("Kasia".into()),
             image: None,
@@ -32473,6 +32540,114 @@ mod tests {
     }
 
     #[test]
+    fn profile_retries_inconclusive_startup_reads_once_when_the_session_connects() {
+        for outcome in ["pending", "failed", "empty", "session", "paged", "cached"] {
+            let mut app = headless_app();
+            app.backend.set_offline(true);
+            app.auth = AuthStatus::Connected {
+                username: "test".into(),
+            };
+            app.network_reachable = true;
+            app.local_ready = false;
+            app.open(Page::User("alice".into()));
+            let before = app.profile_page.as_ref().unwrap().generation;
+            let failure = |generation| ApiResponse::ProfilePlaylists {
+                id: "alice".into(),
+                generation,
+                offset: 0,
+                public_total: None,
+                owner: None,
+                result: Err(crate::api::ApiError::Decode("unavailable".into())),
+            };
+            app.profile_page.as_mut().unwrap().filter.query = "quiet".into();
+            match outcome {
+                "failed" => app.handle_api(failure(before)),
+                "pending" => (),
+                _ => app.handle_api(ApiResponse::ProfilePlaylists {
+                    id: "alice".into(),
+                    generation: before,
+                    offset: 0,
+                    public_total: None,
+                    owner: (outcome == "session").then(Default::default),
+                    result: Ok(crate::api::models::Page {
+                        items: if outcome == "cached" {
+                            vec![Playlist::default()]
+                        } else {
+                            Vec::new()
+                        },
+                        limit: 50,
+                        next: (outcome == "paged").then(|| "more".into()),
+                        ..Default::default()
+                    }),
+                }),
+            }
+            if outcome == "cached" {
+                app.open(Page::Settings);
+            }
+            let ready = || LocalPlayback::Ready {
+                device_id: "here".into(),
+            };
+            app.handle_playback(ready());
+            let current = app.profile_page.as_ref().unwrap().generation;
+            assert_eq!(app.profile_page.as_ref().unwrap().filter.query, "quiet");
+            if outcome == "cached" {
+                assert!(!app.user_names.contains_key("alice"));
+                app.open(Page::User("alice".into()));
+                assert!(app.user_names.contains_key("alice"));
+            }
+            if matches!(outcome, "session" | "paged" | "cached") {
+                assert_eq!(before, current);
+                assert!(!app.profile_page.as_ref().unwrap().playlists.loading);
+                app.backend.shutdown();
+                continue;
+            }
+            assert_ne!(before, current);
+            app.handle_api(failure(before));
+            app.handle_playback(ready());
+            let page = app.profile_page.as_ref().unwrap();
+            assert_eq!(page.generation, current);
+            assert!(page.playlists.loading && page.playlists.error.is_none());
+            assert!(!app.user_names.contains_key("alice"));
+            app.handle_api(failure(current));
+            app.ensure_loaded(Page::User("alice".into()));
+            let page = app.profile_page.as_ref().unwrap();
+            assert!(!page.playlists.loading && page.playlists.error.is_some());
+            assert!(app.user_names.contains_key("alice"));
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn profile_filter_reuses_matches_until_the_query_or_playlists_change() {
+        let mut profile = ProfilePage::default();
+        let playlist = |name: &str| Playlist {
+            name: name.into(),
+            ..Default::default()
+        };
+        profile.playlists.absorb(
+            0,
+            crate::api::models::Page::whole(vec![playlist("Музыка"), playlist("Jazz")]),
+        );
+        let filter = &mut profile.filter;
+        filter.query = "  МУЗ  ".into();
+        let first = filter.matches(&profile.playlists).unwrap();
+        assert_eq!(&*first, &[0]);
+        assert!(Arc::ptr_eq(
+            &first,
+            &filter.matches(&profile.playlists).unwrap()
+        ));
+        profile.playlists.absorb(
+            2,
+            crate::api::models::Page::whole(vec![playlist("Моя музыка")]),
+        );
+        assert_eq!(&*filter.matches(&profile.playlists).unwrap(), &[0, 2]);
+        filter.query = "jazz".into();
+        assert_eq!(&*filter.matches(&profile.playlists).unwrap(), &[1]);
+        filter.query.clear();
+        assert!(filter.matches(&profile.playlists).is_none());
+    }
+
+    #[test]
     fn only_the_current_profile_receives_public_playlists() {
         let mut app = headless_app();
         app.backend.set_offline(true);
@@ -32493,6 +32668,10 @@ mod tests {
             generation,
             offset,
             public_total: Some(101),
+            owner: Some(crate::session_reads::UserProfile {
+                name: Some(format!("Owner {generation}")),
+                image_url: Some(format!("https://i.scdn.co/image/{generation}")),
+            }),
             result: Ok(crate::api::models::Page::whole(vec![Playlist {
                 id: id.into(),
                 ..Default::default()
@@ -32504,13 +32683,35 @@ mod tests {
         let waiting = app.profile_page.as_ref().unwrap();
         assert!(waiting.playlists.items.is_empty() && waiting.playlists.loading);
         assert_eq!(waiting.public_total, None);
+        assert!(app.user_names.is_empty() && app.user_images.is_empty());
         app.handle_api(answer("alice", current, 0));
+        assert_eq!(app.user_names["alice"], Some(format!("Owner {current}")));
+        assert_eq!(
+            app.user_images["alice"],
+            Some(format!("https://i.scdn.co/image/{current}"))
+        );
         let profile = app.profile_page.as_ref().unwrap();
         assert_eq!(profile.playlists.items[0].id, "alice");
         assert_eq!(profile.public_total, Some(101));
         assert_eq!(profile.playlists.next_offset, None);
+        let generation = app.user_lookup_generation;
         app.reset_data();
         assert!(app.profile_page.is_none());
+        assert!(app.user_names.is_empty() && app.user_images.is_empty());
+        app.handle_backend_events(vec![
+            Event::UserName {
+                generation,
+                id: "alice".into(),
+                name: Some("Alice".into()),
+                image: Some("old".into()),
+            },
+            Event::UserNameFailed {
+                generation,
+                id: "other".into(),
+            },
+        ]);
+        assert!(app.user_names.is_empty() && app.user_images.is_empty());
+        assert!(app.user_name_failures.is_empty());
         app.backend.shutdown();
     }
 

@@ -1079,8 +1079,43 @@ pub struct ProfilePage {
     pub owner: String,
     pub generation: u64,
     pub playlists: PagedList<Playlist>,
+    /// Retry an inconclusive first read once when the session connects.
+    pub awaiting_session: bool,
+    pub filter: ProfileFilter,
     /// Only a count explicitly scoped to public playlists belongs in the header.
     pub public_total: Option<u32>,
+}
+
+/// Drop the query and matched rows with the profile that owns them.
+#[derive(Default)]
+pub struct ProfileFilter {
+    pub query: String,
+    cached: Option<(u64, String, Arc<[usize]>)>,
+}
+
+impl ProfileFilter {
+    pub fn matches(&mut self, list: &PagedList<Playlist>) -> Option<Arc<[usize]>> {
+        let query = self.query.trim();
+        if query.is_empty() {
+            self.cached = None;
+            return None;
+        }
+        if let Some((revision, previous, rows)) = &self.cached
+            && *revision == list.revision
+            && query == previous
+        {
+            return Some(Arc::clone(rows));
+        }
+        let needle = query.to_lowercase();
+        let rows: Arc<[usize]> = list
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, p)| p.name.to_lowercase().contains(&needle).then_some(i))
+            .collect();
+        self.cached = Some((list.revision, query.to_owned(), Arc::clone(&rows)));
+        Some(rows)
+    }
 }
 
 #[derive(Default)]

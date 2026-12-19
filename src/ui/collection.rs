@@ -3690,15 +3690,15 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     ui.add_space(16.0);
     theme::text(ui, heading, theme::semibold(22.0), palette.text);
     ui.add_space(10.0);
-    let Some(list) = app
+    let Some(profile) = app
         .profile_page
-        .as_ref()
+        .as_mut()
         .filter(|profile| profile.owner == id)
-        .map(|profile| &profile.playlists)
     else {
         app.ensure_loaded(page);
         return;
     };
+    let list = &profile.playlists;
     let (count, loading, error, more) = (
         list.items.len(),
         list.loading,
@@ -3716,34 +3716,19 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         theme::subtle(ui, &palette, &note);
         ui.add_space(6.0);
     }
-    let filter_id = ui.make_persistent_id(("public-playlist-filter", id));
-    let mut query = ui
-        .data(|data| data.get_temp::<String>(filter_id))
-        .unwrap_or_default();
-    if ui
-        .add(
-            egui::TextEdit::singleline(&mut query)
-                .hint_text(if ru {
-                    "Поиск по загруженным плейлистам"
-                } else {
-                    "Search loaded playlists"
-                })
-                .desired_width(310.0),
-        )
-        .changed()
-    {
-        ui.data_mut(|data| data.insert_temp(filter_id, query.clone()));
-    }
-    let needle = query.trim().to_lowercase();
-    let matches = (!needle.is_empty()).then(|| {
-        list.items
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| p.name.to_lowercase().contains(&needle).then_some(i))
-            .collect::<Vec<_>>()
-    });
+    ui.add(
+        egui::TextEdit::singleline(&mut profile.filter.query)
+            .id_salt(("public-playlist-filter", id, profile.generation))
+            .hint_text(if ru {
+                "Поиск по загруженным плейлистам"
+            } else {
+                "Search loaded playlists"
+            })
+            .desired_width(310.0),
+    );
+    let matches = profile.filter.matches(list);
     ui.add_space(10.0);
-    if count > 0 && matches.as_ref().is_some_and(Vec::is_empty) {
+    if count > 0 && matches.as_ref().is_some_and(|rows| rows.is_empty()) {
         theme::subtle(
             ui,
             &palette,
@@ -3757,7 +3742,7 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let height = widgets::card_row_height(ui);
     widgets::virtual_wrapped_cards(
         ui,
-        matches.as_ref().map_or(count, Vec::len),
+        matches.as_ref().map_or(count, |rows| rows.len()),
         height,
         |ui, index| {
             let index = matches.as_ref().map_or(index, |rows| rows[index]);

@@ -56,7 +56,10 @@ impl<T> Page<T> {
 
     pub fn next_offset(&self) -> Option<u32> {
         let consumed = self.limit.max(self.items.len() as u32);
-        (self.next.is_some() && consumed > 0).then_some(self.offset + consumed)
+        self.next.as_ref()?;
+        self.offset
+            .checked_add(consumed)
+            .filter(|&next| next > self.offset)
     }
 }
 
@@ -1010,6 +1013,20 @@ pub struct ApiErrorDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_offsets_never_wrap_or_repeat() {
+        let mut page = Page::<Playlist> {
+            offset: u32::MAX,
+            limit: 1,
+            ..Default::default()
+        };
+        assert_eq!(page.next_offset(), None);
+        page.next = Some("more".into());
+        assert_eq!(page.next_offset(), None);
+        page.limit = 0;
+        assert_eq!(page.next_offset(), None);
+    }
 
     #[test]
     fn an_albums_year_reads_a_date_the_way_format_date_does() {
