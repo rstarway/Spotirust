@@ -16,6 +16,18 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/artist.rs src/ui/now_playing.rs
+msgid "Verified by Spotify"
+msgstr "Spotify 認證"
+
+#: src/ui/now_playing.rs
+msgid "Lyrics preview"
+msgstr "歌詞預覽"
+
+#: src/ui/now_playing.rs
+msgid "Expand"
+msgstr "展開"
+
 #: src/ui/collection/playlist_tools.rs
 msgid "Custom order"
 msgstr "自訂順序"

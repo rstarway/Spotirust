@@ -270,16 +270,11 @@ pub const PLAYER_BAR_HEIGHT: f32 = 80.0;
 /// has to suit the other, or the window would jump on the swap.
 pub const SIDE_PANEL_MIN_WIDTH: f32 = 280.0;
 pub const TOP_BAR_HEIGHT: f32 = 64.0;
-pub const CUSTOM_TOP_BAR_HEIGHT: f32 = 56.0;
+/// Window controls and content must agree on the height of the desktop header.
+pub const CUSTOM_TOP_BAR_HEIGHT: f32 = TOP_BAR_HEIGHT;
 
-/// Keep the custom Windows header close to its 36-point caption controls.
-/// Linux's custom title bar keeps the ordinary height.
-pub fn top_bar_height() -> f32 {
-    if cfg!(windows) && fastframe_titlebar::enabled() {
-        CUSTOM_TOP_BAR_HEIGHT
-    } else {
-        TOP_BAR_HEIGHT
-    }
+pub const fn top_bar_height() -> f32 {
+    TOP_BAR_HEIGHT
 }
 
 /// macOS hides the titlebar and draws the window content all the way to the
@@ -583,6 +578,8 @@ fastframe_icons::icons! {
         Pause => lucide "pause",
         PauseFilled => "pause-filled",
         PanelLeft => lucide "panel-left",
+        HidePanel => "hide-panel",
+        Share => "share",
         Pin => lucide "pin",
         PinOff => lucide "pin-off",
         Pencil => lucide "pencil",

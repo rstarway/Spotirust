@@ -566,6 +566,41 @@ const PLAY_COUNT_PAGE: usize = 50;
 /// No album runs longer; a page that never ends stops here.
 const MAX_PLAY_COUNT_ROWS: usize = 1000;
 
+/// A confirmed artist badge and a short plain-text biography from the same
+/// overview as the listener count. Both are optional in Spotify responses.
+#[derive(Clone, Debug, Default)]
+pub struct ArtistProfile {
+    pub verified: bool,
+    pub biography: Option<String>,
+}
+
+fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
+    // Registration and the legacy profile checkmark do not certify an artist.
+    let verified = artist
+        .pointer("/onPlatformReputationTrait/verification/isVerified")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    let biography = artist
+        .pointer("/profile/biography/text")
+        .and_then(serde_json::Value::as_str)
+        .filter(|text| text.len() <= 64 * 1024)
+        .map(crate::util::strip_html)
+        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|text| !text.is_empty())
+        .map(|mut text| {
+            if let Some((end, _)) = text.char_indices().nth(2048) {
+                text.truncate(end);
+                text.push('…');
+                text.shrink_to_fit();
+            }
+            text
+        });
+    ArtistProfile {
+        verified,
+        biography,
+    }
+}
+
 /// Supplementary album or artist data returned by Spotify's Pathfinder queries.
 #[derive(Debug, Default)]
 pub struct PageMetadata {
@@ -575,6 +610,10 @@ pub struct PageMetadata {
     pub upcoming: Option<crate::prerelease::UpcomingRelease>,
     /// Wide landscape artist hero banner URL from Pathfinder `headerImage`.
     pub header_image: Option<String>,
+    pub artist_profile: ArtistProfile,
+    /// The artist profile arrived without a usable list of popular songs.
+    /// An explicit empty list is authoritative.
+    pub missing_top_tracks: bool,
 }
 
 /// Read song play counts and, for artists, monthly listeners and the
@@ -590,6 +629,8 @@ pub async fn page_metadata(
     let mut counts = HashMap::new();
     let mut upcoming = None;
     let mut header_image = None;
+    let mut profile = ArtistProfile::default();
+    let mut missing_top_tracks = false;
     match crate::util::uri_kind(uri) {
         Some("album") => {
             let mut offset = 0;
@@ -637,14 +678,32 @@ pub async fn page_metadata(
                 ),
                 "Spotify could not return this artist overview"
             );
-            upcoming = upcoming_release(
-                body.pointer("/data/artistUnion")
-                    .ok_or_else(|| anyhow::anyhow!("missing artist overview"))?,
+            let artist = body
+                .pointer("/data/artistUnion")
+                .filter(|a| a.is_object())
+                .ok_or_else(|| anyhow::anyhow!("missing artist overview"))?;
+            anyhow::ensure!(
+                artist
+                    .get("uri")
+                    .is_none_or(|value| value.as_str() == Some(uri)),
+                "Spotify returned a different artist"
             );
-            let top = body
-                .pointer("/data/artistUnion/discography/topTracks")
-                .ok_or_else(|| anyhow::anyhow!("Spotify answered without the popular songs"))?;
-            play_counts_from(top, &mut counts);
+            profile = artist_profile(artist);
+            upcoming = upcoming_release(artist);
+            if let Some(top) = artist
+                .pointer("/discography/topTracks")
+                .filter(|list| list.get("items").is_some_and(serde_json::Value::is_array))
+            {
+                play_counts_from(top, &mut counts);
+            } else {
+                missing_top_tracks = true;
+                anyhow::ensure!(
+                    artist
+                        .get("profile")
+                        .is_some_and(serde_json::Value::is_object),
+                    "Spotify answered without an artist profile or popular songs"
+                );
+            }
             if let Some(listeners) = monthly_listeners(&body) {
                 counts.insert(uri.to_string(), listeners);
             }
@@ -656,6 +715,8 @@ pub async fn page_metadata(
         play_counts: counts,
         upcoming,
         header_image,
+        artist_profile: profile,
+        missing_top_tracks,
     })
 }
 
@@ -2426,6 +2487,38 @@ mod tests {
         assert!(super::upcoming_release(&artist).is_some());
         assert!(super::upcoming_release(&serde_json::json!({"preRelease": "odd"})).is_none());
         assert!(super::upcoming_release(&serde_json::json!({})).is_none());
+    }
+
+    #[test]
+    fn the_artist_badge_requires_explicit_verification_and_biography_is_plain_text() {
+        let mut artist = serde_json::json!({
+            "profile": {"verified":true,"biography":{"text":"  <a href='spotify:artist:a'>A</a> &amp; B  "}},
+            "onPlatformReputationTrait":{"verification":{"isRegistered":true}}
+        });
+        let info = super::artist_profile(&artist);
+        assert!(!info.verified);
+        assert_eq!(info.biography.as_deref(), Some("A & B"));
+        for value in [
+            serde_json::json!(false),
+            serde_json::json!(null),
+            serde_json::json!("true"),
+            serde_json::json!(true),
+        ] {
+            artist["onPlatformReputationTrait"]["verification"]["isVerified"] = value.clone();
+            assert_eq!(
+                super::artist_profile(&artist).verified,
+                value.as_bool() == Some(true)
+            );
+        }
+        artist["profile"]["biography"]["text"] = serde_json::json!("Я".repeat(3000));
+        let text = super::artist_profile(&artist).biography.unwrap();
+        assert_eq!(text.chars().count(), 2049);
+        assert!(text.ends_with('…'));
+        assert!(
+            super::artist_profile(&serde_json::json!({}))
+                .biography
+                .is_none()
+        );
     }
 
     #[test]

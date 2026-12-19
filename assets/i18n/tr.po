@@ -16,6 +16,18 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
 
+#: src/ui/artist.rs src/ui/now_playing.rs
+msgid "Verified by Spotify"
+msgstr "Spotify tarafından doğrulandı"
+
+#: src/ui/now_playing.rs
+msgid "Lyrics preview"
+msgstr "Şarkı sözü önizlemesi"
+
+#: src/ui/now_playing.rs
+msgid "Expand"
+msgstr "Genişlet"
+
 #: src/ui/collection/playlist_tools.rs
 msgid "Custom order"
 msgstr "Özel sıralama"

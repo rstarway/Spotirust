@@ -17,6 +17,18 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n == 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 && "
 "(n % 100 < 12 || n % 100 > 14) ? 1 : 2);\n"
 
+#: src/ui/artist.rs src/ui/now_playing.rs
+msgid "Verified by Spotify"
+msgstr "Zweryfikowano przez Spotify"
+
+#: src/ui/now_playing.rs
+msgid "Lyrics preview"
+msgstr "Podgląd tekstu"
+
+#: src/ui/now_playing.rs
+msgid "Expand"
+msgstr "Rozwiń"
+
 #: src/ui/collection/playlist_tools.rs
 msgid "Custom order"
 msgstr "Własna kolejność"

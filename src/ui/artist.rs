@@ -26,9 +26,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
         Loadable::Loaded(artist) => {
             artist_hero(app, ui, artist, preview.as_deref(), wash);
             artist_actions(app, ui, artist);
-            // The same overview supplies both play counts and the upcoming release.
-            app.actions
-                .push(Action::RequestPlayCounts(artist.uri.clone()));
+            // A single overview supplies the profile, play counts and upcoming release.
+            app.queue_artist_overview(&artist.uri);
             let liked_by_artist = {
                 let liked = &app.library.liked;
                 page.view.liked_count(
@@ -568,7 +567,8 @@ fn artist_hero(
     let max_title_w = (rect.right() - pad - text_left).max(1.0);
 
     // Anchor the metadata to the portrait baseline and lay out the title above it.
-    let mut y = rect.bottom() - 24.0;
+    let tall_banner = is_wide_banner && height >= 340.0;
+    let mut y = rect.bottom() - if tall_banner { 31.0 } else { 24.0 };
     let stats = if is_wide_banner && let Some(count) = listeners {
         banner_listeners_text(locale, count)
     } else {
@@ -604,7 +604,51 @@ fn artist_hero(
         }
         ui.painter()
             .galley(egui::pos2(text_left, y), galley, hero_sub);
-        y -= 10.0;
+        y -= if tall_banner { 12.0 } else { 10.0 };
+    }
+
+    let verified = app.artist_profile(&artist.uri).is_some_and(|p| p.verified);
+    if verified {
+        let label = gettext(locale, "Verified by Spotify");
+        let text = widgets::ellipsized(
+            ui,
+            &label,
+            theme::bold(13.5),
+            hero_fg,
+            (max_title_w - 28.0).max(1.0),
+            1,
+        );
+        y -= 24.0;
+        let width = (28.0 + text.size().x).min(max_title_w);
+        let area = egui::Rect::from_min_size(egui::pos2(text_left, y), egui::vec2(width, 24.0));
+        let button = ui
+            .interact(
+                area,
+                ui.scope_id().with(("verification", &artist.uri)),
+                egui::Sense::click(),
+            )
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        button.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), label.as_ref())
+        });
+        theme::focus_ring(ui, &button);
+        let symbol = egui::Rect::from_min_size(area.min, egui::Vec2::splat(24.0));
+        paint_verification(ui, symbol, palette.dark || is_wide_banner);
+        if max_title_w > 28.0 {
+            let at = egui::pos2(text_left + 28.0, area.center().y - text.size().y * 0.5);
+            if button.hovered() || button.has_focus() {
+                ui.painter().hline(
+                    at.x..=at.x + text.size().x,
+                    at.y + text.size().y,
+                    egui::Stroke::new(1.0, hero_fg),
+                );
+            }
+            ui.painter().galley(at, text, hero_fg);
+        }
+        if button.on_hover_text(label).clicked() {
+            app.actions.push(Action::OpenUrl(VERIFICATION_HELP.into()));
+        }
+        y -= if tall_banner { 2.0 } else { 8.0 };
     }
 
     let sizes = [96.0, 80.0, 68.0, 56.0, 44.0, 34.0, 26.0, 22.0];
@@ -643,19 +687,32 @@ fn artist_hero(
     ui.painter().galley(title_pos, title_galley, hero_fg);
     y -= 10.0;
 
-    // The Artist payload does not report verification status.
-    let label = widgets::ellipsized(
-        ui,
-        &gettext(locale, "Artist"),
-        theme::semibold(13.5),
-        hero_fg,
-        max_title_w,
-        1,
-    );
-    ui.painter()
-        .galley(egui::pos2(text_left, y - label.size().y), label, hero_fg);
+    if !verified {
+        let label = widgets::ellipsized(
+            ui,
+            &gettext(locale, "Artist"),
+            theme::semibold(13.5),
+            hero_fg,
+            max_title_w,
+            1,
+        );
+        ui.painter()
+            .galley(egui::pos2(text_left, y - label.size().y), label, hero_fg);
+    }
 
     ui.add_space(16.0);
+}
+
+pub(super) const VERIFICATION_HELP: &str =
+    "https://support.spotify.com/article/verified-by-spotify/";
+
+pub(super) fn paint_verification(ui: &egui::Ui, rect: egui::Rect, dark: bool) {
+    let color = if dark {
+        egui::Color32::from_rgb(196, 241, 206)
+    } else {
+        egui::Color32::from_rgb(0, 104, 49)
+    };
+    theme::paint_icon(ui, Icon::BadgeCheck, rect, rect.height(), color);
 }
 
 fn banner_listeners_text(locale: Locale, total: u64) -> String {
@@ -881,7 +938,11 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         .as_ref()
         .map(|f| f.total)
         .filter(|&n| n > 0);
-    if listeners.is_none() && followers.is_none() && artist.genres.is_empty() {
+    let biography = app
+        .artist_profile(&artist.uri)
+        .and_then(|p| p.biography.as_deref());
+    if listeners.is_none() && followers.is_none() && artist.genres.is_empty() && biography.is_none()
+    {
         return;
     }
 
@@ -922,6 +983,19 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         );
     }
 
+    let line_at = |ui: &mut egui::Ui, text: String, font, color, y: f32, id| {
+        let line = widgets::ellipsized(ui, &text, font, color, (card_w - 44.0).max(1.0), 1);
+        let bounds = egui::Rect::from_min_size(
+            egui::pos2(rect.min.x + 22.0, y - line.size().y),
+            line.size(),
+        );
+        let target = ui.interact(bounds, resp.id.with(id), egui::Sense::hover());
+        target.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
+        if line.elided {
+            target.on_hover_text(text);
+        }
+        ui.painter().galley(bounds.min, line, color);
+    };
     let mut y = rect.max.y - 24.0;
     if !artist.genres.is_empty() {
         let genres = artist
@@ -931,12 +1005,13 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
             .cloned()
             .collect::<Vec<_>>()
             .join(" • ");
-        ui.painter().text(
-            egui::pos2(rect.min.x + 22.0, y),
-            egui::Align2::LEFT_BOTTOM,
+        line_at(
+            ui,
             genres,
             theme::regular(13.5),
             egui::Color32::from_white_alpha(200),
+            y,
+            "genres",
         );
         y -= 24.0;
     }
@@ -944,13 +1019,30 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         .map(|count| monthly_listeners_text(app.locale, count))
         .or_else(|| followers.map(|count| followers_text(app.locale, count)))
     {
-        ui.painter().text(
-            egui::pos2(rect.min.x + 22.0, y),
-            egui::Align2::LEFT_BOTTOM,
+        line_at(
+            ui,
             line,
             theme::bold(17.0),
             egui::Color32::WHITE,
+            y,
+            "audience",
         );
+    }
+    if let Some(text) = biography {
+        ui.add_space(12.0);
+        ui.scope(|ui| {
+            ui.set_width(card_w);
+            let bio = crate::bidi::layout(
+                ui.painter(),
+                text,
+                theme::regular(14.0),
+                palette.secondary,
+                card_w,
+                usize::MAX,
+                None,
+            );
+            ui.add(egui::Label::new(bio).selectable(true));
+        });
     }
     ui.add_space(16.0);
 }

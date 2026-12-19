@@ -427,6 +427,7 @@ const ARTIST_METADATA_REFRESH: Duration = Duration::from_secs(10 * 60);
 struct ArtistMetadataRead {
     received_at: Instant,
     has_counts: bool,
+    profile: crate::session_reads::ArtistProfile,
 }
 
 /// MilkDrop edge to edge, what it replaced, and its controls.
@@ -8920,15 +8921,13 @@ impl App {
         next
     }
 
-    /// Asks for the play counts of the album or artist `uri`, while
-    /// the playback session can read them. A read that failed is asked
-    /// again on a visit a minute later. Successful artist overviews are
-    /// revalidated after ten minutes to discover newly announced countdowns.
-    pub fn request_play_counts(&mut self, uri: &str) {
+    /// Both artist surfaces can become visible before the session is ready.
+    /// Retry failed reads after a minute and refresh artist overviews after ten.
+    fn play_counts_due(&self, uri: &str) -> bool {
         if !self.local_ready || !self.network_reachable {
-            return;
+            return false;
         }
-        let due = match self.play_count_reads.get(uri) {
+        match self.play_count_reads.get(uri) {
             None => true,
             Some(PlayCountRead::Failed(at)) => at.elapsed() >= PLAY_COUNT_RETRY,
             Some(PlayCountRead::Answered | PlayCountRead::Empty) => self
@@ -8936,8 +8935,22 @@ impl App {
                 .get(uri)
                 .is_some_and(|read| read.received_at.elapsed() >= ARTIST_METADATA_REFRESH),
             Some(PlayCountRead::Asked) => false,
-        };
-        if due {
+        }
+    }
+
+    pub(crate) fn queue_artist_overview(&mut self, uri: &str) {
+        if self.play_counts_due(uri)
+            && !self
+                .actions
+                .iter()
+                .any(|a| matches!(a, Action::RequestPlayCounts(id) if id == uri))
+        {
+            self.actions.push(Action::RequestPlayCounts(uri.to_owned()));
+        }
+    }
+
+    pub fn request_play_counts(&mut self, uri: &str) {
+        if self.play_counts_due(uri) {
             self.play_count_reads
                 .insert(uri.to_string(), PlayCountRead::Asked);
             self.backend.send(Command::PlayCounts {
@@ -8957,16 +8970,47 @@ impl App {
                 .is_some_and(|read| read.has_counts)
     }
 
+    pub(crate) fn artist_profile(&self, uri: &str) -> Option<&crate::session_reads::ArtistProfile> {
+        self.artist_metadata_reads
+            .get(uri)
+            .map(|data| &data.profile)
+    }
+
+    #[cfg(any(test, feature = "demo"))]
+    pub(crate) fn demo_artist_metadata(
+        &mut self,
+        uri: String,
+        data: crate::session_reads::PageMetadata,
+    ) {
+        self.receive_play_counts(uri, self.play_count_generation, Ok(data));
+    }
+
     fn receive_play_counts(
         &mut self,
         uri: String,
         generation: u64,
-        result: Result<crate::session_reads::PageMetadata, String>,
+        mut result: Result<crate::session_reads::PageMetadata, String>,
     ) {
         if generation != self.play_count_generation {
             return;
         }
         let artist = uri.starts_with("spotify:artist:");
+        let previous = self.metadata_keys.iter().position(|(id, _)| id == &uri);
+        let old_keys = previous
+            .map(|i| self.metadata_keys.remove(i).1)
+            .unwrap_or_default();
+        if artist
+            && let Ok(data) = &mut result
+            && data.missing_top_tracks
+        {
+            // Profile-only replies cannot invalidate a previously received list.
+            // Retain just this artist's keys. A fresh listener count wins.
+            for key in &old_keys {
+                if let Some(count) = self.play_counts.get(key) {
+                    data.play_counts.entry(key.clone()).or_insert(*count);
+                }
+            }
+        }
         // Monthly listeners share the map, under the artist's URI, but only a
         // song's count gives the plays column anything to show.
         let songs = result.as_ref().is_ok_and(|data| {
@@ -8974,7 +9018,7 @@ impl App {
                 .keys()
                 .any(|uri| uri.starts_with("spotify:track:"))
         });
-        if let Ok(data) = &result
+        if let Ok(data) = &mut result
             && artist
         {
             self.artist_metadata_reads.insert(
@@ -8982,6 +9026,7 @@ impl App {
                 ArtistMetadataRead {
                     received_at: Instant::now(),
                     has_counts: songs,
+                    profile: std::mem::take(&mut data.artist_profile),
                 },
             );
             if let Some(upcoming) = &data.upcoming {
@@ -8998,11 +9043,7 @@ impl App {
         }
         // Preserve the last successful data on a transient error. A new
         // authoritative response replaces its keys, including an empty reply.
-        let previous = self.metadata_keys.iter().position(|(id, _)| id == &uri);
         let mut obsolete = Vec::new();
-        let old_keys = previous
-            .map(|i| self.metadata_keys.remove(i).1)
-            .unwrap_or_default();
         let keys = if let Ok(data) = &result {
             obsolete = old_keys;
             data.play_counts.keys().cloned().collect()
@@ -33743,6 +33784,65 @@ mod tests {
 
     /// Both empty and populated artist overviews expire without request storms;
     /// existing counts and countdowns stay visible during a failed refresh.
+    #[test]
+    fn artist_profile_only_updates_keep_counts_until_an_explicit_empty_list() {
+        use crate::session_reads::PageMetadata;
+        let mut app = headless_app();
+        let uri = "spotify:artist:one";
+        let track = "spotify:track:one";
+        app.demo_artist_metadata(
+            uri.into(),
+            PageMetadata {
+                play_counts: HashMap::from([(uri.into(), 12), (track.into(), 83)]),
+                ..Default::default()
+            },
+        );
+        let mut update = PageMetadata {
+            play_counts: HashMap::from([(uri.into(), 15)]),
+            missing_top_tracks: true,
+            ..Default::default()
+        };
+        update.artist_profile.verified = true;
+        app.demo_artist_metadata(uri.into(), update);
+        assert!(app.has_play_counts(uri));
+        assert!(app.artist_profile(uri).unwrap().verified);
+        assert_eq!(app.play_counts[track], 83);
+        assert_eq!(app.play_counts[uri], 15);
+        app.demo_artist_metadata(uri.into(), PageMetadata::default());
+        assert!(!app.has_play_counts(uri));
+        assert!(!app.play_counts.contains_key(track));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_profiles_follow_metadata_refresh_eviction_and_sign_out() {
+        let mut app = headless_app();
+        let uri = "spotify:artist:sample";
+        let profile = || crate::session_reads::PageMetadata {
+            artist_profile: crate::session_reads::ArtistProfile {
+                verified: true,
+                biography: Some("Short biography".into()),
+            },
+            ..Default::default()
+        };
+        app.demo_artist_metadata(uri.into(), profile());
+        app.receive_play_counts(uri.into(), app.play_count_generation, Err("offline".into()));
+        assert!(app.artist_profile(uri).unwrap().verified);
+        app.demo_artist_metadata(uri.into(), Default::default());
+        let next = app.artist_profile(uri).unwrap();
+        assert!(!next.verified && next.biography.is_none());
+        app.demo_artist_metadata(uri.into(), profile());
+        for i in 0..50 {
+            app.demo_artist_metadata(format!("spotify:artist:other{i}"), Default::default());
+        }
+        assert!(app.artist_profile(uri).is_none());
+        let generation = app.play_count_generation;
+        app.demo_artist_metadata(uri.into(), profile());
+        app.reset_data();
+        app.receive_play_counts(uri.into(), generation, Ok(profile()));
+        assert!(app.artist_profile(uri).is_none());
+    }
+
     #[test]
     fn artist_metadata_revalidates_after_a_bounded_interval() {
         for has_counts in [false, true] {

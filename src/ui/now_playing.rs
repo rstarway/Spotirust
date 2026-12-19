@@ -181,8 +181,8 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
     let locale = app.locale;
     let width = ui.available_width();
     let controls = supports_item_actions(&now.uri);
-    let side = theme::icon_button_side(ui.ctx(), 18.0);
-    let gap = 6.0;
+    let side = theme::icon_button_side(ui.ctx(), 21.0);
+    let gap = 4.0;
     let text_w = if controls {
         width - 2.0 * (side + gap)
     } else {
@@ -226,8 +226,8 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
         }
         if theme::icon_button(
             ui,
-            Icon::Copy,
-            18.0,
+            Icon::Share,
+            21.0,
             palette.secondary,
             palette.text,
             &gettext(locale, "Copy link"),
@@ -250,7 +250,7 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
             } else {
                 Icon::CirclePlus
             },
-            18.0,
+            21.0,
             if saved {
                 palette.accent
             } else {
@@ -304,7 +304,7 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
             let name = format!("{tip} · {}", gettext(locale, "Now playing"));
             theme::icon_button(ui, icon, 18.0, palette.secondary, palette.text, &name)
         };
-        if button(ui, Icon::ChevronRight, &gettext(locale, "Close")).clicked() {
+        if button(ui, Icon::HidePanel, &gettext(locale, "Close")).clicked() {
             app.actions.push(Action::ToggleNowPlayingPanel);
         }
         let count = u8::from(menu) + u8::from(art.is_some());
@@ -414,7 +414,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 let ui = &mut content;
 
                 panel_header(app, ui, &now, changed);
-                ui.add_space(12.0);
+                ui.add_space(14.0);
 
                 egui::ScrollArea::vertical()
                     .id_salt("now-playing-view-scroll")
@@ -475,7 +475,13 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             && let Some(artist_id) =
                                 artist_ref.id.as_deref().filter(|id| !id.is_empty())
                         {
-                            about_artist_card(app, ui, artist_id, &artist_ref.name);
+                            about_artist_card(
+                                app,
+                                ui,
+                                artist_id,
+                                &artist_ref.name,
+                                generation.is_some() && !now.is_episode,
+                            );
                         }
 
                         credits_card(app, ui, &now);
@@ -555,40 +561,17 @@ fn lyrics_preview_card(
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    egui::Sides::new().shrink_left().show(
-                        ui,
-                        |ui| {
-                            theme::text(
-                                ui,
-                                match locale {
-                                    Locale::Russian if ui.available_width() >= 155.0 => {
-                                        "Предпросмотр текста".into()
-                                    }
-                                    Locale::English => "Lyrics preview".into(),
-                                    _ => gettext(locale, "Lyrics"),
-                                },
-                                theme::bold(14.0),
-                                palette.text,
-                            );
-                        },
-                        |ui| {
-                            if theme::soft_button(
-                                ui,
-                                &palette,
-                                None,
-                                &gettext(locale, "Show"),
-                                false,
-                            )
-                            .clicked()
-                            {
-                                open = true;
-                            }
-                        },
-                    );
+                    let heading = if ui.available_width() < 220.0 {
+                        gettext(locale, "Lyrics")
+                    } else {
+                        gettext(locale, "Lyrics preview")
+                    };
+                    theme::text(ui, heading, theme::bold(16.0), palette.text);
+                    ui.add_space(2.0);
                     // Limit the preview by wrapped rows rather than timestamps.
                     // Even a long current line leaves space for the next seek target.
                     let font = theme::bold(if ui.available_width() >= 280.0 {
-                        22.0
+                        23.0
                     } else {
                         17.0
                     });
@@ -642,6 +625,27 @@ fn lyrics_preview_card(
                             open = timestamp.is_none();
                         }
                     }
+                    // Give the expansion control its own row so it cannot hide a
+                    // timestamp or steal a click from the final line.
+                    ui.allocate_ui_with_layout(
+                        vec2(ui.available_width(), 32.0),
+                        Layout::right_to_left(Align::Center),
+                        |ui| {
+                            let label = gettext(locale, "Expand");
+                            let button = egui::Button::new(
+                                egui::RichText::new(label.as_ref())
+                                    .font(theme::bold(13.0))
+                                    .color(palette.panel),
+                            )
+                            .corner_radius(16)
+                            .fill(palette.text)
+                            .stroke(egui::Stroke::NONE)
+                            .min_size(vec2(theme::soft_button_width(ui, &label).max(78.0), 32.0));
+                            let response = ui.add(button);
+                            theme::focus_ring(ui, &response);
+                            open |= response.clicked();
+                        },
+                    );
                 });
         },
     );
@@ -681,7 +685,17 @@ fn follow_button(ui: &mut egui::Ui, label: &str, artist: &str) -> bool {
     response.clicked()
 }
 
-fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_name: &str) {
+fn about_artist_card(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    artist_id: &str,
+    artist_name: &str,
+    online_track: bool,
+) {
+    let uri = format!("spotify:artist:{artist_id}");
+    if online_track && crate::link::is_id(artist_id) {
+        app.queue_artist_overview(&uri);
+    }
     let palette = app.palette;
     let locale = app.locale;
     let known = app
@@ -689,8 +703,10 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
         .get(artist_id)
         .and_then(|page| page.artist.get())
         .or_else(|| app.known_artist(artist_id));
-    let uri = format!("spotify:artist:{artist_id}");
     let listeners = app.play_counts.get(&uri).copied();
+    let profile = app.artist_profile(&uri);
+    let verified = profile.is_some_and(|p| p.verified);
+    let biography = profile.and_then(|p| p.biography.as_deref());
     let image = app
         .artist_headers
         .get(&uri)
@@ -718,6 +734,8 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                 .inner_margin(Margin::same(0))
                 .show(ui, |ui| {
                     let w = ui.available_width();
+                    // The text frame already supplies the inset below the image.
+                    ui.spacing_mut().item_spacing.y = 0.0;
                     if let Some(url) = image {
                         let (img_rect, _) = ui.allocate_exact_size(
                             vec2(w, (w * 2.0 / 3.0).clamp(150.0, 260.0)),
@@ -740,16 +758,16 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                             Color32::TRANSPARENT,
                         );
                         ui.painter().text(
-                            img_rect.min + vec2(14.0, 14.0),
+                            img_rect.min + vec2(16.0, 16.0),
                             egui::Align2::LEFT_TOP,
                             gettext(locale, "About the artist"),
-                            theme::bold(14.0),
+                            theme::bold(16.0),
                             Color32::WHITE,
                         );
                     }
-                    Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
-                        ui.set_width((w - 28.0).max(80.0));
-                        ui.spacing_mut().item_spacing.y = 4.0;
+                    Frame::new().inner_margin(Margin::same(16)).show(ui, |ui| {
+                        ui.set_width((w - 32.0).max(80.0));
+                        ui.spacing_mut().item_spacing.y = 8.0;
                         if image.is_none() {
                             theme::text(
                                 ui,
@@ -758,7 +776,26 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                                 palette.secondary,
                             );
                         }
-                        theme::text(ui, artist_name, theme::bold(16.0), palette.text);
+                        if verified {
+                            let name = widgets::ellipsized(
+                                ui,
+                                artist_name,
+                                theme::bold(16.0),
+                                palette.text,
+                                (ui.available_width() - 20.0).max(1.0),
+                                1,
+                            );
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 4.0;
+                                ui.add(egui::Label::new(name).selectable(false));
+                                let (rect, badge) =
+                                    ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                                super::artist::paint_verification(ui, rect, palette.dark);
+                                badge.on_hover_text(gettext(locale, "Verified by Spotify"));
+                            });
+                        } else {
+                            theme::text(ui, artist_name, theme::bold(16.0), palette.text);
+                        }
                         let audience = listeners
                             .map(|total| super::artist::monthly_listeners_text(locale, total))
                             .or_else(|| {
@@ -771,7 +808,7 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                                 ui.add(
                                     egui::Label::new(
                                         egui::RichText::new(text)
-                                            .font(theme::regular(13.0))
+                                            .font(theme::medium(14.0))
                                             .color(palette.secondary),
                                     )
                                     .wrap(),
@@ -794,6 +831,17 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
                         } else {
                             show_audience(ui);
                         }
+                        if let Some(text) = biography {
+                            let preview = widgets::ellipsized(
+                                ui,
+                                text,
+                                theme::regular(14.0),
+                                palette.secondary,
+                                ui.available_width(),
+                                3,
+                            );
+                            ui.add(egui::Label::new(preview).selectable(false));
+                        }
                     });
                 });
         },
@@ -802,6 +850,11 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
         .response
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     artist.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, artist_name));
+    if verified {
+        ui.ctx().accesskit_node_builder(artist.id, |node| {
+            node.set_description(gettext(locale, "Verified by Spotify").into_owned());
+        });
+    }
     theme::focus_ring(ui, &artist);
     if toggle {
         app.actions.push(Action::ToggleSaved(uri));
@@ -829,25 +882,23 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
     Frame::new()
         .fill(palette.surface)
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
+        .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 10.0;
             egui::Sides::new().shrink_left().show(
                 ui,
                 |ui| {
-                    theme::text(ui, title, theme::bold(14.0), palette.text);
+                    theme::text(ui, title, theme::bold(16.0), palette.text);
                 },
                 |ui| {
                     if now.artists.len() > 3 {
                         let label = if expanded {
                             gettext(locale, "Show less")
                         } else {
-                            gettext(locale, "See more")
+                            gettext(locale, "Show all")
                         };
-                        if theme::link(ui, label, theme::semibold(12.5), palette.secondary)
-                            .clicked()
-                        {
+                        if theme::link(ui, label, theme::bold(13.0), palette.secondary).clicked() {
                             expanded = !expanded;
                             ui.data_mut(|data| {
                                 if expanded {
@@ -878,12 +929,12 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         if id.is_some() {
-                            open = theme::link(ui, &artist.name, theme::medium(14.0), palette.text)
+                            open = theme::link(ui, &artist.name, theme::medium(15.0), palette.text)
                                 .clicked();
                         } else {
                             theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
                         }
-                        theme::text(ui, role.as_ref(), theme::regular(12.0), palette.secondary);
+                        theme::text(ui, role.as_ref(), theme::regular(13.5), palette.secondary);
                     });
                 };
                 if let Some((uri, label)) = follow {
@@ -937,7 +988,7 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
     Frame::new()
         .fill(palette.surface)
         .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(14))
+        .inner_margin(Margin::same(16))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             egui::Sides::new().shrink_left().show(
@@ -946,7 +997,7 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
                     theme::text(
                         ui,
                         gettext(locale, "Next in queue"),
-                        theme::bold(14.0),
+                        theme::bold(16.0),
                         palette.text,
                     );
                 },

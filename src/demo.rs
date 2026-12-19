@@ -1247,8 +1247,17 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             }
             "artist-banner" => {
                 let uri = artist(0).uri;
-                app.play_counts.insert(uri.clone(), 46_773_588);
-                app.artist_headers.insert(uri, image(100)[0].url.clone());
+                let mut play_counts = app.play_counts.clone();
+                play_counts.insert(uri.clone(), 46_773_588);
+                app.demo_artist_metadata(uri, crate::session_reads::PageMetadata {
+                    play_counts,
+                    header_image: Some(image(100)[0].url.clone()),
+                    artist_profile: crate::session_reads::ArtistProfile {
+                        verified: true,
+                        biography: Some("Field recordings from train stations, soft piano loops and live drums come together on the trio’s second album. The band recorded it over two winters in a converted cinema.".into()),
+                    },
+                    ..Default::default()
+                });
             }
             "artist-upcoming" => {
                 app.artist_prereleases.insert(
@@ -3675,6 +3684,66 @@ mod tests {
     }
 
     #[test]
+    fn verified_artist_rows_use_only_the_current_profile_and_open_spotify_help() {
+        let (ctx, mut app) = accessible_app("verified-artist");
+        app.locale = crate::i18n::Locale::Russian;
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let id = artist(0).uri;
+        let label = "Подтверждено Spotify";
+        let initial = view_frame(&ctx, &mut app, vec![], view);
+        assert!(initial.iter().all(|(s, _)| s != label));
+        for (banner, width) in [(true, 1690.0), (true, 484.0), (false, 415.0)] {
+            let size = egui::vec2(width, 1240.0);
+            app.demo_artist_metadata(
+                id.clone(),
+                crate::session_reads::PageMetadata {
+                    artist_profile: crate::session_reads::ArtistProfile {
+                        verified: true,
+                        biography: Some("Short description".into()),
+                    },
+                    header_image: banner.then(|| image(100)[0].url.clone()),
+                    play_counts: std::collections::HashMap::from([(id.clone(), 46_773_588)]),
+                    ..Default::default()
+                },
+            );
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let visible = view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let name = sidebar_text(&visible, &artist(0).name);
+            let badge = sidebar_text(&visible, label);
+            let stats = visible
+                .iter()
+                .find(|(s, _)| s.contains("слушател"))
+                .unwrap()
+                .1;
+            assert!(
+                name.bottom() <= badge.top() && badge.bottom() <= stats.top(),
+                "{name:?} {badge:?} {stats:?}"
+            );
+            assert!(badge.left() >= 0.0 && badge.right() <= width);
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(badge.center(), egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            assert!(app.actions.iter().any(|a|matches!(a,Action::OpenUrl(url) if url=="https://support.spotify.com/article/verified-by-spotify/")));
+        }
+        let side = crate::ui::now_playing::side_panel;
+        view_frame(&ctx, &mut app, vec![], side);
+        let panel = view_frame(&ctx, &mut app, vec![], side);
+        assert!(panel.iter().any(|(s, _)| s == "Short description"));
+        app.demo_artist_metadata(id, Default::default());
+        let next = view_frame(&ctx, &mut app, vec![], side);
+        assert!(next.iter().all(|(s, _)| s != "Short description"));
+        let missing = view_frame(&ctx, &mut app, vec![], view);
+        assert!(missing.iter().all(|(s, _)| s != label));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn artist_action_tint_follows_the_actual_banner_edge_and_scroll() {
         let (ctx, mut app) = accessible_app("artist-banner");
         let top = egui::Color32::from_rgb(112, 16, 16);
@@ -3720,6 +3789,13 @@ mod tests {
             assert!((gradient.top() - expected).abs() <= 1.0, "{gradient:?}");
             assert_eq!(gradient.width(), width);
             assert_eq!(gradient.height(), 170.0);
+            assert!(
+                out.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Mesh(mesh) if mesh.calc_bounds().bottom() == gradient.top()
+                && mesh.vertices.first().is_some_and(|v| v.color == egui::Color32::TRANSPARENT)
+                && mesh.vertices.last().is_some_and(|v| v.color == mid))),
+                "the photo must fade to the same color as the controls"
+            );
         }
         app.backend.shutdown();
     }
@@ -3930,7 +4006,7 @@ mod tests {
             assert!(
                 matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &artist(1).uri)
             );
-            click(&mut app, "See more", Role::Link);
+            click(&mut app, "Show all", Role::Link);
             assert!(app.actions.is_empty());
             click(&mut app, &artist(4).name, Role::Link);
             assert!(
@@ -3970,6 +4046,30 @@ mod tests {
             );
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn now_playing_retries_the_profile_when_the_session_becomes_ready() {
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("profile-session");
+        let uri = artist(0).uri;
+        app.offline = false;
+        app.network_reachable = true;
+        app.play_count_reads.remove(&uri);
+        let requests = |app: &mut App, ready| {
+            app.local_ready = ready;
+            app.actions.clear();
+            view_frame(&ctx, app, vec![], side_panel);
+            app.actions
+                .iter()
+                .filter(|a| matches!(a, Action::RequestPlayCounts(id) if id == &uri))
+                .count()
+        };
+        assert_eq!(requests(&mut app, false), 0);
+        assert_eq!(requests(&mut app, true), 1);
+        app.demo_artist_metadata(uri.clone(), Default::default());
+        assert_eq!(requests(&mut app, true), 0);
+        app.backend.shutdown();
     }
 
     #[test]
@@ -4082,7 +4182,7 @@ mod tests {
         let painted = view_frame(&ctx, &mut app, vec![], side_panel);
         for label in [
             "Текст песни",
-            "Показать",
+            "Развернуть",
             "Сведения",
             "Основной исполнитель",
             "Далее в очереди",
@@ -4108,6 +4208,11 @@ mod tests {
             "expected a single seek, got {:?}",
             app.actions
         );
+        click_line(&mut app, "Развернуть");
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::ToggleLyricsPanel]
+        ));
         click_line(&mut app, "Invalid time");
         assert!(matches!(
             app.actions.as_slice(),

@@ -16,6 +16,18 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/artist.rs src/ui/now_playing.rs
+msgid "Verified by Spotify"
+msgstr "Spotify 인증"
+
+#: src/ui/now_playing.rs
+msgid "Lyrics preview"
+msgstr "가사 미리보기"
+
+#: src/ui/now_playing.rs
+msgid "Expand"
+msgstr "펼치기"
+
 #: src/ui/collection/playlist_tools.rs
 msgid "Custom order"
 msgstr "맞춤 순서"

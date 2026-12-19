@@ -350,25 +350,37 @@ pub(super) fn paint_banner(
         fallback,
         Some(app.backend.art()),
     );
-    // The standard page tint can be entirely behind a tall banner.
-    // Anchor the second half of that same fade to the actual image edge.
-    if let Some((top, bottom)) = wash {
-        let actions =
-            egui::Rect::from_min_size(rect.left_bottom(), egui::vec2(rect.width(), 170.0));
-        if ui.is_rect_visible(actions) {
-            paint_vertical_gradient(ui, actions, top.lerp_to_gamma(bottom, 0.5), bottom);
-        }
-    }
-    // Keep small white labels readable even on very bright photography.
-    let split = rect.bottom() - (rect.height() * 0.6).min(246.0);
-    let shade = Color32::from_black_alpha(142);
+    // Keep the upper photograph clear and darken the title area. The last
+    // few points sit below the white metadata even with the light theme.
+    let split = rect.bottom() - (rect.height() * 0.60).min(246.0);
+    let shade = Color32::from_black_alpha(140);
     paint_vertical_gradient(ui, rect.with_max_y(split), Color32::TRANSPARENT, shade);
     paint_vertical_gradient(
         ui,
         rect.with_min_y(split),
         shade,
-        Color32::from_black_alpha(205),
+        Color32::from_black_alpha(204),
     );
+
+    // Resolve partially transparent animation frames against the panel so
+    // the photo and the controls share the exact same opaque edge color.
+    let panel = app.palette.panel;
+    let (top, bottom) = wash.unwrap_or((panel, panel));
+    let edge = panel.blend(top.lerp_to_gamma(bottom, 0.5));
+    let base = panel.blend(bottom);
+    let actions = Rect::from_min_size(rect.left_bottom(), vec2(rect.width(), 170.0));
+    if ui.is_rect_visible(actions) {
+        paint_vertical_gradient(ui, actions, edge, base);
+    }
+    if ui.is_rect_visible(rect) {
+        let reach = if app.palette.dark {
+            (rect.height() * 0.32).min(154.0)
+        } else {
+            23.0
+        };
+        let fade = rect.with_min_y(rect.bottom() - reach);
+        paint_vertical_gradient(ui, fade, Color32::TRANSPARENT, edge);
+    }
 }
 
 /// A soft drop shadow under a cover or card.

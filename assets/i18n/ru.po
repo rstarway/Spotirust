@@ -38,6 +38,18 @@ msgstr "По возрастанию"
 msgid "Descending"
 msgstr "По убыванию"
 
+#: src/ui/artist.rs src/ui/now_playing.rs
+msgid "Verified by Spotify"
+msgstr "Подтверждено Spotify"
+
+#: src/ui/now_playing.rs
+msgid "Lyrics preview"
+msgstr "Предпросмотр текста"
+
+#: src/ui/now_playing.rs
+msgid "Expand"
+msgstr "Развернуть"
+
 #. Translators: The play button on a Library card. {name} is the playlist, album, artist, or podcast.
 #: src/ui/sidebar.rs:174
 #, rust-format
@@ -2936,7 +2948,7 @@ msgstr "Запуск…"
 #: src/ui/artist.rs:558
 msgctxt "artist"
 msgid "Following"
-msgstr "В подписках"
+msgstr "Уже подписаны"
 
 #: src/ui/collection.rs:124
 msgid "Enlarge cover"
