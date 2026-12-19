@@ -228,11 +228,16 @@ impl<'u> Line<'u> {
 pub(crate) trait Flow {
     fn text(&mut self, text: &str, font: FontId, color: Color32) -> Response;
     fn link(&mut self, text: &str, font: FontId, color: Color32) -> Response;
+    fn available_width(&self) -> f32;
     fn spacing_x(&self) -> f32;
     fn set_spacing_x(&mut self, spacing: f32);
 }
 
 impl Flow for Ui {
+    fn available_width(&self) -> f32 {
+        Ui::available_width(self)
+    }
+
     fn text(&mut self, text: &str, font: FontId, color: Color32) -> Response {
         theme::text(self, text, font, color)
     }
@@ -251,6 +256,10 @@ impl Flow for Ui {
 }
 
 impl Flow for Line<'_> {
+    fn available_width(&self) -> f32 {
+        Line::available_width(self)
+    }
+
     fn text(&mut self, text: &str, font: FontId, color: Color32) -> Response {
         Line::text(self, text, font, color)
     }

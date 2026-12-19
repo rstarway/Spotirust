@@ -3516,6 +3516,94 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_buttons_and_artist_links_dispatch_only_their_own_action() {
+        use crate::model::Action;
+        use crate::ui::now_playing::side_panel;
+        use egui::accesskit::Role;
+        for width in [crate::theme::SIDE_PANEL_MIN_WIDTH, 420.0] {
+            let (ctx, mut app) = accessible_app("preview-controls");
+            app.settings.queue_width = width;
+            app.locale = crate::i18n::Locale::English;
+            let state = &mut app.remote.as_mut().unwrap().state;
+            state.is_playing = false;
+            let mut song = track(0);
+            song.name = "A deliberately very long title ".repeat(6);
+            song.artists = (0..5).map(artist_ref).collect();
+            state.item = Some(PlayableItem::Track(song.clone()));
+            app.saved.insert(artist(0).uri, false);
+            let draw = |app: &mut App, events| {
+                app.actions.clear();
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, 2200.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| side_panel(app, ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let click = |app: &mut App, name: &str, role| {
+                let tree = draw(app, vec![]);
+                let id = accessible_node(&tree, name, role);
+                let b = tree
+                    .nodes
+                    .iter()
+                    .find(|(node_id, _)| node_id == &id)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                assert!(
+                    b.x0 >= 1280.0 - width as f64 - 1.0 && b.x1 <= 1280.0,
+                    "{name} {b:?}"
+                );
+                let pos = egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
+                draw(app, pointer_click(pos, egui::PointerButton::Primary))
+            };
+            draw(&mut app, vec![]);
+            click(&mut app, "Copy link", Role::Button);
+            assert!(matches!(app.actions.as_slice(), [Action::CopyLink(uri)] if uri == &song.uri));
+            click(&mut app, "Remove from Liked Songs", Role::Button);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &song.uri)
+            );
+            click(&mut app, &artist(1).name, Role::Link);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "art1")
+            );
+            click(&mut app, "Follow", Role::Button);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &artist(0).uri)
+            );
+            click(&mut app, "See more", Role::Link);
+            assert!(app.actions.is_empty());
+            click(&mut app, &artist(4).name, Role::Link);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "art4")
+            );
+            let mut ep = episode(0, 0);
+            ep.uri = "spotify:episode:demo".into();
+            let title = ep.name.clone();
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::Episode(ep));
+            draw(&mut app, vec![]);
+            click(&mut app, "Save episode", Role::Button);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == "spotify:episode:demo")
+            );
+            click(&mut app, &title, Role::Link);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Show(id))] if id == "sh0")
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn now_playing_preview_only_seeks_current_synced_lines() {
         use crate::lyrics::{Line, Lyrics};
         use crate::model::Action;

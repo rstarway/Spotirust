@@ -5,8 +5,8 @@
 use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, Sense, Vec2, vec2};
 
 use crate::api::models::pick_image;
-use crate::app::App;
-use crate::i18n::{Locale, gettext};
+use crate::app::{App, NowPlaying};
+use crate::i18n::{Locale, gettext, pgettext};
 use crate::model::{Action, Loadable, Page};
 use crate::theme::{self, Icon, Palette};
 
@@ -153,6 +153,123 @@ fn entry_offset(ctx: &egui::Context, budget: crate::power::Budget, width: f32) -
     width * remaining.powi(3)
 }
 
+fn item_page(now: &NowPlaying) -> Option<Page> {
+    if now.is_episode {
+        now.show_id
+            .as_ref()
+            .filter(|id| !id.is_empty())
+            .cloned()
+            .map(Page::Show)
+    } else {
+        now.album_id
+            .as_ref()
+            .filter(|id| !id.is_empty())
+            .cloned()
+            .map(Page::Album)
+    }
+}
+
+/// A local file URI can contain the file owner’s private metadata.
+fn supports_item_actions(uri: &str) -> bool {
+    uri.strip_prefix("spotify:track:")
+        .or_else(|| uri.strip_prefix("spotify:episode:"))
+        .is_some_and(crate::link::is_id)
+}
+
+fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let width = ui.available_width();
+    let controls = supports_item_actions(&now.uri);
+    let side = theme::icon_button_side(ui.ctx(), 18.0);
+    let gap = 6.0;
+    let text_w = if controls {
+        width - 2.0 * (side + gap)
+    } else {
+        width
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = gap;
+        ui.vertical(|ui| {
+            ui.set_width(text_w.max(1.0));
+            ui.spacing_mut().item_spacing.y = 2.0;
+            let font = theme::bold(if width >= 320.0 { 24.0 } else { 20.0 });
+            if now.album_id.is_some() || now.show_id.is_some() {
+                if theme::link(ui, &now.title, font, palette.text).clicked()
+                    && let Some(page) = item_page(now)
+                {
+                    app.actions.push(Action::Open(page));
+                }
+            } else {
+                theme::text(ui, &now.title, font, palette.text);
+            }
+            if now.artists.is_empty() {
+                if let Some(id) = now.show_id.as_ref().filter(|id| !id.is_empty()) {
+                    if theme::link(ui, &now.subtitle, theme::regular(14.0), palette.secondary)
+                        .clicked()
+                    {
+                        app.actions.push(Action::Open(Page::Show(id.clone())));
+                    }
+                } else {
+                    theme::text(ui, &now.subtitle, theme::regular(14.0), palette.secondary);
+                }
+            } else {
+                let font = theme::regular(14.0);
+                let height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+                let (id, rect) = ui.allocate_space(vec2(ui.available_width(), height));
+                let mut line = super::line::Line::new(ui, id, rect, 0.0);
+                widgets::artist_links(&mut line, app, &now.artists, font, palette.secondary);
+            }
+        });
+        if !controls {
+            return;
+        }
+        if theme::icon_button(
+            ui,
+            Icon::Copy,
+            18.0,
+            palette.secondary,
+            palette.text,
+            &gettext(locale, "Copy link"),
+        )
+        .clicked()
+        {
+            app.actions.push(Action::CopyLink(now.uri.clone()));
+        }
+        let saved = app.is_saved(&now.uri).unwrap_or(false);
+        let tip = match (now.is_episode, saved) {
+            (true, true) => gettext(locale, "Remove from Your Library"),
+            (true, false) => gettext(locale, "Save episode"),
+            (false, true) => gettext(locale, "Remove from Liked Songs"),
+            (false, false) => gettext(locale, "Save to Liked Songs"),
+        };
+        if theme::icon_button(
+            ui,
+            if saved {
+                Icon::CircleCheck
+            } else {
+                Icon::CirclePlus
+            },
+            18.0,
+            if saved {
+                palette.accent
+            } else {
+                palette.secondary
+            },
+            if saved {
+                palette.accent_hover
+            } else {
+                palette.text
+            },
+            &tip,
+        )
+        .clicked()
+        {
+            app.actions.push(Action::ToggleSaved(now.uri.clone()));
+        }
+    });
+}
+
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let Some(now) = app.playback_snapshot() else {
         return;
@@ -241,11 +358,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             .clicked()
                             && let Some(page) = match &context {
                                 Some(from) => from.page.clone(),
-                                None => now
-                                    .show_id
-                                    .clone()
-                                    .map(Page::Show)
-                                    .or_else(|| now.album_id.clone().map(Page::Album)),
+                                None => item_page(&now),
                             }
                         {
                             app.actions.push(Action::Open(page));
@@ -288,89 +401,24 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             Icon::Music,
                             Some(app.backend.art()),
                         );
-                        if art_resp.clicked() {
-                            if let Some(album_id) = now.album_id.as_ref() {
-                                app.actions
-                                    .push(Action::Open(Page::Album(album_id.clone())));
-                            } else if let Some(show_id) = now.show_id.as_ref() {
-                                app.actions.push(Action::Open(Page::Show(show_id.clone())));
-                            }
+                        if art_resp.clicked()
+                            && let Some(page) = item_page(&now)
+                        {
+                            app.actions.push(Action::Open(page));
                         }
 
-                        // 2. Track title, artists, and Like/Save toggle.
-                        let saved = app.is_saved(&now.uri).unwrap_or(false);
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                let text_w = (card_w - 40.0).max(80.0);
-                                let title_resp = ellipsis_label(
-                                    ui,
-                                    &now.title,
-                                    theme::bold(if card_w >= 320.0 { 24.0 } else { 20.0 }),
-                                    palette.text,
-                                    text_w,
-                                );
-                                if let Some(album_id) = now.album_id.as_ref()
-                                    && title_resp.interact(Sense::click()).clicked()
-                                {
-                                    app.actions
-                                        .push(Action::Open(Page::Album(album_id.clone())));
-                                }
-                                let artist_resp = ellipsis_label(
-                                    ui,
-                                    &now.subtitle,
-                                    theme::regular(14.0),
-                                    palette.secondary,
-                                    text_w,
-                                );
-                                if let Some(artist_id) = now
-                                    .artists
-                                    .first()
-                                    .and_then(|a| a.id.as_deref())
-                                    .filter(|id| !id.is_empty())
-                                    && artist_resp.interact(Sense::click()).clicked()
-                                {
-                                    app.actions
-                                        .push(Action::Open(Page::Artist(artist_id.to_string())));
-                                }
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let (icon, color, tip) = if saved {
-                                    (
-                                        Icon::Check,
-                                        palette.accent,
-                                        gettext(locale, "Remove from Liked Songs"),
-                                    )
-                                } else {
-                                    (
-                                        Icon::Plus,
-                                        palette.secondary,
-                                        gettext(locale, "Save to Liked Songs"),
-                                    )
-                                };
-                                if theme::icon_button(
-                                    ui,
-                                    icon,
-                                    18.0,
-                                    color,
-                                    if saved {
-                                        palette.accent_hover
-                                    } else {
-                                        palette.text
-                                    },
-                                    &tip,
-                                )
-                                .clicked()
-                                {
-                                    app.actions.push(Action::ToggleSaved(now.uri.clone()));
-                                }
-                            });
-                        });
+                        item_details(app, ui, &now);
 
-                        // 3. Lyrics preview card ("Предпросмотр текста").
-                        lyrics_preview_card(app, ui, &now.uri, now.position_ms, now.duration_ms);
+                        if !now.is_episode {
+                            lyrics_preview_card(
+                                app,
+                                ui,
+                                &now.uri,
+                                now.position_ms,
+                                now.duration_ms,
+                            );
+                        }
 
-                        // 4. About the artist card ("Об исполнителе").
                         if let Some(artist_ref) = now.artists.first()
                             && let Some(artist_id) =
                                 artist_ref.id.as_deref().filter(|id| !id.is_empty())
@@ -378,10 +426,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             about_artist_card(app, ui, artist_id, &artist_ref.name);
                         }
 
-                        // 5. Credits card ("Сведения").
                         credits_card(app, ui, &now);
 
-                        // 6. Next in queue card.
                         next_in_queue_card(app, ui);
 
                         ui.add_space(8.0);
@@ -551,7 +597,11 @@ fn lyrics_preview_card(
 fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_name: &str) {
     let palette = app.palette;
     let locale = app.locale;
-    let known = app.known_artist(artist_id);
+    let known = app
+        .artist_pages
+        .get(artist_id)
+        .and_then(|page| page.artist.get())
+        .or_else(|| app.known_artist(artist_id));
     let uri = format!("spotify:artist:{artist_id}");
     let listeners = app.play_counts.get(&uri).copied();
     let image = app
@@ -567,76 +617,129 @@ fn about_artist_card(app: &mut App, ui: &mut egui::Ui, artist_id: &str, artist_n
         .as_ref()
         .and_then(|artist| artist.followers.as_ref().map(|f| f.total));
 
-    let frame = Frame::new()
-        .fill(palette.surface)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(0))
-        .show(ui, |ui| {
-            let w = ui.available_width();
-            if let Some(url) = image {
-                let (img_rect, _) = ui.allocate_exact_size(
-                    vec2(w, (w * 2.0 / 3.0).clamp(150.0, 260.0)),
-                    Sense::hover(),
-                );
-                widgets::paint_cover(
-                    ui,
-                    &palette,
-                    Some(url),
-                    img_rect,
-                    8.0,
-                    Icon::User,
-                    Some(app.backend.art()),
-                );
-                // Top scrim with "About the artist" label.
-                widgets::paint_vertical_gradient(
-                    ui,
-                    Rect::from_min_size(img_rect.min, vec2(w, 60.0)),
-                    Color32::from_black_alpha(160),
-                    Color32::TRANSPARENT,
-                );
-                ui.painter().text(
-                    img_rect.min + vec2(14.0, 14.0),
-                    egui::Align2::LEFT_TOP,
-                    gettext(locale, "About the artist"),
-                    theme::bold(14.0),
-                    Color32::WHITE,
-                );
-            }
-            Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
-                ui.set_width((w - 28.0).max(80.0));
-                theme::text(ui, artist_name, theme::bold(16.0), palette.text);
-                if let Some(audience) = listeners
-                    .map(|total| super::artist::monthly_listeners_text(locale, total))
-                    .or_else(|| {
-                        followers
-                            .filter(|&n| n > 0)
-                            .map(|total| super::artist::followers_text(locale, total))
-                    })
-                {
-                    ui.add_space(4.0);
-                    theme::text(ui, audience, theme::regular(13.0), palette.secondary);
-                }
-            });
-        });
+    // Register the card before its controls so Follow owns its own click.
+    let mut toggle = false;
+    let following = app.is_saved(&uri);
+    let frame = ui.scope_builder(
+        egui::UiBuilder::new()
+            .id_salt(("about", artist_id))
+            .sense(Sense::click()),
+        |ui| {
+            Frame::new()
+                .fill(palette.surface)
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(0))
+                .show(ui, |ui| {
+                    let w = ui.available_width();
+                    if let Some(url) = image {
+                        let (img_rect, _) = ui.allocate_exact_size(
+                            vec2(w, (w * 2.0 / 3.0).clamp(150.0, 260.0)),
+                            Sense::hover(),
+                        );
+                        widgets::paint_cover(
+                            ui,
+                            &palette,
+                            Some(url),
+                            img_rect,
+                            8.0,
+                            Icon::User,
+                            Some(app.backend.art()),
+                        );
+                        // Top scrim with "About the artist" label.
+                        widgets::paint_vertical_gradient(
+                            ui,
+                            Rect::from_min_size(img_rect.min, vec2(w, 60.0)),
+                            Color32::from_black_alpha(160),
+                            Color32::TRANSPARENT,
+                        );
+                        ui.painter().text(
+                            img_rect.min + vec2(14.0, 14.0),
+                            egui::Align2::LEFT_TOP,
+                            gettext(locale, "About the artist"),
+                            theme::bold(14.0),
+                            Color32::WHITE,
+                        );
+                    }
+                    Frame::new().inner_margin(Margin::same(14)).show(ui, |ui| {
+                        ui.set_width((w - 28.0).max(80.0));
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        if image.is_none() {
+                            theme::text(
+                                ui,
+                                gettext(locale, "About the artist"),
+                                theme::bold(14.0),
+                                palette.secondary,
+                            );
+                        }
+                        theme::text(ui, artist_name, theme::bold(16.0), palette.text);
+                        let audience = listeners
+                            .map(|total| super::artist::monthly_listeners_text(locale, total))
+                            .or_else(|| {
+                                followers
+                                    .filter(|&n| n > 0)
+                                    .map(|total| super::artist::followers_text(locale, total))
+                            });
+                        let show_audience = |ui: &mut egui::Ui| {
+                            if let Some(text) = &audience {
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(text)
+                                            .font(theme::regular(13.0))
+                                            .color(palette.secondary),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                        };
+                        if let Some(following) = following {
+                            let label = if following {
+                                pgettext(locale, "artist", "Following")
+                            } else {
+                                pgettext(locale, "artist", "Follow")
+                            };
+                            let mut button = |ui: &mut egui::Ui| {
+                                toggle =
+                                    theme::soft_button(ui, &palette, None, &label, false).clicked();
+                            };
+                            if ui.available_width() >= 270.0 && audience.is_some() {
+                                egui::Sides::new()
+                                    .shrink_left()
+                                    .show(ui, show_audience, button);
+                            } else {
+                                show_audience(ui);
+                                button(ui);
+                            }
+                        } else {
+                            show_audience(ui);
+                        }
+                    });
+                });
+        },
+    );
     let artist = frame
         .response
-        .interact(Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     artist.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, artist_name));
     theme::focus_ring(ui, &artist);
-    if artist.clicked() {
+    if toggle {
+        app.actions.push(Action::ToggleSaved(uri));
+    } else if artist.clicked() {
         app.actions
             .push(Action::Open(Page::Artist(artist_id.to_string())));
     }
 }
 
 fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) {
-    if now.artists.is_empty() && now.album_name.is_empty() {
+    if now.is_episode || (now.artists.is_empty() && now.album_name.is_empty()) {
         return;
     }
     let palette = app.palette;
     let locale = app.locale;
     let title = gettext(locale, "Credits");
+    let expanded_id = ui.make_persistent_id("now-credits-expanded");
+    let mut expanded = now.artists.len() > 3
+        && ui
+            .data(|data| data.get_temp::<String>(expanded_id).as_deref() == Some(now.uri.as_str()));
     let main_artist_role = gettext(locale, "Main Artist");
     let album_role = gettext(locale, "Album");
 
@@ -646,10 +749,36 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::text(ui, title, theme::bold(14.0), palette.text);
-            ui.add_space(10.0);
-
-            for artist in now.artists.iter().take(3) {
+            ui.spacing_mut().item_spacing.y = 10.0;
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| {
+                    theme::text(ui, title, theme::bold(14.0), palette.text);
+                },
+                |ui| {
+                    if now.artists.len() > 3 {
+                        let label = if expanded {
+                            gettext(locale, "Show less")
+                        } else {
+                            gettext(locale, "See more")
+                        };
+                        if theme::link(ui, label, theme::semibold(12.5), palette.secondary)
+                            .clicked()
+                        {
+                            expanded = !expanded;
+                            ui.data_mut(|data| {
+                                if expanded {
+                                    data.insert_temp(expanded_id, now.uri.clone());
+                                } else {
+                                    data.remove::<String>(expanded_id);
+                                }
+                            });
+                        }
+                    }
+                },
+            );
+            let limit = if expanded { now.artists.len() } else { 3 };
+            for artist in now.artists.iter().take(limit) {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
                     if let Some(id) = artist.id.as_deref().filter(|id| !id.is_empty()) {
@@ -668,7 +797,6 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &crate::app::NowPlaying) 
                         palette.secondary,
                     );
                 });
-                ui.add_space(6.0);
             }
 
             if !now.album_name.is_empty() {
@@ -780,6 +908,23 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actions_only_accept_shareable_spotify_items() {
+        for uri in ["spotify:track:abc123", "spotify:episode:EP1"] {
+            assert!(supports_item_actions(uri));
+        }
+        for uri in [
+            "",
+            "spotify:track:",
+            "spotify:local:Artist:Album:Track:214",
+            "spotify:album:abc",
+            "spotify:track:a/b",
+            "spotify:episode:x:y",
+        ] {
+            assert!(!supports_item_actions(uri));
+        }
+    }
 
     #[test]
     fn entry_moves_only_during_the_first_two_hundred_milliseconds() {

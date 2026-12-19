@@ -1589,6 +1589,11 @@ pub(crate) fn artist_links(
     ui.set_spacing_x(0.0);
     for (index, artist) in artists.iter().enumerate() {
         if index > 0 {
+            // Reserve room for the separator and at least an ellipsis.
+            // Zero-width labels would still take focus and push later controls out.
+            if ui.available_width() < font.size * 1.6 {
+                break;
+            }
             ui.text(", ", font.clone(), color);
         }
         // egui advances the cursor with the spacing of the widget just
@@ -1597,7 +1602,7 @@ pub(crate) fn artist_links(
         if index + 1 == artists.len() {
             ui.set_spacing_x(spacing);
         }
-        if let Some(id) = &artist.id {
+        if let Some(id) = artist.id.as_ref().filter(|id| !id.is_empty()) {
             if ui.link(&artist.name, font.clone(), color).clicked() {
                 app.actions.push(Action::Open(Page::Artist(id.clone())));
                 clicked = true;

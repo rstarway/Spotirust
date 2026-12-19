@@ -306,7 +306,7 @@ pub(crate) fn user_id(id: &str) -> bool {
 
 /// Spotify ids are base62; anything else on a link is not one, whatever
 /// hands it over.
-fn is_id(id: &str) -> bool {
+pub(crate) fn is_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 

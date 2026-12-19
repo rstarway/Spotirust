@@ -14375,9 +14375,17 @@ impl App {
                 }
             }
             Action::PreviewTrack(uri) => {
-                if self.now_playing().is_some_and(|n| n.uri == uri) {
-                    if self.lyrics_uri.as_deref() != Some(&uri) {
+                if let Some(now) = self.now_playing().filter(|n| n.uri == uri) {
+                    if !now.is_episode && self.lyrics_uri.as_deref() != Some(&uri) {
                         self.request_lyrics();
+                    }
+                    if let Some(id) = now
+                        .artists
+                        .first()
+                        .and_then(|a| a.id.as_deref())
+                        .filter(|id| crate::link::is_id(id))
+                    {
+                        self.request_contains(vec![format!("spotify:artist:{id}")]);
                     }
                     self.refresh_queue(false);
                 }
