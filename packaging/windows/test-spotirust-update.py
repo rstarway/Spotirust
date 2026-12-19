@@ -1,0 +1,138 @@
+"""Exercise a signed Windows update without publishing or using a release key.
+
+Run with a trusted, locally built package. Requires x64 Python, pywin32,
+cryptography, Rust and Inno Setup. The old process is the updater example.
+The new process is the packaged player with a disposable portable profile.
+"""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import time
+import uuid
+
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import win32con
+import win32event
+import win32job
+import win32process
+import win32service
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SETUP = runpy.run_path(str(HERE / "test-spotirust-setup.py"))
+PACKAGE = runpy.run_path(str(HERE / "test-spotirust-first-run.py"))
+
+
+def prepare(work, binary, version):
+    app = work / "app"
+    app.mkdir()
+    # A missing data directory would try to adopt installed credentials.
+    data = app / "spotifast-data"
+    for folder in ("config", "cache", "state"):
+        (data / folder).mkdir(parents=True)
+    (data / "state/app.ron").write_text("{}", encoding="ascii")
+    (data / "config/settings.json").write_text('{"keep_playing_in_background":false}', encoding="ascii")
+    feed = work / "feed"
+    feed.mkdir()
+    pair = Ed25519PrivateKey.generate()
+    public = pair.public_key().public_bytes_raw().hex()
+    (work / "qa-key.txt").write_text(public, encoding="ascii")
+    # The per-run public key is compiled into the example alone.
+    subprocess.run(["cargo", "build", "--locked", "--no-default-features",
+                    "--example", "windows_update_probe", "--target-dir", str(ROOT / "target")],
+                   cwd=ROOT, env=dict(os.environ, SPOTIRUST_REHEARSAL_KEY=public), check=True)
+    shutil.copyfile(ROOT / "target/debug/examples/windows_update_probe.exe", app / "Spotirust.exe")
+    shutil.copyfile(HERE / "spotirust-installer.txt", app / "spotirust-installer.txt")
+    setup = SETUP["stage"](work, app, None, payload_only=binary, rehearsal=True)
+    name = f"spotirust-v{version}-x86_64-pc-windows-msvc-setup.exe"
+    setup = setup.rename(feed / name)
+    manifest = f"{hashlib.sha256(setup.read_bytes()).hexdigest()}  {name}\n".encode()
+    (feed / "checksums.txt").write_bytes(manifest)
+    (feed / "checksums.txt.sig").write_bytes(pair.sign(manifest))
+    return app, feed
+
+
+def wait_for_receipt(app, version):
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        for report in app.glob("*/result.txt"):
+            message = report.read_text(encoding="utf-8")
+            if not message:
+                continue
+            if message != f"Updated to {version}" or not (report.parent / "started").exists():
+                raise RuntimeError(f"Update failed: {message}")
+            return
+        time.sleep(0.1)
+    for log in app.glob("*/helper.log"):
+        print(log.read_text(encoding="utf-8", errors="replace")[-1500:])
+    raise TimeoutError("The new player did not acknowledge the update")
+
+
+def exercise(app, feed, version, binary):
+    name = "SpotirustQA-" + uuid.uuid4().hex
+    desktop = win32service.CreateDesktop(name, 0, win32con.GENERIC_ALL, None)
+    job = win32job.CreateJobObject(None, name + "-job")
+    try:
+        kind = win32job.JobObjectExtendedLimitInformation
+        limits = win32job.QueryInformationJobObject(job, kind)
+        limits["BasicLimitInformation"]["LimitFlags"] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, kind, limits)
+        exe = app / "Spotirust.exe"
+        info = win32process.STARTUPINFO()
+        info.lpDesktop = name
+        args = [str(exe), str(feed), "--rehearse"]
+        handle, thread, _, _ = win32process.CreateProcess(
+            str(exe), subprocess.list2cmdline(args), None, None, False,
+            win32con.CREATE_NO_WINDOW | win32con.CREATE_SUSPENDED, None, str(app), info)
+        try:
+            win32job.AssignProcessToJobObject(job, handle)
+            win32process.ResumeThread(thread)
+            if win32event.WaitForSingleObject(handle, 90000) == win32event.WAIT_TIMEOUT:
+                raise TimeoutError("Old updater did not exit")
+            if win32process.GetExitCodeProcess(handle):
+                for log in app.glob("*/helper.log"):
+                    print(log.read_text(encoding="utf-8", errors="replace")[-1500:])
+                raise RuntimeError("The test feed or handoff failed")
+            print("PASS rejected modified signature, manifest and installer, then handed off")
+            wait_for_receipt(app, version)
+            if PACKAGE["sha256"](exe) != PACKAGE["sha256"](binary):
+                raise RuntimeError("The installed player differs from the release build")
+            if not (app / "spotifast-portable.txt").is_file():
+                raise RuntimeError("Missing portable marker")
+            if not (app / "spotifast-data/state/spotifast.log").is_file():
+                raise RuntimeError("No startup log in disposable profile")
+            print("PASS installer replacement, player relaunch and first-frame receipt", version)
+        finally:
+            if win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT:
+                win32process.TerminateProcess(handle, 1)
+            thread.Close()
+            handle.Close()
+    finally:
+        job.Close()
+        desktop.CloseDesktop()
+
+
+def main(dist):
+    PACKAGE["verify_checksums"](dist)
+    binary = dist / "Spotirust.exe"
+    version = PACKAGE["package_version"]()
+    PACKAGE["verify_cli"](binary, version)
+    with tempfile.TemporaryDirectory(prefix="SpotirustUpdateQA-") as directory:
+        app, feed = prepare(Path(directory), binary, version)
+        try:
+            exercise(app, feed, version, binary)
+        finally:
+            # Give Windows time to release the job's final image mappings.
+            if list(app.glob("unins*.exe")):
+                SETUP["remove_payload"](app, ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dist", type=Path, default=ROOT / "dist")
+    main(parser.parse_args().dist.resolve(strict=True))

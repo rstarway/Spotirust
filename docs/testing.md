@@ -457,6 +457,20 @@ Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Us
 - `link_status` reads the effective Windows handlers for HTTP, HTTPS and Spotify and checks for the saved browser executables. It returns no local paths and launches nothing. An executable on disk does not guarantee a successful launch.
 - `verify_handoff` checks the current `dist/Spotirust.exe` against a disposable receiver. Build the Windows package first. This checks navigation after the player receives a URL. It does not change Windows defaults or click a link in Discord.
 
+## Local Windows update rehearsal
+
+Build a trusted candidate with the Windows packaging script. With x64 Python, pywin32, cryptography and Inno Setup installed, run the following command from the repository root.
+
+```powershell
+python packaging/windows/test-spotirust-update.py --dist dist/candidate
+```
+
+The test generates a one-use Ed25519 key. Only the updater example receives the public half at compile time. The shipping executable keeps the production public key. An offline feed tests rejection of a modified signature, manifest and payload before offering a valid update.
+
+The example stands in for a running Beta 2.1 updater. It starts the real helper and exits. A temporary Inno installer runs the file replacement check and installs the candidate without creating shortcuts or changing Windows associations. A portable marker isolates the new player's data. The test checks the installed executable byte for byte and waits for the real player to acknowledge its first frame on a private desktop.
+
+This covers the updater protocol. Repeat with a published signature, two installed players and a disposable Windows account before release. Check sign-in persistence and tray exit separately.
+
 ## Windows update releases
 
 Use a fresh build directory for each release. After the packaged first-run test, run

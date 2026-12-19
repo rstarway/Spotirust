@@ -35,7 +35,7 @@ def run(*args, expected=0):
         raise AssertionError(f"{args[0]} returned {result.returncode}, expected {expected}")
 
 
-def stage(work, app, scope, *, payload_only=None):
+def stage(work, app, scope, *, payload_only=None, rehearsal=False):
     # Recreate the relative source paths expected by the production script.
     win = work / "packaging/windows"
     dest = work / "target/release"
@@ -70,6 +70,16 @@ def stage(work, app, scope, *, payload_only=None):
         # its integration commands during installation or removal.
         code = ""
         before = before.replace(" Check: OfferDesktopIcon;", "")
+    if rehearsal:
+        if payload_only is None or scope is not None:
+            raise ValueError("Update rehearsal needs an isolated payload")
+        # Only the relaunched app sees the portable marker. The old probe
+        # must still be detected as a Windows installation during handoff.
+        marker = win / "spotifast-portable.txt"
+        marker.write_text("spotifast-portable-v1", encoding="ascii")
+        before += 'Source: "spotifast-portable.txt"; DestDir: "{app}"; Flags: ignoreversion\n'
+        section = src.split("// Start of replacement preflight.", 1)[1]
+        code = section[section.index("type\n"):section.index("// End of replacement preflight.")]
     replacements = {
         "AppId": "SpotirustQA-" + app.name[-32:],
         "DefaultDirName": str(app),
@@ -81,9 +91,9 @@ def stage(work, app, scope, *, payload_only=None):
         key = line.partition("=")[0]
         if key in replacements:
             line = key + "=" + replacements.pop(key)
-        if line.startswith("#define NumericVersion "):
+        if not payload_only and line.startswith("#define NumericVersion "):
             line = '#define NumericVersion "0.1.0.0"'
-        if line.startswith("#define MyAppVersion "):
+        if not payload_only and line.startswith("#define MyAppVersion "):
             line = '#define MyAppVersion "0.1.0"'
         out.append(line)
     if replacements:

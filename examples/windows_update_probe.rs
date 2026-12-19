@@ -1,6 +1,7 @@
 //! Run from an isolated copy named Spotirust.exe beside the installer marker.
 //! Exercise the real updater against a local copy of the signed release.
-//! No network, process handoff or installer execution.
+//! Normally stops before handing off. Only the isolated Windows rehearsal
+//! builds this example with a one-use key and requests an actual relaunch.
 use anyhow::{Context, Result, bail, ensure};
 use fastframe_update::{Request, Response, Transport, Updater};
 use serde_json::json;
@@ -49,6 +50,24 @@ impl Transport for Feed {
 }
 
 fn main() -> Result<()> {
+    // The test key exists only in this example. Production builds always
+    // use the embedded publisher key. A normal probe still verifies it.
+    let rehearsal_key = option_env!("SPOTIRUST_REHEARSAL_KEY");
+    if let Some(key) = rehearsal_key
+        && std::env::args_os().nth(1).as_deref() == Some("--apply-update".as_ref())
+    {
+        let job =
+            PathBuf::from(std::env::args_os().nth(2).context("Missing QA job")?).canonicalize()?;
+        let stage = job.parent().context("Missing staging directory")?;
+        ensure!(std::env::current_exe()?.canonicalize()?.parent() == Some(stage));
+        let root = stage.ancestors().nth(2).context("Missing fixture")?;
+        ensure!(
+            std::fs::read_to_string(root.join("qa-key.txt"))? == key,
+            "Wrong helper fixture"
+        );
+        fastframe_update::intercept(&CONFIG);
+        bail!("Expected the update helper to take over");
+    }
     ensure!(
         spotifast::updates::installed(),
         "Use a disposable installer folder"
@@ -58,10 +77,25 @@ fn main() -> Result<()> {
             .nth(1)
             .context("Expected signed folder")?,
     );
-    let config = fastframe_update::UpdateConfig {
+    let mut config = fastframe_update::UpdateConfig {
         current_version: "0.1.0-beta.2",
         ..CONFIG
     };
+    let rehearse = std::env::args_os().nth(2).as_deref() == Some("--rehearse".as_ref());
+    if rehearse {
+        let key = rehearsal_key.context("Build the example with the isolated rehearsal script")?;
+        let root = dir.parent().context("Expected a disposable fixture")?;
+        ensure!(
+            std::fs::read_to_string(root.join("qa-key.txt"))? == key,
+            "Wrong fixture"
+        );
+        ensure!(
+            std::env::current_exe()?.canonicalize()?
+                == root.join("app/Spotirust.exe").canonicalize()?
+        );
+        config.current_version = "0.1.0-beta.2.1";
+        config.publisher_key = Some(key);
+    }
     for corrupt in ["checksums.txt.sig", "checksums.txt", "setup", ""] {
         let updater = Updater::new(
             config,
@@ -90,13 +124,11 @@ fn main() -> Result<()> {
             ensure!(updater.kept()?.is_none());
         } else {
             ensure!(download?.version() == VERSION);
-            ensure!(
-                updater
-                    .kept()?
-                    .context("Missing verified download")?
-                    .version()
-                    == VERSION
-            );
+            let kept = updater.kept()?.context("Missing verified download")?;
+            ensure!(kept.version() == VERSION);
+            if rehearse {
+                return updater.handoff(kept, Vec::new());
+            }
         }
     }
     Ok(())
