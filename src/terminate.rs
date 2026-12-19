@@ -42,7 +42,90 @@ pub fn listen(waker: crate::backend::Waker) {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn listen(waker: crate::backend::Waker) {
+    if !crate::updates::installed() {
+        return;
+    }
+    if let Err(error) = installer::listen(waker) {
+        log::warn!("Installer quit signal unavailable: {error}");
+    }
+}
+
+// Setup opens an existing event in this login session for the installed file.
+// A request wakes even a sleeping tray instance and follows the normal Quit path.
+#[cfg(windows)]
+mod installer {
+    use super::*;
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::{ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0},
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
+        System::Threading::{CreateEventW, INFINITE, WaitForSingleObject},
+    };
+
+    fn quit_event() -> std::io::Result<OwnedHandle> {
+        let file = std::fs::File::open(std::env::current_exe()?)?;
+        let mut info = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: file is live and info is writable for the entire call.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // Keep in sync with RequestInstalledQuit in spotirust.iss.
+        let name = format!(
+            "Local\\Spotirust.Quit.{:08X}.{:08X}.{:08X}\0",
+            info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow
+        );
+        let wide: Vec<u16> = name.encode_utf16().collect();
+        // SAFETY: null selects default security. The name is NUL terminated.
+        let raw = unsafe { CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr()) };
+        if raw.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: read the calling thread's status before another Windows call.
+        let existing = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
+        // SAFETY: CreateEventW returned one owned, non-null handle.
+        let event = unsafe { OwnedHandle::from_raw_handle(raw) };
+        if existing {
+            return Err(std::io::ErrorKind::AlreadyExists.into());
+        }
+        Ok(event)
+    }
+
+    pub(super) fn listen(waker: crate::backend::Waker) -> std::io::Result<()> {
+        let event = quit_event()?;
+        std::thread::Builder::new()
+            .name("installer-quit".into())
+            .stack_size(128 * 1024)
+            .spawn(move || {
+                // SAFETY: this thread owns the event until the wait returns.
+                if unsafe { WaitForSingleObject(event.as_raw_handle(), INFINITE) } == WAIT_OBJECT_0
+                {
+                    REQUESTED.store(true, Ordering::Release);
+                    waker.wake();
+                }
+            })?;
+        Ok(())
+    }
+
+    // Only the isolated installer test runs this child. It uses no account,
+    // shell, audio or network and exits even if the installer fails.
+    #[test]
+    #[ignore = "launched by packaging/windows/test-spotirust-lock.py"]
+    fn installed_child() {
+        assert!(crate::updates::installed());
+        listen(crate::backend::Waker::default()).unwrap();
+        println!("READY");
+        let start = std::time::Instant::now();
+        while !requested() {
+            assert!(start.elapsed().as_secs() < 45);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 pub fn listen(_waker: crate::backend::Waker) {}
 
 #[cfg(unix)]

@@ -38,7 +38,8 @@ WizardStyle=modern
 WizardImageFile=spotify_icon.png
 WizardImageStretch=no
 WizardImageBackColor=$121212
-CloseApplications=yes
+; Only request a normal exit from the installed client.
+CloseApplications=no
 ChangesAssociations=yes
 ; Never replay a previous integration choice over a later in-app opt-out.
 UsePreviousTasks=no
@@ -51,6 +52,8 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
+russian.AppBusy=Не удалось заменить Spotirust.exe. Выбери «Выйти» в меню Spotirust рядом с часами и повтори попытку. Если приложение уже закрыто, проверь права на папку и доступ к файлу.
+english.AppBusy=Setup cannot replace Spotirust.exe. Choose Quit from the Spotirust tray menu and try again. If the app has already quit, check folder permissions and file access.
 russian.TaskDesktop=Создать ярлык Spotirust на Рабочем столе
 english.TaskDesktop=Create a Spotirust desktop shortcut
 russian.TaskKeep=Оставить текущие настройки ссылок и автозапуска
@@ -128,6 +131,98 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilen
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// Start of replacement preflight. Open the existing file without truncation.
+// Use its volume and file index so another installation is left alone.
+type
+  TInstalledFile = record
+    Attributes, CreatedLow, CreatedHigh, AccessLow, AccessHigh: Cardinal;
+    WrittenLow, WrittenHigh, Volume, SizeHigh, SizeLow: Cardinal;
+    Links, IndexHigh, IndexLow: Cardinal;
+  end;
+
+function OpenInstalledFile(Name: string; Access, Sharing: Cardinal;
+  Security: Integer; Creation, Flags: Cardinal; Template: THandle): THandle;
+  external 'CreateFileW@kernel32.dll stdcall';
+function InstalledInfo(FileHandle: THandle; var Info: TInstalledFile): Boolean;
+  external 'GetFileInformationByHandle@kernel32.dll stdcall';
+function OpenQuitEvent(Access: Cardinal; Inherit: Integer; Name: string): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function SignalQuit(EventHandle: THandle): Boolean;
+  external 'SetEvent@kernel32.dll stdcall';
+function CloseInstalledHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+function RequestInstalledQuit(const Path: string): Boolean;
+var
+  Info: TInstalledFile;
+  Handle: THandle;
+  Name: string;
+begin
+  Result := False;
+  Handle := OpenInstalledFile(Path, $80, 7, 0, 3, 0, 0);
+  if Handle = THandle(-1) then Exit;
+  try
+    if not InstalledInfo(Handle, Info) then Exit;
+  finally
+    CloseInstalledHandle(Handle);
+  end;
+  Name := 'Local\Spotirust.Quit.' + Format('%.8X.%.8X.%.8X', [Info.Volume, Info.IndexHigh, Info.IndexLow]);
+  Handle := OpenQuitEvent(2, 0, Name);
+  if Handle = 0 then Exit;
+  try
+    Result := SignalQuit(Handle);
+  finally
+    CloseInstalledHandle(Handle);
+  end;
+end;
+
+function CanReplaceInstalled(const Path: string): Boolean;
+var
+  Handle: THandle;
+begin
+  // GENERIC_WRITE and DELETE with OPEN_EXISTING. Never write to the file.
+  Handle := OpenInstalledFile(Path, $40010000, 7, 0, 3, 0, 0);
+  Result := Handle <> THandle(-1);
+  if Result then CloseInstalledHandle(Handle);
+end;
+
+function InstalledFileReady: Boolean;
+var
+  Path: string;
+  I, Attempts: Integer;
+  Ask: Boolean;
+begin
+  Path := ExpandConstant('{app}\{#MyAppExeName}');
+  Result := True;
+  if not FileExists(Path) then Exit;
+  if CanReplaceInstalled(Path) then Exit;
+  // InitializeUninstall runs before the user confirms removal.
+  Ask := not IsUninstaller;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/NOCLOSEAPPLICATIONS') = 0 then Ask := False;
+  Attempts := 5;
+  if Ask then
+    if RequestInstalledQuit(Path) then
+    begin
+      Log('Spotirust requested a normal exit for replacement');
+      Attempts := 150;
+    end;
+  for I := 1 to Attempts do
+  begin
+    Sleep(100);
+    if CanReplaceInstalled(Path) then Exit;
+  end;
+  Result := False;
+  Log('Spotirust replacement blocked before file changes');
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+begin
+  Result := '';
+  if not InstalledFileReady then Result := CustomMessage('AppBusy');
+end;
+// End of replacement preflight.
+
 // Registering a handler does not override the user's Windows default.
 // Ask the shell after registration, without opening a link or playing audio.
 function AssocQueryString(Flags, Kind: Cardinal; Scheme: string; Extra: Integer;
@@ -393,7 +488,12 @@ function InitializeUninstall(): Boolean;
 var
   Command: string;
 begin
-  Result := True;
+  Result := InstalledFileReady;
+  if not Result then
+  begin
+    if not UninstallSilent then MsgBox(CustomMessage('AppBusy'), mbError, MB_OK);
+    Exit;
+  end;
   if UninstallSilent then Exit;
   Result := ConfirmWebRemoval(HandlesScheme('http'), HandlesScheme('https'));
   if not Result then Exit;

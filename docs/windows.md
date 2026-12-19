@@ -9,6 +9,10 @@ Use **Ctrl+K** to find a command, playlist or artist. **Ctrl+M** toggles the flo
 
 ### Updates
 
+**Development builds** check the installed executable before replacement. Setup requests a normal exit from a compatible running copy and waits up to 15 seconds. The client saves state through its usual Quit action. Older releases through Beta 2.1 need a manual Quit from the tray. If the file stays locked, close the app fully and retry. Setup respects `/NOCLOSEAPPLICATIONS`. Quit before uninstalling.
+
+To test this without a Spotify session, run `cargo test --locked --no-default-features --lib --no-run`, then pass the emitted test executable to `python packaging/windows/test-spotirust-lock.py <test-executable>`. The test uses two independent copies and an isolated installer without shortcuts or registration.
+
 **From Beta 1** — quit Spotirust from the tray, then run the Beta 2 installer once using the same Windows account. Leave your old installation in place. Setup finds its folder and keeps your sign-in, library cache and link choices. You can turn the Windows title bar back on by disabling **Custom title bar**.
 
 **Starting with Beta 2** — installed copies check [GitHub Releases](https://github.com/rstarway/Spotirust/releases) on launch and daily while running. Beta builds include newer prereleases. Spotirust verifies the publisher signature on the checksum list and the SHA-256 digest of the installer before applying it. The installer itself does not have a Windows Authenticode signature.
