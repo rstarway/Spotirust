@@ -547,6 +547,14 @@ The probe verifies the archive, opens a signed-out window on a private Windows d
 
 Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It keeps at most 4,096 samples per window and logs aggregate microseconds on close. `input_to_output` spans egui input processing through the output hook for a drawn frame. `consecutive_input_frames` measures intervals between consecutive drawn frames that both handled input. Neither metric includes a physical input timestamp or display presentation. Use a visible desktop and presentation measurements for those checks.
 
+### Installed player on a clean Windows runner
+
+The [installer workflow](../.github/workflows/installer.yml) runs on the public repository's main branch when the packaging files, version or updater change. It can also be started manually. It builds a fresh release without default features and checks both package payloads. The Windows job has read-only repository access. It does not publish binaries or use a signing key.
+
+On a disposable hosted image, the job installs the published Beta 2.1 to a custom directory and upgrades it while the old player is closed. Beta 2.1 predates the installer quit event. The job starts the new player with `--start-hidden`, runs Setup again and requires evidence that the file-specific quit signal reached the resident process. It checks the exit code, preferences, installer registration and removal. A hosted desktop might not have an Explorer tray. The job cannot establish tray visibility, account continuity, automatic restart or the integrity of separately built local binaries.
+
+Keep the manual signed-in check on a disposable Windows account. Never run the installed-player script on a working profile.
+
 ## Windows update releases
 
 Use a fresh local build directory for each release. The first-run and publisher probes compare normal SHA-256 reads with unbuffered Windows reads of the packaged binaries. If they disagree, stop distribution and investigate the host. Never regenerate the manifest to match an unexplained change. After the packaged first-run test, run

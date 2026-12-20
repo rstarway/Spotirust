@@ -1,0 +1,53 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/installer.yml'
+      - 'packaging/windows/test-installed-release.ps1'
+      - 'packaging/windows/build-spotirust.ps1'
+      - 'packaging/windows/spotirust.iss'
+      - 'Cargo.toml'
+      - 'src/terminate.rs'
+      - 'src/updates.rs'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    if: github.repository == 'rstarway/Spotirust' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '3'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install pinned Inno Setup compiler
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'inno.exe'
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe' -OutFile $path
+          # Microsoft WinGet manifest for JRSoftware.InnoSetup 6.7.3
+          if ((Get-FileHash $path).Hash -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw 'Unexpected compiler digest'
+          }
+          $arguments = @('/CURRENTUSER', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+                         ('/DIR="' + $env:RUNNER_TEMP + '\Inno"'))
+          $run = Start-Process -FilePath $path -ArgumentList $arguments -WindowStyle Hidden -PassThru -Wait
+          if ($run.ExitCode) { throw "Compiler installation failed ($($run.ExitCode))" }
+      - name: Build and verify Setup and ZIP
+        shell: pwsh
+        run: ./packaging/windows/build-spotirust.ps1 -Compiler "$env:RUNNER_TEMP\Inno\ISCC.exe"
+      - name: Install Beta 2.1, upgrade, check resident exit and uninstall
+        shell: pwsh
+        run: ./packaging/windows/test-installed-release.ps1
