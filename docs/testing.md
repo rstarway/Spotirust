@@ -577,7 +577,9 @@ Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It 
 
 The [installer workflow](../.github/workflows/installer.yml) runs on the public repository's main branch when the packaging files, version or updater change. It can also be started manually. It builds a fresh release without default features and checks both package payloads. The Windows job has read-only repository access. It does not publish binaries or use a signing key.
 
-On a disposable hosted image, the job installs the published Beta 2.1 to a custom directory and upgrades it while the old player is closed. Beta 2.1 predates the installer quit event. The job starts the new player with `--start-hidden`, runs Setup again and requires evidence that the file-specific quit signal reached the resident process. It checks the exit code, preferences, installer registration and removal.
+The published-handoff job installs Beta 2 on a separate disposable Windows image. It reconstructs the pending download from the published Beta 2.1 installer, checksum list and signature. The installed Beta 2 must validate the download, exit and start its own helper. The job checks the installed file hash, Windows registration, first-frame receipt, one relaunched process and preferences. It does not use a test key or an account. It tests the historical release pair, not the current candidate.
+
+On a disposable hosted image, the upgrade job installs the published Beta 2.1 to a custom directory and upgrades it while the old player is closed. Beta 2.1 predates the installer quit event. The job starts the new player with `--start-hidden`, runs Setup again and requires evidence that the file-specific quit signal reached the resident process. It checks the exit code, preferences, installer registration and removal.
 
 The job seeds a dummy `spotify:` command with an expandable path. Beta 2.1 must leave it untouched. The upgrade explicitly selects the protocol task. Reinstallation must preserve the new handler, and removal must restore the original command and registry type. This tests the per-user registration. It never writes Windows UserChoice or invokes the dummy player.
 

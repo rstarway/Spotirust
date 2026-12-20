@@ -25,6 +25,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  published-handoff:
+    if: github.repository == 'rstarway/Spotirust' && github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Confirm signed Beta 2 to Beta 2.1 restart on a clean profile
+        shell: pwsh
+        run: ./packaging/windows/test-installed-release.ps1 -PublishedHandoff
+
   upgrade:
     if: github.repository == 'rstarway/Spotirust' && github.ref == 'refs/heads/main'
     runs-on: windows-2025
