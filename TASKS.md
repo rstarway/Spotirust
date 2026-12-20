@@ -35,6 +35,7 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Wrap errors and keep Retry clickable on narrow pages. Localize playlist rate and quota messages while keeping access errors distinct.
 - [x] Keep Queue and Recent visible beside Save and Close. Share layout between sidebar and fullscreen, and build the deduplicated playlist only when saving.
 - [x] Keep submitted tracks attached to their playlist creation request if the dialog closes. Ignore duplicate responses and discard pending selections when accounts change.
+- [x] Save long queues in batches of up to 100. Serialize edits to the same playlist, preserve selection on other pages and report confirmed progress after an interrupted save.
 - [x] Check file locks before replacing the Windows client. Test unrelated processes, delayed exit, multiple copies and the no-close option.
 - [x] Page Home shelves with arrows, retain horizontal gestures and adapt shortcut and card sizes to the available space.
 - [x] Open Home shelves as grids with Back support. Keep the optional display name and the section label distinct for screen readers.
@@ -72,7 +73,8 @@ Repeat these checks on the release candidate.
 2. Repeat the Discord playlist check from a cold start, then open a non-Spotify link. Verify the destination, one running player and unchanged playback. Repeat after restoring the browser and removing Spotirust.
 3. Check keyboard navigation and readable text at high DPI on a real desktop. Include the sign-in card, library, search, player and Settings.
 4. Test playback on a local audio device, including pause, seek and recovery after sleep. Do not transfer an existing remote session.
-5. Review the distribution and privacy items under [Release review](#release-review), then verify the approved build on a clean machine.
+5. On a disposable account, save a queue with more than 100 distinct tracks. Check the first and last tracks, count and order after reopening. Repeat with the dialog dismissed, then compare the library count after restart.
+6. Review the distribution and privacy items under [Release review](#release-review), then verify the approved build on a clean machine.
 
 ## Responsiveness and visual review
 

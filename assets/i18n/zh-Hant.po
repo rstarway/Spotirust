@@ -1023,6 +1023,22 @@ msgstr "無法更新播放清單：{error}"
 msgid "Playlist change failed: {error}"
 msgstr "播放清單變更失敗：{error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "已新增至「{name}」"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "已從播放清單移除"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "已建立播放清單。"
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify 已確認新增 {done} 項，共 {total} 項。請先檢查播放清單，再嘗試重新新增。{error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "已加入你的音樂庫"

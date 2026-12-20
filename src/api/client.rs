@@ -1219,25 +1219,29 @@ impl ApiClient {
         Ok(())
     }
 
+    /// Spotify accepts up to 100 items per POST. Keep the insertion order and
+    /// report only acknowledged batches. A disconnected request may have landed.
     pub async fn add_playlist_items(
         &self,
         id: &str,
         uris: &[String],
         position: Option<u32>,
-    ) -> Result<Option<String>> {
-        let mut body = json!({ "uris": uris });
-        if let Some(position) = position {
-            body["position"] = json!(position);
+    ) -> (usize, Result<Option<String>>) {
+        let path = format!("/playlists/{id}/items");
+        let mut confirmed = 0usize;
+        let mut snapshot = None;
+        for batch in uris.chunks(100) {
+            let mut body = json!({ "uris": batch });
+            if let Some(position) = position {
+                body["position"] = json!(position.saturating_add(confirmed as u32));
+            }
+            match self.write(Method::POST, &path, &[], Some(&body)).await {
+                Ok(value) => snapshot = Self::snapshot(value),
+                Err(error) => return (confirmed, Err(error)),
+            }
+            confirmed += batch.len();
         }
-        let value = self
-            .write(
-                Method::POST,
-                &format!("/playlists/{id}/items"),
-                &[],
-                Some(&body),
-            )
-            .await?;
-        Ok(Self::snapshot(value))
+        (confirmed, Ok(snapshot))
     }
 
     pub async fn remove_playlist_items(
@@ -2164,6 +2168,89 @@ mod tests {
         .unwrap()
         .unwrap();
         drop(reads);
+    }
+
+    #[tokio::test]
+    async fn playlist_batches_preserve_positions_and_stop_on_an_uncertain_write() {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+        for (total, position, disconnect) in [
+            (0, None, false),
+            (100, None, false),
+            (101, None, false),
+            (201, Some(7u32), false),
+            (250, Some(0), true),
+        ] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let client = client_with_token(
+                Some(format!("http://{}", listener.local_addr().unwrap())),
+                "test-only",
+            );
+            let uris: Vec<_> = (0..total)
+                .map(|i| format!("spotify:track:{}", i % 99))
+                .collect();
+            let expected = uris.clone();
+            let server = tokio::spawn(async move {
+                for (i, batch) in expected.chunks(100).enumerate() {
+                    let (socket, _) = listener.accept().await.unwrap();
+                    let mut input = BufReader::new(socket);
+                    let mut line = String::new();
+                    input.read_line(&mut line).await.unwrap();
+                    assert!(line.starts_with("POST /playlists/mix/items HTTP/"));
+                    let mut length = None;
+                    loop {
+                        line.clear();
+                        assert_ne!(input.read_line(&mut line).await.unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(size) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
+                            length = Some(size.trim().parse::<usize>().unwrap());
+                        }
+                    }
+                    let mut data = vec![0; length.unwrap()];
+                    input.read_exact(&mut data).await.unwrap();
+                    let body: Value = serde_json::from_slice(&data).unwrap();
+                    assert_eq!(body["uris"], json!(batch));
+                    assert_eq!(
+                        body.get("position").cloned(),
+                        position.map(|p| json!(p + 100 * i as u32))
+                    );
+                    if disconnect && i == 1 {
+                        break;
+                    }
+                    let reply = json!({"snapshot_id": format!("s{i}")}).to_string();
+                    input.get_mut().write_all(format!("HTTP/1.1 201 Created\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}", reply.len()).as_bytes()).await.unwrap();
+                }
+                listener
+            });
+            let (confirmed, result) = tokio::time::timeout(
+                Duration::from_secs(5),
+                client.add_playlist_items("mix", &uris, position),
+            )
+            .await
+            .unwrap();
+            let listener = tokio::time::timeout(Duration::from_secs(2), server)
+                .await
+                .unwrap()
+                .unwrap();
+            if disconnect {
+                assert_eq!(confirmed, 100);
+                assert!(matches!(result, Err(ApiError::Network(_))));
+            } else {
+                assert_eq!(confirmed, total);
+                assert_eq!(
+                    result.unwrap(),
+                    (total > 0).then(|| format!("s{}", (total - 1) / 100))
+                );
+            }
+            assert!(
+                tokio::time::timeout(Duration::from_millis(30), listener.accept())
+                    .await
+                    .is_err()
+            );
+        }
     }
 
     #[tokio::test]

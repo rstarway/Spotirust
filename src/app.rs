@@ -14,7 +14,7 @@ use crate::api::models::{
 };
 use crate::backend::{
     ApiRequest, ApiResponse, AuthStatus, Backend, Command, Event, LocalPlayback, LyricsRequest,
-    PLAYLIST_PAGE_SIZE, PlaylistCacheRows, RecentsFor, RemoteAction, Waker,
+    PLAYLIST_PAGE_SIZE, PlaylistCacheRows, PlaylistChange, RecentsFor, RemoteAction, Waker,
 };
 use crate::i18n::{Locale, gettext, ngettext};
 use crate::model::QueueTab;
@@ -8280,7 +8280,9 @@ impl App {
             page.refresh_after_write = false;
             page.generation
         };
-        self.clear_picked_rows();
+        if matches!(&self.selection, Some((Page::Playlist(owner), _, _)) if owner == id) {
+            self.clear_picked_rows();
+        }
         self.backend.api(ApiRequest::PlaylistItems {
             id: id.to_string(),
             offset,
@@ -10208,6 +10210,10 @@ impl App {
                         // Spotify's metadata lags a write by a moment: ask
                         // again shortly rather than at once.
                         page.snapshot_recheck_at = Some(Instant::now() + PLAYLIST_SNAPSHOT_RECHECK);
+                    } else if page.refresh_after_write && !page.items.loaded_once {
+                        // A new playlist has no optimistic rows to keep. A session
+                        // header may not expose the Web API snapshot at all.
+                        self.load_playlist_items_at(&id, 0);
                     } else {
                         // Still lagging: keep the rows the write shows.
                         page.refresh_after_write = false;
@@ -10444,8 +10450,16 @@ impl App {
                             self.dialog = None;
                         }
                         if !add_uris.is_empty() {
+                            // The creation response describes an empty playlist. Wait
+                            // for the initial insert before reading its first page.
+                            let page = self.playlist_pages.entry(playlist.id.clone()).or_default();
+                            page.playlist = Loadable::Loaded(playlist.clone());
+                            page.items.loading = true;
+                            page.refresh_after_write = true;
+                            page.pending_writes += 1;
                             self.backend.api(ApiRequest::AddToPlaylist {
                                 playlist_id: playlist.id.clone(),
+                                created: true,
                                 playlist_name: playlist.name.clone(),
                                 uris: std::sync::Arc::unwrap_or_clone(add_uris),
                                 position: None,
@@ -10564,55 +10578,130 @@ impl App {
                     self.add_to_playlist_now(playlist_id, playlist_name, items, position);
                 }
             },
-            ApiResponse::PlaylistItemsChanged {
-                id,
-                message,
-                result,
-            } => {
-                self.playlist_busy = false;
+            ApiResponse::PlaylistItemsChanged { id, change, result } => {
+                let initial = matches!(change, PlaylistChange::Add { created: true, .. });
+                if !initial {
+                    self.playlist_busy = false;
+                }
                 if let Some(page) = self.playlist_pages.get_mut(&id) {
                     page.pending_writes = page.pending_writes.saturating_sub(1);
                 }
+                if let PlaylistChange::Add {
+                    created: true,
+                    confirmed,
+                    ..
+                } = &change
+                {
+                    // An unopened page needs no network reads. Keep the confirmed
+                    // count in both the library and its pending reload overlay.
+                    let Some(page) = self.playlist_pages.get_mut(&id) else {
+                        return;
+                    };
+                    let confirmed = u32::try_from(*confirmed).unwrap_or(u32::MAX);
+                    // The initial page is protected from server reads until
+                    // this reply. A library refresh may already include the insert.
+                    let total = if let Some(playlist) = page.playlist.get_mut() {
+                        increase_playlist_total(playlist, confirmed);
+                        playlist.track_total()
+                    } else {
+                        confirmed
+                    };
+                    if page.generation == 0 && page.pending_writes == 0 {
+                        self.playlist_pages.remove(&id);
+                    }
+                    let library = &mut self.library;
+                    for playlist in library
+                        .playlists
+                        .get_mut()
+                        .into_iter()
+                        .flatten()
+                        .chain(
+                            library
+                                .playlists_edits
+                                .iter_mut()
+                                .filter_map(|edit| edit.added.as_mut()),
+                        )
+                        .filter(|playlist| playlist.id == id)
+                    {
+                        playlist.items_count = Some(TrackCount { total });
+                        playlist.snapshot_id = result.as_ref().ok().cloned().flatten();
+                    }
+                }
                 match result {
                     Ok(snapshot) => {
-                        if !message.is_empty() {
-                            self.toast(message);
+                        match change {
+                            PlaylistChange::Add { name, .. } => {
+                                // Translators: {name} is a playlist name.
+                                self.toast(
+                                    gettext(self.locale, "Added to {name}")
+                                        .replace("{name}", &name),
+                                );
+                            }
+                            PlaylistChange::Remove => {
+                                self.toast(gettext(self.locale, "Removed from playlist"))
+                            }
+                            PlaylistChange::Reorder => {}
                         }
-                        let mut generation = None;
                         if let Some(page) = self.playlist_pages.get_mut(&id) {
                             if let Some(playlist) = page.playlist.get_mut() {
                                 playlist.snapshot_id = snapshot.clone();
                             }
-                            if snapshot.is_some() {
-                                page.optimistic_snapshot = snapshot.clone();
-                                page.snapshot_rechecks = 0;
-                                page.snapshot_recheck_at = None;
-                            }
-                            generation = Some(page.generation);
+                            page.optimistic_snapshot = snapshot.clone();
+                            page.snapshot_rechecks = 0;
+                            page.snapshot_recheck_at = None;
                         }
                         if let Some(playlists) = self.library.playlists.get_mut() {
                             for playlist in playlists.iter_mut().filter(|p| p.id == id) {
                                 playlist.snapshot_id = snapshot.clone();
                             }
                         }
-                        self.checkpoint_playlist_cache(&id);
-                        // Reconcile metadata in the background. The mutation
-                        // response and local rows are enough to keep the page;
-                        // no item page is discarded or downloaded again.
-                        if let Some(generation) = generation {
+                        if let Some(page) = self.playlist_pages.get(&id)
+                            && page.pending_writes == 0
+                        {
+                            let generation = page.generation;
+                            if !page.refresh_after_write {
+                                self.checkpoint_playlist_cache(&id);
+                            }
                             self.backend.api(ApiRequest::Playlist { id, generation });
                         }
                     }
                     Err(error) => {
-                        self.toast_error(
+                        let reason = friendly_api_error(self.locale, &error);
+                        let message = match change {
+                            PlaylistChange::Add {
+                                confirmed,
+                                requested,
+                                created,
+                                ..
+                            } if created || confirmed > 0 => {
+                                // Translators: {done} and {total} are item counts. {error} is the failure reason.
+                                let progress = gettext(self.locale, "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}")
+                                    .replace("{done}", &confirmed.to_string())
+                                    .replace("{total}", &requested.to_string())
+                                    .replace("{error}", &reason);
+                                if created {
+                                    format!(
+                                        "{} {progress}",
+                                        gettext(self.locale, "Playlist created.")
+                                    )
+                                } else {
+                                    progress
+                                }
+                            }
                             // Translators: {error} is an error message.
-                            gettext(self.locale, "Playlist change failed: {error}")
-                                .replace("{error}", &error.to_string()),
-                        );
+                            _ => gettext(self.locale, "Playlist change failed: {error}")
+                                .replace("{error}", &reason),
+                        };
+                        self.toast_error(message);
                         if let Some(page) = self.playlist_pages.get_mut(&id) {
                             page.optimistic_snapshot = None;
                             page.snapshot_rechecks = 0;
                             page.snapshot_recheck_at = None;
+                            if page.pending_writes > 0 {
+                                page.refresh_after_write = true;
+                                page.items.loading = true;
+                                return;
+                            }
                         }
                         self.load_playlist_items_at(&id, 0);
                         if let Some(page) = self.playlist_pages.get(&id) {
@@ -14200,6 +14289,7 @@ impl App {
 
         self.backend.api(ApiRequest::AddToPlaylist {
             playlist_id,
+            created: false,
             playlist_name,
             uris: items.iter().map(|item| item.uri().to_string()).collect(),
             position,
@@ -33591,7 +33681,7 @@ mod tests {
         assert_eq!(rows(&app), expected);
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "edited".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("first-write".into())),
         });
         let generation = app.playlist_pages["edited"].generation;
@@ -33618,7 +33708,7 @@ mod tests {
         assert_eq!(rows(&app), expected, "one write is still pending");
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "edited".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("second-write".into())),
         });
         app.handle_api(metadata("first-write"));
@@ -35549,7 +35639,12 @@ mod tests {
 
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "changed".into(),
-            message: "Added to Playlist".into(),
+            change: PlaylistChange::Add {
+                name: "Playlist".into(),
+                created: false,
+                requested: 1,
+                confirmed: 1,
+            },
             result: Ok(Some("new".into())),
         });
 
@@ -35677,7 +35772,12 @@ mod tests {
 
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "best".into(),
-            message: "Added to The best music ever".into(),
+            change: PlaylistChange::Add {
+                name: "The best music ever".into(),
+                created: false,
+                requested: 1,
+                confirmed: 1,
+            },
             result: Ok(Some("new".into())),
         });
 
@@ -35752,7 +35852,7 @@ mod tests {
         );
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "best".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("new".into())),
         });
         assert_eq!(
@@ -35887,7 +35987,7 @@ mod tests {
             );
             app.handle_api(ApiResponse::PlaylistItemsChanged {
                 id: "target".into(),
-                message: String::new(),
+                change: PlaylistChange::Reorder,
                 result: Ok(Some("new-snapshot".into())),
             });
             assert_eq!(
@@ -36057,7 +36157,7 @@ mod tests {
         ));
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "target".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("after-paste".into())),
         });
 
@@ -36228,7 +36328,7 @@ mod tests {
         assert!(app.backend.take_playlist_item_requests().is_empty());
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "edited".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Err(crate::api::ApiError::Network("offline".into())),
         });
         let generation = app.playlist_pages["edited"].generation;
@@ -36302,7 +36402,7 @@ mod tests {
         };
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "edited".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("first-write".into())),
         });
         app.handle_api(metadata("first-write", 2));
@@ -36310,7 +36410,7 @@ mod tests {
         assert!(app.backend.take_playlist_item_requests().is_empty());
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "edited".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("second-write".into())),
         });
         app.handle_api(metadata("first-write", 2));
@@ -36580,7 +36680,7 @@ mod tests {
         );
         app.handle_api(ApiResponse::PlaylistItemsChanged {
             id: "best".into(),
-            message: String::new(),
+            change: PlaylistChange::Reorder,
             result: Ok(Some("after".into())),
         });
 
@@ -36907,6 +37007,180 @@ mod tests {
     }
 
     #[test]
+    fn new_playlist_waits_for_the_insert_and_reports_only_confirmed_tracks() {
+        for failed in [false, true] {
+            let mut app = connected_listener();
+            app.locale = Locale::Russian;
+            app.network_reachable = true;
+            app.apply(
+                Action::CreatePlaylist {
+                    name: "Mix".into(),
+                    public: false,
+                    add_uris: (0..101).map(|i| format!("spotify:track:{i}")).collect(),
+                },
+                &egui::Context::default(),
+            );
+            app.handle_api(ApiResponse::PlaylistCreated {
+                add_uris: app.pending_playlist.clone().unwrap(),
+                result: Ok(Playlist {
+                    id: "created".into(),
+                    uri: "spotify:playlist:created".into(),
+                    name: "Mix".into(),
+                    ..Playlist::default()
+                }),
+            });
+            assert!(
+                matches!(app.backend.take_playlist_add_requests().as_slice(),
+                [ApiRequest::AddToPlaylist { created: true, uris, .. }] if uris.len() == 101)
+            );
+            assert!(app.backend.take_playlist_item_requests().is_empty());
+            assert!(app.playlist_pages["created"].items.loading);
+            app.playlist_busy = true; // An unrelated edit started during the insert.
+            app.handle_api(ApiResponse::PlaylistItemsChanged {
+                id: "created".into(),
+                change: PlaylistChange::Add {
+                    name: "Mix".into(),
+                    created: true,
+                    confirmed: if failed { 100 } else { 101 },
+                    requested: 101,
+                },
+                result: if failed {
+                    Err(crate::api::ApiError::QuotaExhausted)
+                } else {
+                    Ok(Some("final".into()))
+                },
+            });
+            assert!(app.playlist_busy);
+            if !failed {
+                let generation = app.playlist_pages["created"].generation;
+                for snapshot in ["empty", "final"] {
+                    assert!(app.backend.take_playlist_item_requests().is_empty());
+                    app.handle_api(ApiResponse::Playlist {
+                        id: "created".into(),
+                        generation,
+                        result: Ok(Playlist {
+                            id: "created".into(),
+                            snapshot_id: Some(snapshot.into()),
+                            ..Default::default()
+                        }),
+                    });
+                }
+            }
+            let page = &app.playlist_pages["created"];
+            assert_eq!(page.pending_writes, 0);
+            assert_eq!(
+                app.backend.take_playlist_item_requests(),
+                [("created".into(), 0, page.generation)]
+            );
+            assert!(app.backend.take_playlist_add_requests().is_empty());
+            let notice = &app.toasts.last().unwrap().message;
+            if failed {
+                assert!(
+                    notice.contains("Плейлист создан.") && notice.contains("100 из 101"),
+                    "{notice}"
+                );
+                assert!(notice.contains("лимит запросов"), "{notice}");
+            } else {
+                assert_eq!(notice, "Добавлено в «Mix»");
+                assert_eq!(
+                    page.playlist.get().unwrap().snapshot_id.as_deref(),
+                    Some("final")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn opening_a_dismissed_save_and_editing_waits_for_both_writes() {
+        for failed in [false, true] {
+            let mut app = connected_listener();
+            app.network_reachable = true;
+            app.library.playlists = Loadable::Loaded(vec![]);
+            let ctx = egui::Context::default();
+            app.apply(
+                Action::CreatePlaylist {
+                    name: "Mix".into(),
+                    public: false,
+                    add_uris: vec!["spotify:track:one".into()],
+                },
+                &ctx,
+            );
+            app.apply(Action::CloseDialog, &ctx);
+            app.handle_api(ApiResponse::PlaylistCreated {
+                add_uris: app.pending_playlist.clone().unwrap(),
+                result: Ok(Playlist {
+                    id: "mix".into(),
+                    uri: "spotify:playlist:mix".into(),
+                    ..Default::default()
+                }),
+            });
+            assert_eq!(app.playlist_pages["mix"].pending_writes, 1);
+            app.open(Page::Playlist("mix".into()));
+            app.add_to_playlist_now(
+                "mix".into(),
+                "Mix".into(),
+                vec![
+                    cached_playlist_row("spotify:track:two")
+                        .playable()
+                        .unwrap()
+                        .clone(),
+                ],
+                None,
+            );
+            assert_eq!(app.playlist_pages["mix"].pending_writes, 2);
+            if !failed {
+                // A library reload can land before the write acknowledgement.
+                app.library.playlists.get_mut().unwrap()[0].items_count =
+                    Some(TrackCount { total: 2 });
+            }
+            app.handle_api(ApiResponse::PlaylistItemsChanged {
+                id: "mix".into(),
+                change: PlaylistChange::Add {
+                    name: "Mix".into(),
+                    created: true,
+                    confirmed: usize::from(!failed),
+                    requested: 1,
+                },
+                result: if failed {
+                    Err(crate::api::ApiError::RateLimited)
+                } else {
+                    Ok(Some("first".into()))
+                },
+            });
+            assert_eq!(
+                app.library.playlists.get().unwrap()[0].track_total(),
+                if failed { 1 } else { 2 }
+            );
+            assert_eq!(app.playlist_pages["mix"].pending_writes, 1);
+            assert!(app.backend.take_playlist_item_requests().is_empty());
+            app.open(Page::Search);
+            app.pick_rows(&Page::Search, "songs", [2].into());
+            app.handle_api(ApiResponse::PlaylistItemsChanged {
+                id: "mix".into(),
+                change: PlaylistChange::Add {
+                    name: "Mix".into(),
+                    created: false,
+                    confirmed: 1,
+                    requested: 1,
+                },
+                result: Ok(Some("second".into())),
+            });
+            let generation = app.playlist_pages["mix"].generation;
+            for _ in 0..4 {
+                assert!(app.backend.take_playlist_item_requests().is_empty());
+                app.handle_api(ApiResponse::Playlist {
+                    id: "mix".into(),
+                    generation,
+                    result: Ok(Playlist::default()),
+                });
+            }
+            assert_eq!(app.backend.take_playlist_item_requests().len(), 1);
+            assert!(matches!(app.selection, Some((Page::Search, _, _))));
+            assert_eq!(app.playlist_pages["mix"].pending_writes, 0);
+        }
+    }
+
+    #[test]
     fn failed_playlist_creation_releases_the_submission_for_retry() {
         let mut app = headless_app();
         app.backend.set_offline(true);
@@ -37103,7 +37377,7 @@ mod tests {
         for (snapshot, saved) in [("first-write", None), ("both-writes", None)] {
             app.handle_api(ApiResponse::PlaylistItemsChanged {
                 id: "mix".into(),
-                message: String::new(),
+                change: PlaylistChange::Reorder,
                 result: Ok(Some(snapshot.into())),
             });
             assert_eq!(app.playlist_pages["mix"].cache_saved_through, saved);

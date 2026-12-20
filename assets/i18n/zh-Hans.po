@@ -1022,6 +1022,22 @@ msgstr "无法更新歌单：{error}"
 msgid "Playlist change failed: {error}"
 msgstr "歌单更改失败：{error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "已添加到“{name}”"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "已从歌单中移除"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "已创建歌单。"
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify 已确认添加 {done} 项，共 {total} 项。请先检查歌单，再尝试重新添加。{error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "已添加到音乐库"

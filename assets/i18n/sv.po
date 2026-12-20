@@ -1040,6 +1040,22 @@ msgstr "Kunde inte uppdatera spellistan: {error}"
 msgid "Playlist change failed: {error}"
 msgstr "Ändringen av spellistan misslyckades: {error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "Tillagt i ”{name}”"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "Borttaget från spellistan"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "Spellistan har skapats."
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify bekräftade {done} av {total}. Kontrollera spellistan innan du lägger till igen. {error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "Tillagt i Ditt bibliotek"

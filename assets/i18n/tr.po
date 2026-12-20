@@ -1042,6 +1042,22 @@ msgstr "Çalma listesi güncellenemedi: {error}"
 msgid "Playlist change failed: {error}"
 msgstr "Çalma listesi değişikliği başarısız oldu: {error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "“{name}” listesine eklendi"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "Çalma listesinden kaldırıldı"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "Çalma listesi oluşturuldu."
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify toplam {total} öğeden {done} tanesini onayladı. Tekrar eklemeden önce çalma listesini kontrol et. {error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "Kitaplığına eklendi"

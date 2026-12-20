@@ -1033,6 +1033,22 @@ msgstr "プレイリストを更新できませんでした：{error}"
 msgid "Playlist change failed: {error}"
 msgstr "プレイリストの変更に失敗しました：{error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "「{name}」に追加しました"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "プレイリストから削除しました"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "プレイリストを作成しました。"
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotifyで{total}件中{done}件の追加を確認しました。再度追加する前にプレイリストを確認してください。{error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "マイライブラリに追加しました"

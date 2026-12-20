@@ -1071,6 +1071,22 @@ msgstr "Не удалось обновить плейлист: {error}"
 msgid "Playlist change failed: {error}"
 msgstr "Не удалось изменить плейлист: {error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "Добавлено в «{name}»"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "Удалено из плейлиста"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "Плейлист создан."
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify подтвердил добавление {done} из {total}. Проверь плейлист перед повтором. {error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "Добавлено в медиатеку"

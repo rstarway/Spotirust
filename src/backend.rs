@@ -293,6 +293,7 @@ pub enum ApiRequest {
         playlist_name: String,
         uris: Vec<String>,
         position: Option<u32>,
+        created: bool,
     },
     RemoveFromPlaylist {
         playlist_id: String,
@@ -476,6 +477,18 @@ impl ApiRequest {
 }
 
 #[derive(Debug)]
+pub enum PlaylistChange {
+    Add {
+        name: String,
+        created: bool,
+        confirmed: usize,
+        requested: usize,
+    },
+    Remove,
+    Reorder,
+}
+
+#[derive(Debug)]
 pub enum ApiResponse {
     Me(ApiResult<User>),
     Devices(ApiResult<Vec<Device>>),
@@ -577,7 +590,7 @@ pub enum ApiResponse {
     },
     PlaylistItemsChanged {
         id: String,
-        message: String,
+        change: PlaylistChange,
         result: ApiResult<Option<String>>,
     },
     PlaylistFollowChanged {
@@ -2021,7 +2034,44 @@ impl PlaylistHeaderLookup {
     }
 }
 
+/// Reserve the write order on the command loop, before spawning tasks.
+/// Only edits to the same playlist wait for one another.
+#[derive(Default)]
+struct PlaylistWrites(BTreeMap<String, tokio::sync::oneshot::Receiver<()>>);
+
+struct PlaylistTurn {
+    previous: Option<tokio::sync::oneshot::Receiver<()>>,
+    finished: tokio::sync::oneshot::Sender<()>,
+}
+
+impl PlaylistWrites {
+    fn reserve(&mut self, id: &str) -> PlaylistTurn {
+        self.0.retain(|_, rx| {
+            matches!(
+                rx.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            )
+        });
+        let (finished, next) = tokio::sync::oneshot::channel();
+        PlaylistTurn {
+            previous: self.0.insert(id.to_owned(), next),
+            finished,
+        }
+    }
+}
+
+impl PlaylistTurn {
+    async fn wait(self) -> tokio::sync::oneshot::Sender<()> {
+        if let Some(previous) = self.previous {
+            let _ = previous.await;
+        }
+        // Dropping the sender releases the next edit, including on sign-out.
+        self.finished
+    }
+}
+
 struct Worker {
+    playlist_writes: PlaylistWrites,
     soloist_output_volume: crate::soloist::OutputVolume,
     soloist: Option<crate::soloist::Handle>,
     soloist_generation: u64,
@@ -2205,6 +2255,7 @@ impl Worker {
             album_type_lookup: AlbumTypeLookup::default(),
             audiobook_lookup: BTreeSet::new(),
             playlist_header_lookup: PlaylistHeaderLookup::default(),
+            playlist_writes: PlaylistWrites::default(),
             radio_waiting: BTreeMap::new(),
             prerelease_waiting: None,
             engine_busy: false,
@@ -2700,13 +2751,21 @@ impl Worker {
                     self.search_tasks.push(task);
                 }
                 Command::SoloistOnly(request, action) => {
-                    self.dispatch_with_route(request, Some(action));
+                    self.dispatch_with_route(request, Some(action), None);
                 }
                 Command::Api(request) => {
                     if let ApiRequest::PlaybackState { seq } = &request {
                         self.connect.poll_sent(*seq, self.cluster_playing());
                     }
-                    self.dispatch(request);
+                    let turn = match &request {
+                        ApiRequest::AddToPlaylist { playlist_id, .. }
+                        | ApiRequest::RemoveFromPlaylist { playlist_id, .. }
+                        | ApiRequest::ReorderPlaylist { playlist_id, .. } => {
+                            Some(self.playlist_writes.reserve(playlist_id))
+                        }
+                        _ => None,
+                    };
+                    self.dispatch_with_route(request, None, turn);
                 }
                 Command::ApiFinished {
                     generation,
@@ -3766,6 +3825,7 @@ impl Worker {
         self.made_for_you = Arc::new(crate::made_for_you::MadeForYou::new(self.http.clone()));
         self.new_releases = Arc::new(crate::new_releases::NewReleases::new(self.http.clone()));
         self.session.send_modify(|generation| *generation += 1);
+        self.playlist_writes = PlaylistWrites::default();
         // Friends' names belong to the account that read them.
         self.friend_names = Arc::default();
         self.connect = Arc::default();
@@ -4929,11 +4989,11 @@ impl Worker {
         }
     }
 
-    fn remove_playlist_rows(&self, playlist_id: String, rows: Vec<session_reads::RemovedRow>) {
+    fn remove_playlist_rows(&mut self, playlist_id: String, rows: Vec<session_reads::RemovedRow>) {
         let answer = |id: String, result: Result<Option<String>, String>| {
             Event::Api(Box::new(ApiResponse::PlaylistItemsChanged {
                 id,
-                message: "Removed from playlist".to_string(),
+                change: PlaylistChange::Remove,
                 result: result.map_err(|message| ApiError::Status { status: 0, message }),
             }))
         };
@@ -4952,7 +5012,13 @@ impl Worker {
         let events = self.events.clone();
         let waker = self.waker.clone();
         let mut cancelled = self.session.subscribe();
+        let turn = self.playlist_writes.reserve(&playlist_id);
         tokio::spawn(async move {
+            let _turn = tokio::select! {
+                biased;
+                _ = cancelled.changed() => return,
+                permit = turn.wait() => permit,
+            };
             let result = tokio::select! {
                 biased;
                 _ = cancelled.changed() => return,
@@ -5328,13 +5394,14 @@ impl Worker {
 
     /// Cancel requests on sign-out and report completion under their original generation.
     fn dispatch(&self, request: ApiRequest) -> tokio::task::AbortHandle {
-        self.dispatch_with_route(request, None)
+        self.dispatch_with_route(request, None, None)
     }
 
     fn dispatch_with_route(
         &self,
         request: ApiRequest,
         soloist_only: Option<RemoteAction>,
+        turn: Option<PlaylistTurn>,
     ) -> tokio::task::AbortHandle {
         let soloist = self
             .soloist
@@ -5367,7 +5434,17 @@ impl Worker {
         let mut session = self.session.subscribe();
         let generation = *session.borrow_and_update();
         tokio::spawn(async move {
+            let _turn = if let Some(turn) = turn {
+                tokio::select! {
+                    biased;
+                    _ = session.changed() => return,
+                    permit = turn.wait() => Some(permit),
+                }
+            } else {
+                None
+            };
             let (response, expired) = tokio::select! {
+                biased;
                 _ = session.changed() => return,
                 result = async {
                     if let Some(soloist) = soloist && let Some(response) = soloist.dispatch(&request).await {
@@ -6190,11 +6267,30 @@ async fn handle(
             playlist_name,
             uris,
             position,
-        } => ApiResponse::PlaylistItemsChanged {
-            result: routed!(add_playlist_items(&playlist_id, &uris, position)),
-            id: playlist_id,
-            message: format!("Added to {playlist_name}"),
-        },
+            created,
+        } => {
+            let (confirmed, result) = match &selected {
+                Ok(client) => {
+                    client
+                        .add_playlist_items(&playlist_id, &uris, position)
+                        .await
+                }
+                Err(error) => (0, Err(error.clone())),
+            };
+            if let Err(ApiError::SignInExpired { api_source }) = &result {
+                expired.set(Some(*api_source));
+            }
+            ApiResponse::PlaylistItemsChanged {
+                id: playlist_id,
+                change: PlaylistChange::Add {
+                    name: playlist_name,
+                    created,
+                    confirmed,
+                    requested: uris.len(),
+                },
+                result,
+            }
+        }
         ApiRequest::RemoveFromPlaylist {
             playlist_id,
             uris,
@@ -6206,7 +6302,7 @@ async fn handle(
                 snapshot_id.as_deref()
             )),
             id: playlist_id,
-            message: "Removed from playlist".to_string(),
+            change: PlaylistChange::Remove,
         },
         ApiRequest::ReorderPlaylist {
             playlist_id,
@@ -6221,7 +6317,7 @@ async fn handle(
                 snapshot_id.as_deref()
             )),
             id: playlist_id,
-            message: String::new(),
+            change: PlaylistChange::Reorder,
         },
         ApiRequest::FollowPlaylist { id, follow } => ApiResponse::PlaylistFollowChanged {
             result: if follow {
@@ -8604,7 +8700,7 @@ mod authorization_tests {
                 flag: false,
                 repeat: String::new(),
             };
-            worker.dispatch_with_route(request, Some(action));
+            worker.dispatch_with_route(request, Some(action), None);
             let command = tokio::time::timeout(Duration::from_secs(2), receiver.recv())
                 .await
                 .unwrap();
@@ -10532,6 +10628,27 @@ mod cover_routing_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn playlist_write_order_is_reserved_before_tasks_start() {
+        let mut writes = PlaylistWrites::default();
+        let first = writes.reserve("mix");
+        let second = writes.reserve("mix");
+        let mut third = Box::pin(writes.reserve("mix").wait());
+        let mut second = Box::pin(second.wait());
+        let short = Duration::from_millis(10);
+        assert!(tokio::time::timeout(short, &mut third).await.is_err());
+        assert!(tokio::time::timeout(short, &mut second).await.is_err());
+        let other = writes.reserve("other");
+        drop(tokio::time::timeout(short, other.wait()).await.unwrap());
+        drop(first.wait().await);
+        let second = tokio::time::timeout(short, second).await.unwrap();
+        assert!(tokio::time::timeout(short, &mut third).await.is_err());
+        drop(second);
+        drop(tokio::time::timeout(short, third).await.unwrap());
+        let _next = writes.reserve("last");
+        assert_eq!(writes.0.len(), 1);
+    }
 
     #[tokio::test]
     async fn soloist_without_a_playback_login_can_still_use_old_spotify_lyrics() {

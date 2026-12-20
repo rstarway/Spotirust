@@ -1030,6 +1030,22 @@ msgstr ""
 msgid "Playlist change failed: {error}"
 msgstr ""
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr ""
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr ""
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr ""
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr ""
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr ""

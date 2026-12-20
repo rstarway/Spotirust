@@ -1045,6 +1045,22 @@ msgstr "Kan de playlist niet bijwerken: {error}"
 msgid "Playlist change failed: {error}"
 msgstr "Playlistwijziging mislukt: {error}"
 
+#: src/app.rs
+msgid "Added to {name}"
+msgstr "Toegevoegd aan ‘{name}’"
+
+#: src/app.rs
+msgid "Removed from playlist"
+msgstr "Verwijderd uit de playlist"
+
+#: src/app.rs
+msgid "Playlist created."
+msgstr "Playlist gemaakt."
+
+#: src/app.rs
+msgid "Spotify confirmed {done} of {total}. Check the playlist before adding again. {error}"
+msgstr "Spotify heeft {done} van de {total} bevestigd. Controleer de playlist voordat je opnieuw nummers toevoegt. {error}"
+
 #: src/app.rs:9488
 msgid "Added to Your Library"
 msgstr "Toegevoegd aan Jouw bibliotheek"
