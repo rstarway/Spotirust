@@ -1,6 +1,7 @@
 //! Opt-in Windows measurements for the packaged player. Never record the
 //! contents of an input event. No samples or extra repaints in normal runs.
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 const CAPACITY: usize = 4096;
@@ -10,6 +11,13 @@ pub(super) struct Timings {
     drew_frame: bool,
     started: Option<(Instant, bool)>,
     previous_input_frame: Option<Instant>,
+    native_dpi: u32,
+    count: usize,
+    by_dpi: BTreeMap<u32, Samples>,
+}
+
+#[derive(Default)]
+struct Samples {
     input_to_output: Vec<u64>,
     consecutive_input_frames: Vec<u64>,
 }
@@ -21,6 +29,17 @@ impl Timings {
     }
 
     pub(super) fn input(&mut self, input: &egui::RawInput) {
+        // Use the OS scale before applying app zoom. A frame on the
+        // previous monitor is not a timing sample for the new one.
+        let dpi = input
+            .viewports
+            .get(&input.viewport_id)
+            .and_then(|viewport| viewport.native_pixels_per_point)
+            .map_or(0, |scale| (96.0 * scale).round() as u32);
+        if dpi != self.native_dpi {
+            self.previous_input_frame = None;
+            self.native_dpi = dpi;
+        }
         let start = Instant::now();
         let active = input.events.iter().any(|e| {
             matches!(
@@ -47,17 +66,30 @@ impl Timings {
             self.previous_input_frame = None;
             return;
         };
-        if self.input_to_output.len() >= CAPACITY {
+        if self.count >= CAPACITY {
             return;
         }
-        self.input_to_output.push(micros(end.duration_since(start)));
+        self.count += 1;
+        let samples = self.by_dpi.entry(self.native_dpi).or_default();
+        samples
+            .input_to_output
+            .push(micros(end.duration_since(start)));
         if let Some(previous) = self.previous_input_frame.replace(end) {
-            self.consecutive_input_frames
+            samples
+                .consecutive_input_frames
                 .push(micros(end.duration_since(previous)));
         }
     }
 
     pub(super) fn report(&mut self) {
+        for (dpi, samples) in &mut self.by_dpi {
+            samples.report(*dpi);
+        }
+    }
+}
+
+impl Samples {
+    fn report(&mut self, dpi: u32) {
         for (name, values) in [
             ("input_to_output", &mut self.input_to_output),
             (
@@ -67,7 +99,7 @@ impl Timings {
         ] {
             if let Some([median, p95, max]) = summary(values) {
                 log::info!(
-                    "window_timing metric={name} count={} median_us={median} p95_us={p95} max_us={max}",
+                    "window_timing metric={name} count={} median_us={median} p95_us={p95} max_us={max} dpi={dpi}",
                     values.len()
                 );
             }
@@ -108,8 +140,31 @@ mod tests {
             probe.started = Some((start, active));
             probe.finish(start + Duration::from_millis(2), drawn);
         }
-        assert_eq!(probe.input_to_output, [2000; 4]);
-        assert_eq!(probe.consecutive_input_frames, [10000]);
+        assert_eq!(probe.by_dpi[&0].input_to_output, [2000; 4]);
+        assert_eq!(probe.by_dpi[&0].consecutive_input_frames, [10000]);
+    }
+
+    #[test]
+    fn native_scale_changes_start_a_new_frame_series() {
+        let mut probe = Timings::default();
+        let mut input = egui::RawInput::default();
+        input
+            .events
+            .push(egui::Event::PointerMoved(egui::Pos2::ZERO));
+        for scale in [1.0, 1.0, 1.5, 1.5, 2.0, 1.0] {
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(scale);
+            probe.input(&input);
+            probe.finish(Instant::now(), true);
+        }
+        for (dpi, frames, pairs) in [(96, 3, 1), (144, 2, 1), (192, 1, 0)] {
+            let samples = &probe.by_dpi[&dpi];
+            assert_eq!(samples.input_to_output.len(), frames);
+            assert_eq!(samples.consecutive_input_frames.len(), pairs);
+        }
     }
 
     #[test]
@@ -120,8 +175,11 @@ mod tests {
             probe.started = Some((start, true));
             probe.finish(start + Duration::from_micros(n as u64), true);
         }
-        assert_eq!(probe.input_to_output.len(), CAPACITY);
-        assert_eq!(probe.consecutive_input_frames.len(), CAPACITY - 1);
+        assert_eq!(probe.by_dpi[&0].input_to_output.len(), CAPACITY);
+        assert_eq!(
+            probe.by_dpi[&0].consecutive_input_frames.len(),
+            CAPACITY - 1
+        );
         assert_eq!(summary(&mut []), None);
         assert_eq!(summary(&mut [3, 1, 2, 500000]), Some([2, 500000, 500000]));
     }

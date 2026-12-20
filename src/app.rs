@@ -461,6 +461,8 @@ pub struct App {
     pub(crate) sidebar_rows: crate::ui::sidebar::RowBuffer,
     /// Keep the panel choices across window recreation, for this session only.
     pub(crate) library_rail: bool,
+    /// Full-width library requested while the columns do not fit.
+    pub(crate) compact_library: bool,
     /// None lets the right panel follow the available width.
     pub(crate) now_playing_open: Option<bool>,
     /// Proxy policy actually handed to network workers. Manual form edits are
@@ -1388,6 +1390,7 @@ impl App {
             mini_open: false,
             sidebar_rows: Default::default(),
             library_rail: false,
+            compact_library: false,
             now_playing_open: None,
             settings_dirty: false,
             last_settings_save: Instant::now(),
@@ -11793,7 +11796,17 @@ impl App {
 
     // ---- navigation ------------------------------------------------------------
 
+    fn dismiss_compact_panel(&mut self) {
+        self.show_queue_panel = false;
+        self.show_lyrics_panel = false;
+        self.show_friends_panel = false;
+        if self.now_playing_open == Some(true) {
+            self.now_playing_open = None;
+        }
+    }
+
     pub fn open(&mut self, page: Page) {
+        self.compact_library = false;
         // Explicit navigation (including a launch link) wins over cold restore.
         if let Some(session) = self.pending_session.as_mut() {
             session.last_page = None;
@@ -14607,12 +14620,21 @@ impl App {
                 | Action::OpenUri(_)
                 | Action::OpenLink(_)
                 | Action::FocusSearch
+                | Action::Search(_)
                 | Action::Back
                 | Action::Forward
                 | Action::SignOut
                 | Action::ToggleWinampWindow
                 | Action::ToggleFriendsPanel
         ) {
+            self.compact_library = false;
+            if !matches!(
+                action,
+                Action::ToggleFriendsPanel | Action::ToggleWinampWindow
+            ) && crate::ui::right_only(ctx)
+            {
+                self.dismiss_compact_panel();
+            }
             // ToggleQueuePanel is deliberately absent: in lyrics fullscreen
             // it flips the queue column instead of leaving the view.
             // These all ask for a window of their own, so a trip from a skin
@@ -15584,6 +15606,12 @@ impl App {
                 self.backend.send(Command::SignOut);
                 self.show_friends_panel = false;
             }
+            Action::ToggleSidebar | Action::ToggleLibraryRail
+                if self.compact_library || !crate::ui::library_fits(self, ctx) =>
+            {
+                self.compact_library = !self.compact_library;
+                ctx.request_repaint();
+            }
             Action::ToggleSidebar => {
                 self.settings.sidebar_visible = !self.settings.sidebar_visible;
                 if !self.settings.sidebar_visible {
@@ -15596,6 +15624,7 @@ impl App {
                 ctx.request_repaint();
             }
             Action::ToggleNowPlayingPanel => {
+                self.compact_library = false;
                 let open =
                     self.lyrics_fullscreen.is_some() || !crate::ui::now_playing::visible(self, ctx);
                 if open && self.now_playing_open == Some(false) {
@@ -15611,6 +15640,7 @@ impl App {
                 ctx.request_repaint();
             }
             Action::ToggleQueuePanel => {
+                self.compact_library = false;
                 self.show_queue_panel = !self.show_queue_panel;
                 if self.show_queue_panel {
                     self.show_lyrics_panel = false;
@@ -15619,6 +15649,7 @@ impl App {
                 }
             }
             Action::ToggleLyricsPanel => {
+                self.compact_library = false;
                 self.leave_lyrics_fullscreen(ctx);
                 self.show_lyrics_panel = !self.show_lyrics_panel;
                 if self.show_lyrics_panel {
@@ -17314,6 +17345,9 @@ impl App {
         if self.settings.winamp_window {
             crate::ui::winamp::show(self, ui);
         } else {
+            if self.compact_library && crate::ui::library_fits(self, ctx) {
+                self.compact_library = false;
+            }
             crate::ui::show(self, ui);
             if needs_sign_in {
                 self.mini_open = false;
@@ -18902,6 +18936,116 @@ pub(crate) mod tests {
         assert!(draw(&mut app).is_empty());
         app.handle_backend_events(vec![Event::NetworkStatus(true)]);
         assert!(draw(&mut app).is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn compact_panels_share_the_page_without_changing_desktop_preferences() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("compact-window");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        app.backend.set_offline(true);
+        app.settings.sidebar_visible = true;
+        app.settings.sidebar_width = 330.0;
+        app.settings.queue_width = 390.0;
+        app.settings.lyrics_width = 415.0;
+        app.show_queue_panel = false;
+        app.now_playing_open = None;
+        let width_of = |name| {
+            egui::containers::panel::PanelState::load(&ctx, crate::ui::root_panel_id(name))
+                .unwrap()
+                .size()
+                .x
+        };
+        draw_panels(&ctx, &mut app, 1600.0);
+        for width in [304.0, 380.0, 400.0, 506.5] {
+            draw_panels(&ctx, &mut app, width);
+            assert_eq!(crate::ui::library_visible(&app, &ctx), width >= 384.0);
+            app.apply(Action::ToggleSidebar, &ctx);
+            draw_panels(&ctx, &mut app, width);
+            assert!(app.compact_library && crate::ui::library_visible(&app, &ctx));
+            assert!((width_of("sidebar") - width).abs() <= 1.0);
+            app.apply(Action::Open(Page::Settings), &ctx);
+            assert!(!app.compact_library);
+            for (action, name) in [
+                (Action::ToggleQueuePanel, "queue-panel"),
+                (Action::ToggleFriendsPanel, "friends-panel"),
+                (Action::ToggleLyricsPanel, "lyrics-panel"),
+                (Action::ToggleNowPlayingPanel, "now-playing-panel"),
+            ] {
+                app.apply(action, &ctx);
+                draw_panels(&ctx, &mut app, width);
+                assert!(
+                    (width_of(name) - width).abs() <= 1.0,
+                    "{name} at {width}: {}",
+                    width_of(name)
+                );
+                app.apply(Action::Open(Page::Home), &ctx);
+                assert!(!app.show_queue_panel && !app.show_friends_panel && !app.show_lyrics_panel);
+                assert!(!crate::ui::now_playing::visible(&app, &ctx));
+            }
+            app.open(Page::Search);
+            app.apply(Action::ToggleQueuePanel, &ctx);
+            assert!(crate::ui::page_obscured(&app, &ctx));
+            app.apply(Action::Search(String::new()), &ctx);
+            assert!(!crate::ui::page_obscured(&app, &ctx));
+            assert!(app.settings.sidebar_visible);
+            assert_eq!(app.settings.sidebar_width, 330.0);
+            assert_eq!(app.settings.queue_width, 390.0);
+            assert_eq!(app.settings.lyrics_width, 415.0);
+        }
+        app.apply(Action::ToggleSidebar, &ctx);
+        draw_panels(&ctx, &mut app, 1600.0);
+        assert!(!app.compact_library);
+        assert_eq!(width_of("sidebar"), 330.0);
+        assert_eq!(width_of("now-playing-panel"), 390.0);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn panel_minimum_tracks_native_dpi_without_multiplying_app_zoom() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("compact-minimum");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        app.show_queue_panel = true;
+        app.settings.sidebar_visible = true;
+        let mut draw = |dpi: f32, width: f32| {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 700.0),
+                )),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .unwrap()
+                .native_pixels_per_point = Some(dpi);
+            let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+            output.textures_delta.clear();
+            output.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .iter()
+                .find_map(|cmd| match cmd {
+                    egui::ViewportCommand::MinInnerSize(size) => {
+                        Some((*size * output.pixels_per_point).round())
+                    }
+                    _ => None,
+                })
+        };
+        let wide = egui::vec2(990.0, 520.0);
+        let small = egui::Vec2::from(crate::window::MAIN_MIN_SIZE);
+        assert_eq!(draw(1.0, 1280.0), Some(wide));
+        assert_eq!(draw(1.0, 1280.0), None);
+        assert_eq!(draw(1.5, 1280.0), Some(wide * 1.5));
+        assert_eq!(draw(1.5, 1280.0), None);
+        ctx.set_zoom_factor(2.5);
+        assert_eq!(draw(1.5, 760.0), Some(small * 1.5));
+        assert_eq!(draw(1.5, 304.0), None);
+        assert_eq!(draw(2.0, 304.0), Some(small * 2.0));
         app.backend.shutdown();
     }
 

@@ -234,6 +234,20 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             app.show_devices = false;
         } else if app.lyrics_fullscreen.is_some() {
             app.actions.push(Action::SetLyricsFullscreen(false));
+        } else if editing_text || egui::Popup::is_any_open(ctx) {
+            // Let the focused control dismiss its own editor or menu.
+        } else if app.compact_library {
+            app.actions.push(Action::ToggleSidebar);
+        } else if super::right_only(ctx) {
+            if app.show_queue_panel {
+                app.actions.push(Action::ToggleQueuePanel);
+            } else if app.show_lyrics_panel {
+                app.actions.push(Action::ToggleLyricsPanel);
+            } else if app.show_friends_panel {
+                app.actions.push(Action::ToggleFriendsPanel);
+            } else if super::now_playing::visible(app, ctx) {
+                app.actions.push(Action::ToggleNowPlayingPanel);
+            }
         }
     }
 }

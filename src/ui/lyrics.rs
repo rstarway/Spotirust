@@ -124,15 +124,14 @@ fn scaled(galley: std::sync::Arc<egui::Galley>, scale: f32) -> std::sync::Arc<eg
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let fit = super::yielding_panel(
+    let fit = super::right_panel_fit(
         ui,
         "lyrics-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=640.0,
         app.settings.lyrics_width,
-        ui.available_width() - super::PAGE_MIN_WIDTH,
     );
     let panel = egui::Panel::right("lyrics-panel")
-        .resizable(true)
+        .resizable(!fit.single)
         .default_size(app.settings.lyrics_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -148,59 +147,61 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
             .inner_margin(Margin::symmetric(12, 12))
             .show(ui, |ui| {
-                super::transition::panel(ui, "lyrics", app.budget);
-                ui.set_min_size(ui.available_size());
-                ui.horizontal(|ui| {
-                    ui.add_space(4.0);
-                    theme::text(
-                        ui,
-                        gettext(app.locale, "Lyrics"),
-                        theme::bold(18.0),
-                        palette.text,
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if theme::icon_button(
+                super::short_panel(ui, "lyrics", |ui| {
+                    super::transition::panel(ui, "lyrics", app.budget);
+                    ui.set_min_size(ui.available_size());
+                    ui.horizontal(|ui| {
+                        ui.add_space(4.0);
+                        theme::text(
                             ui,
-                            Icon::X,
-                            18.0,
-                            palette.secondary,
+                            gettext(app.locale, "Lyrics"),
+                            theme::bold(18.0),
                             palette.text,
-                            &gettext(app.locale, "Close"),
-                        )
-                        .clicked()
-                        {
-                            app.actions.push(Action::ToggleLyricsPanel);
-                        }
-                        if theme::icon_button(
-                            ui,
-                            Icon::Expand,
-                            18.0,
-                            palette.secondary,
-                            palette.text,
-                            &gettext(app.locale, "Full screen lyrics"),
-                        )
-                        .clicked()
-                        {
-                            app.actions.push(Action::SetLyricsFullscreen(true));
-                        }
-                        let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
-                        if loaded
-                            && !app.lyrics_following
-                            && theme::pill_button(
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::icon_button(
                                 ui,
-                                &palette,
-                                &pgettext(app.locale, "lyrics", "Follow"),
-                                false,
+                                Icon::X,
+                                18.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(app.locale, "Close"),
                             )
                             .clicked()
-                        {
-                            app.lyrics_following = true;
-                            app.lyrics_line_shown = None;
-                        }
+                            {
+                                app.actions.push(Action::ToggleLyricsPanel);
+                            }
+                            if theme::icon_button(
+                                ui,
+                                Icon::Expand,
+                                18.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(app.locale, "Full screen lyrics"),
+                            )
+                            .clicked()
+                            {
+                                app.actions.push(Action::SetLyricsFullscreen(true));
+                            }
+                            let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
+                            if loaded
+                                && !app.lyrics_following
+                                && theme::pill_button(
+                                    ui,
+                                    &palette,
+                                    &pgettext(app.locale, "lyrics", "Follow"),
+                                    false,
+                                )
+                                .clicked()
+                            {
+                                app.lyrics_following = true;
+                                app.lyrics_line_shown = None;
+                            }
+                        });
                     });
+                    ui.add_space(8.0);
+                    contents(app, ui);
                 });
-                ui.add_space(8.0);
-                contents(app, ui);
             });
     });
     let current_width = response.response.rect.width();

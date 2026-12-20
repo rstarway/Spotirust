@@ -122,6 +122,17 @@ def visible_run(exe, scales):
                 child.terminate()
 
 
+def check_timings(log, scales):
+    """Require independent UI samples at every scale reported by Windows."""
+    for dpi in sorted(scales):
+        for metric in ("input_to_output", "consecutive_input_frames"):
+            sample = re.search(rf"window_timing metric={metric} count=(\d+) median_us=(\d+) "
+                               rf"p95_us=(\d+) max_us=(\d+) dpi={dpi}\b", log)
+            if not sample or int(sample[1]) < 30:
+                raise RuntimeError(f"Too few active frames for {metric} at {dpi} DPI")
+            print(sample[0])
+
+
 def run(dist, require_mixed, visible):
     verify(dist)
     scales = set()
@@ -150,12 +161,7 @@ def run(dist, require_mixed, visible):
             # A failed run can leave the Windows job closing asynchronously.
             time.sleep(0.65)
         log = (data / "state/spotifast.log").read_text(encoding="utf-8", errors="replace")
-        for metric in ("input_to_output", "consecutive_input_frames"):
-            sample = re.search(rf"window_timing metric={metric} count=(\d+) median_us=(\d+) "
-                               r"p95_us=(\d+) max_us=(\d+)", log)
-            if not sample or int(sample[1]) < 30:
-                raise RuntimeError(f"Too few active frames for {metric}")
-            print(sample[0])
+        check_timings(log, scales)
     if len(scales) < 2:
         print("INCOMPLETE mixed DPI requires two different Windows display scales")
         if require_mixed:

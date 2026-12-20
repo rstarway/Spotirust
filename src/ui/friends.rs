@@ -21,15 +21,14 @@ const CLOSE_GLYPH_INSET: i8 = 6;
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    let fit = super::yielding_panel(
+    let fit = super::right_panel_fit(
         ui,
         "friends-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=560.0,
         app.settings.queue_width,
-        ui.available_width() - super::PAGE_MIN_WIDTH,
     );
     let panel = egui::Panel::right("friends-panel")
-        .resizable(true)
+        .resizable(!fit.single)
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -45,40 +44,42 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
             .inner_margin(Margin::symmetric(12, 12))
             .show(ui, |ui| {
-                super::transition::panel(ui, "friends", app.budget);
-                ui.set_min_size(ui.available_size());
-                let mut close = false;
-                egui::Sides::new().shrink_left().show(
-                    ui,
-                    |ui| {
-                        ui.add_space(4.0);
-                        theme::text(
-                            ui,
-                            gettext(locale, "Listening activity"),
-                            theme::bold(16.0),
-                            palette.text,
-                        );
-                    },
-                    |ui| {
-                        close = theme::icon_button(
-                            ui,
-                            Icon::X,
-                            18.0,
-                            palette.secondary,
-                            palette.text,
-                            &gettext(locale, "Close"),
-                        )
-                        .clicked();
-                    },
-                );
-                if close {
-                    app.actions.push(Action::ToggleFriendsPanel);
-                }
-                ui.add_space(12.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("friends-panel-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| contents(app, ui));
+                super::short_panel(ui, "friends", |ui| {
+                    super::transition::panel(ui, "friends", app.budget);
+                    ui.set_min_size(ui.available_size());
+                    let mut close = false;
+                    egui::Sides::new().shrink_left().show(
+                        ui,
+                        |ui| {
+                            ui.add_space(4.0);
+                            theme::text(
+                                ui,
+                                gettext(locale, "Listening activity"),
+                                theme::bold(16.0),
+                                palette.text,
+                            );
+                        },
+                        |ui| {
+                            close = theme::icon_button(
+                                ui,
+                                Icon::X,
+                                18.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(locale, "Close"),
+                            )
+                            .clicked();
+                        },
+                    );
+                    if close {
+                        app.actions.push(Action::ToggleFriendsPanel);
+                    }
+                    ui.add_space(12.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("friends-panel-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| contents(app, ui));
+                });
             });
     });
     // The Listening activity panel shares the Queue panel's width, so switching

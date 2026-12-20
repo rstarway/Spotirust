@@ -244,6 +244,12 @@ On a signed-in account compare the first ten popular releases to Spotify Desktop
 
 ## Panel layout and animation
 
+At a 760 × 520 window size and 250% app zoom, the content area has at most 304 × 208 logical points. Press Ctrl+B, scroll past the library filters and open a playlist. Check that the selected page appears. Open Queue, Friends, Lyrics and Now Playing one at a time. Each panel should use the page width when it cannot fit beside the page. In a very short window, check that the track, transport and remote-device warning stay visible. Escape should dismiss the panel and restore the seek and volume controls. Focus Search and check that results are visible. Restore the original zoom and verify that the desktop panel widths and library preference are unchanged.
+
+```powershell
+cargo test --locked --no-default-features --features demo-memory --lib -- compact_panels panel_minimum short_library_scroll short_window
+```
+
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.
 
 The ordering tests include a library with 2,048 artists and 2,048 saved albums. Before painting, rows should borrow their sort keys and hold no owned text or image URLs. After painting four selected rows, only those four should have navigation targets. The filtered album and podcast test checks that pinned entries still point to the correct library items after sorting.
@@ -571,7 +577,7 @@ Use the Windows QA Python environment from `qa_mcp.py`. Run
 `python packaging/windows/test-spotirust-displays.py --dist <build-directory> --require-mixed-dpi`.
 The probe verifies the archive, opens a signed-out window on a private Windows desktop, moves it across the connected monitors and returns it to the first one. It posts pointer messages only to that window. It reports per-window DPI, private resident memory and total working set. The strict mode exits with code 2 if all observed displays have the same DPI. Omit the flag for a same-scale diagnostic. Pass `--visible` on a test desktop to repeat the run with a visible, temporary window. In this mode the probe checks the PID and executable before sending input or closing the window.
 
-Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It keeps at most 4,096 samples per window and logs aggregate microseconds on close. `input_to_output` spans egui input processing through the output hook for a drawn frame. `consecutive_input_frames` measures intervals between consecutive drawn frames that both handled input. Neither metric includes a physical input timestamp or display presentation. Use a visible desktop and presentation measurements for those checks.
+Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It keeps at most 4,096 samples per window and logs microsecond summaries for each native DPI on close. A change of Windows scale starts a new frame series. The display probe requires at least 30 samples of each metric at every scale it observed, even after moving back to the original display. Displays with the same scale share a summary. `input_to_output` spans egui input processing through the output hook for a drawn frame. `consecutive_input_frames` measures intervals between consecutive drawn frames that both handled input. Neither metric includes a physical input timestamp or display presentation. Use a visible desktop and presentation measurements for those checks.
 
 ### Installed player on a clean Windows runner
 

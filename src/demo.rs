@@ -5269,6 +5269,74 @@ mod tests {
     }
 
     #[test]
+    fn short_library_scroll_reaches_playlists_and_queue_tracks_at_maximum_zoom() {
+        for locale in [crate::i18n::Locale::Russian, crate::i18n::Locale::English] {
+            for queue in [true, false] {
+                let (ctx, mut app) = accessible_app(if queue {
+                    "short-queue"
+                } else {
+                    "short-library"
+                });
+                app.backend.set_offline(true);
+                app.locale = locale;
+                app.show_queue_panel = queue;
+                app.compact_library = !queue;
+                if !queue {
+                    app.settings.sidebar_grid = false;
+                    let mut item = playlist(1);
+                    item.name = "Reachable playlist".into();
+                    app.settings.pinned_contexts = vec![item.uri.clone()];
+                    app.library.playlists = Loadable::Loaded(vec![item]);
+                }
+                let mut reached = false;
+                for step in 0..55 {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            time: Some(step as f64 / 60.0),
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(304.0, 208.0),
+                            )),
+                            events: vec![
+                                egui::Event::PointerMoved(egui::pos2(150.0, 82.0)),
+                                egui::Event::MouseWheel {
+                                    unit: egui::MouseWheelUnit::Point,
+                                    delta: egui::vec2(0.0, -10.0),
+                                    modifiers: egui::Modifiers::NONE,
+                                    phase: egui::TouchPhase::Move,
+                                    source: egui::MouseWheelSource::Unknown,
+                                },
+                            ],
+                            ..Default::default()
+                        },
+                        |ui| app.frame_ui(ui),
+                    );
+                    out.textures_delta.clear();
+                    let tree = out.platform_output.accesskit_update.unwrap();
+                    if tree.nodes.iter().any(|(_, n)| {
+                        n.label().is_some_and(|label| {
+                            if queue {
+                                label.contains("Otomo")
+                            } else {
+                                label == "Reachable playlist"
+                            }
+                        }) && n.bounds().is_some_and(|b| (b.y0..b.y1).contains(&82.0))
+                    }) {
+                        reached = true;
+                        break;
+                    }
+                }
+                assert!(
+                    reached,
+                    "cannot reach a row at 304x208 (queue={queue}) in {}",
+                    locale.tag()
+                );
+                app.backend.shutdown();
+            }
+        }
+    }
+
+    #[test]
     fn library_rail_keeps_focus_and_restores_its_width_on_keyboard_toggle() {
         use egui::accesskit::{Action as AccessibleAction, Role};
         let (ctx, mut app) = accessible_app("library-rail-toggle");
@@ -6192,6 +6260,36 @@ mod tests {
                         assert!(!field.intersect(caption_rect).is_positive());
                     }
                 }
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn short_window_keeps_the_standalone_panel_header_visible() {
+        let (ctx, mut app) = accessible_app("short-panel-controls");
+        app.backend.set_offline(true);
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        app.show_queue_panel = true;
+        for width in [304.0, 400.0, 512.0] {
+            for height in [208.0, 224.0, 263.0, 264.0, 320.0, 368.0] {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, height),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        crate::ui::topbar::panel(&mut app, ui);
+                        crate::ui::player_bar::show(&mut app, ui);
+                        let room = ui.available_height();
+                        // The panel has up to 28 points of vertical padding.
+                        assert!(room >= 76.0, "{width} × {height}: {room}");
+                    },
+                );
+                out.textures_delta.clear();
             }
         }
         app.backend.shutdown();

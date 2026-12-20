@@ -723,7 +723,7 @@ fn permute<T>(entries: &mut [T], order: &[usize]) {
 }
 
 /// Width of the collapsed icon-only Spotify Library column.
-const COLLAPSED_WIDTH: f32 = 72.0 + theme::SHELL_GAP as f32;
+pub(super) const COLLAPSED_WIDTH: f32 = 72.0 + theme::SHELL_GAP as f32;
 
 /// Both the window minimum and the automatic right panel use this width.
 pub(super) fn minimum_width(app: &App) -> f32 {
@@ -736,13 +736,30 @@ pub(super) fn minimum_width(app: &App) -> f32 {
     }
 }
 
+pub(super) fn room_for_art(ctx: &egui::Context) -> bool {
+    // Reserve room for the filters and a usable list below the toolbar.
+    ctx.content_rect().height()
+        >= theme::top_bar_height()
+            + theme::PLAYER_BAR_HEIGHT
+            + super::player_bar::CONNECT_FOOTER_HEIGHT
+            + 20.0
+            + LIBRARY_CONTROLS
+            + MIN_ART
+            + EXPANDED_ART_GAP
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let collapsed = app.library_rail;
+    let single = app.compact_library && !super::library_fits(app, ui.ctx());
+    let collapsed = !single && (app.library_rail || !super::library_fits(app, ui.ctx()));
     if collapsed || app.settings.sidebar_grid {
         app.sidebar_rows.shifts.finish_frame();
     }
-    let expanded_art = !collapsed && has_expanded_art(app);
+    let expanded_art = !collapsed
+        && !single
+        && room_for_art(ui.ctx())
+        && ui.available_height() >= LIBRARY_CONTROLS + MIN_ART + EXPANDED_ART_GAP + 12.0
+        && has_expanded_art(app);
     let floating_art = app.settings.sidebar_grid && expanded_art;
     let beside = if app.show_queue_panel
         || app.show_lyrics_panel
@@ -773,21 +790,25 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     .inner_margin(Margin::symmetric(8, 12))
                     .show(ui, |ui| {
                         ui.set_min_size(ui.available_size());
-                        collapsed_contents(app, ui);
+                        super::short_panel(ui, "library-icons", |ui| collapsed_contents(app, ui));
                     });
             });
         return;
     }
 
-    let fit = super::yielding_panel(
-        ui,
-        "sidebar",
-        super::SIDEBAR_MIN_WIDTH..=600.0,
-        app.settings.sidebar_width,
-        ui.available_width() - super::PAGE_MIN_WIDTH - beside,
-    );
+    let fit = if single {
+        super::PanelFit::single(ui)
+    } else {
+        super::yielding_panel(
+            ui,
+            "sidebar",
+            super::SIDEBAR_MIN_WIDTH..=600.0,
+            app.settings.sidebar_width,
+            ui.available_width() - super::PAGE_MIN_WIDTH - beside,
+        )
+    };
     let panel = egui::Panel::left("sidebar")
-        .resizable(true)
+        .resizable(!fit.single)
         .default_size(app.settings.sidebar_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -808,7 +829,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 if let Some(rect) = art_rect.filter(|_| !floating_art) {
                     reserve_expanded_art(ui, rect);
                 }
-                contents(app, ui, art_rect.filter(|_| floating_art));
+                // In short windows the wrapped filters and search would
+                // consume the entire viewport. Scroll them with the rows.
+                if ui.available_height() < LIBRARY_CONTROLS && art_rect.is_none() {
+                    library_scroll(ui, "library-with-header", |ui| {
+                        contents(app, ui, None, true)
+                    });
+                } else {
+                    contents(app, ui, art_rect.filter(|_| floating_art), false);
+                }
                 if let Some(rect) = art_rect {
                     if floating_art {
                         paint_grid_art_mask(app, ui, rect);
@@ -1054,7 +1083,8 @@ fn expanded_art_side(ui: &egui::Ui) -> f32 {
     ui.max_rect()
         .width()
         .min(ui.max_rect().height() * 0.45)
-        .max(80.0)
+        .min(ui.max_rect().height() - LIBRARY_CONTROLS - EXPANDED_ART_GAP)
+        .max(MIN_ART)
 }
 
 fn paint_expanded_art(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
@@ -1530,7 +1560,7 @@ fn all_library_rows(
 
 /// Draw Library header, shelf controls, search, and the visible rows.
 /// Playlist ownership and text filters are applied before ordering and pin placement.
-fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
+fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>, scroll_header: bool) {
     let palette = app.palette;
     let locale = app.locale;
 
@@ -1850,350 +1880,365 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
     let context_playing = app.believed_playing();
     let current_page = app.page().clone();
 
-    crate::autoscroll::show(
-        ui,
-        "sidebar-list",
-        egui::ScrollArea::vertical().auto_shrink([false, false]),
-        egui::Vec2b::new(false, true),
-        |ui| {
-            if egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx())
-                || egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx())
-            {
-                super::widgets::scroll_during_drag(ui);
-            }
-            if loading {
-                super::widgets::loading_row(ui, &palette, app.locale);
-            }
-            if let Some(error) = &error {
-                super::widgets::error_row(ui, app, error, None);
-            }
-            if entries.is_empty() && !loading && error.is_none() {
-                ui.add_space(12.0);
-                theme::subtle(
-                    ui,
-                    &palette,
-                    &if needle.is_empty() {
-                        gettext(app.locale, "Nothing here yet.")
-                    } else {
-                        gettext(app.locale, "No matches.")
-                    },
-                );
-            }
-            if app.settings.sidebar_grid {
-                library_grid(
-                    app,
-                    ui,
-                    &mut entries,
-                    filter,
-                    custom_order,
-                    pinned_rows,
-                    grid_art,
-                );
-                if let Some(page) = more_page {
-                    super::widgets::load_more_when_near_end(ui, app, page, true);
-                }
-                ui.add_space(grid_art.map_or(0.0, |rect| ui.max_rect().bottom() - rect.top()));
-                return;
-            }
-
-            let compact = app.settings.sidebar_compact;
-            let row_height = if compact {
-                COMPACT_ROW_HEIGHT
-            } else {
-                DEFAULT_ROW_HEIGHT
-            };
-            // Calculate drop positions from fixed row height because rows shift
-            // before drawing.
-            let list_top = ui.cursor().top();
-            let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
-                ui.clip_rect().contains(*pos) && ui.rect_contains_pointer(ui.clip_rect())
-            });
-            // Tracks may drop on Liked Songs or playlists that take songs
-            // from this account.
-            let dragging_song = egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx());
-            let drop_target = dragging_song
-                .then_some(pointer)
-                .flatten()
-                .map(|pos| ((pos.y - list_top) / row_height).floor())
-                .filter(|row| *row >= 0.0 && *row < entries.len() as f32)
-                .map(|row| row as usize)
-                .filter(|row| entries[*row].liked || entries[*row].editable);
-            // Sidebar entries, including Liked Songs, drop between rows.
-            let reordering = egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx());
-            let reorder_slot = reordering.then_some(pointer).flatten().map(|pos| {
-                (((pos.y - list_top) / row_height).round().max(0.0) as usize).min(entries.len())
-            });
-            let now = ui.input(|i| i.time);
-            let reduced =
-                app.budget == crate::power::Budget::Background || crate::motion::reduced(ui.ctx());
-            super::widgets::virtual_rows(ui, entries.len(), row_height, |ui, index| {
-                entries[index].prepare_visible(app);
-                let entry = &entries[index];
-                let droppable = entry.liked || entry.editable;
-                let drop_hover = drop_target == Some(index);
-                let active = entry.folder.is_none() && entry.page.as_ref() == Some(&current_page);
-                // Liked Songs has no URI of its own here; Spotify plays it
-                // as the account's collection context.
-                let current = entry_is_playing_context(entry, playing_context.as_deref());
-                let playing = context_playing && current;
-                let pinned = pins.iter().any(|key| key == entry.ordering_key(app));
-                let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row_height));
-                let id = ui.scope_id().with((
-                    "library-row",
-                    &entry.uri,
-                    entry.liked,
-                    entry.folder.as_ref().map(|(id, _, _)| id),
-                ));
-                let response = ui.interact(rect, id, Sense::click_and_drag());
-                // Only an intended navigation needs the enlarged placeholder.
-                // Scrolling through rows must not decode every cover twice.
-                if !app.settings.sidebar_compact
-                    && !dragging_song
-                    && !reordering
-                    && (response.hovered() || response.has_focus())
-                    && let Some(image) = &entry.image
-                {
-                    app.softened_covers
-                        .texture(ui.ctx(), app.backend.art(), image);
-                }
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::Role::Button,
-                        ui.is_enabled(),
-                        active,
-                        if let Some((_, collapsed, _)) = &entry.folder {
-                            app.locale.folder_state_label(&entry.name, *collapsed)
-                        } else {
-                            entry.name.clone()
-                        },
-                    )
-                });
-                // Animate rows around the current track or entry drop target.
-                let shift = app.sidebar_rows.shifts.offset(
-                    index,
-                    if let Some(slot) = reorder_slot {
-                        if index < slot { -4.0 } else { 4.0 }
-                    } else {
-                        match drop_target {
-                            Some(target) if index < target => -4.0,
-                            Some(target) if index > target => 4.0,
-                            _ => 0.0,
-                        }
-                    },
-                    now,
-                    reduced,
-                );
-                let rect = rect.translate(vec2(0.0, shift));
-                // Set when the cover play button takes a click, so a double
-                // click on it does not also play from the row.
-                let mut cover_took_click = false;
-                if ui.is_rect_visible(rect) {
-                    if active {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(6), palette.surface);
-                    } else if response.hovered() {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            palette.surface_hover.gamma_multiply(0.6),
-                        );
-                    }
-                    if drop_hover {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            palette.accent.gamma_multiply(0.18),
-                        );
-                        ui.painter().rect_stroke(
-                            rect,
-                            CornerRadius::same(6),
-                            egui::Stroke::new(1.5, palette.accent),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                    let name_color = if playing {
-                        palette.accent
-                    } else {
-                        palette.text
-                    };
-                    let indent = (entry.depth as f32 * 14.0).min((rect.width() - 112.0).max(0.0));
-                    let text_left = if let Some((_, collapsed, _)) = &entry.folder {
-                        let chevron = if *collapsed {
-                            Icon::ChevronRight
-                        } else {
-                            Icon::ChevronDown
-                        };
-                        let left = rect.left() + LIBRARY_ITEM_PADDING + indent;
-                        chevron.image(palette.secondary, 16.0).paint_at(
-                            ui,
-                            Rect::from_center_size(
-                                pos2(left + 8.0, rect.center().y),
-                                Vec2::splat(16.0),
-                            ),
-                        );
-                        Icon::Library.image(palette.secondary, 20.0).paint_at(
-                            ui,
-                            Rect::from_center_size(
-                                pos2(left + 30.0, rect.center().y),
-                                Vec2::splat(20.0),
-                            ),
-                        );
-                        left + 46.0
-                    } else if compact {
-                        rect.left() + LIBRARY_ITEM_PADDING + indent
-                    } else {
-                        let cover_rect = Rect::from_center_size(
-                            pos2(
-                                rect.left() + LIBRARY_ITEM_PADDING + indent + 22.0,
-                                rect.center().y,
-                            ),
-                            Vec2::splat(ROW_ART),
-                        );
-                        if entry.liked {
-                            liked_cover(ui, cover_rect, 6.0);
-                        } else {
-                            super::widgets::paint_cover(
-                                ui,
-                                &palette,
-                                entry.image.as_deref(),
-                                cover_rect,
-                                if entry.round { 22.0 } else { 6.0 },
-                                if entry.round { Icon::User } else { Icon::Music },
-                                Some(app.backend.art()),
-                            );
-                        }
-                        // Hovering the art offers to play right from here.
-                        cover_took_click = cover_play_button(
-                            app, ui, entry, index, cover_rect, &response, current,
-                        );
-                        cover_rect.right() + 12.0
-                    };
-                    // In the full list the pin belongs to the subtitle, leaving
-                    // the trailing edge free for the playing indicator.
-                    let inline_pin = pinned && !compact && !entry.subtitle.is_empty();
-                    let trailing_pin = pinned && !inline_pin;
-                    let text_right = rect.right()
-                        - match (playing, trailing_pin) {
-                            (true, true) => 48.0,
-                            (true, false) | (false, true) => 28.0,
-                            _ => LIBRARY_ITEM_PADDING,
-                        };
-                    let text_rect = Rect::from_min_max(
-                        pos2(text_left, rect.top()),
-                        pos2(text_right, rect.bottom()),
-                    );
-                    let painter = ui.painter().with_clip_rect(text_rect);
-                    let name_font = theme::medium(if compact { 13.5 } else { 14.0 });
-                    if response.hovered()
-                        && ui.rect_contains_pointer(text_rect)
-                        && painter
-                            .layout_no_wrap(entry.name.clone(), name_font.clone(), name_color)
-                            .size()
-                            .x
-                            > text_rect.width().floor()
-                    {
-                        response.clone().on_hover_text(&entry.name);
-                    }
-                    crate::bidi::paint_fitted_line(
-                        &painter,
-                        text_rect,
-                        rect.center().y - if compact { 0.0 } else { 9.0 },
-                        &entry.name,
-                        name_font,
-                        name_color,
-                    );
-                    if !compact {
-                        let mut subtitle = text_rect;
-                        if inline_pin {
-                            let pin = Rect::from_center_size(
-                                pos2(text_left + 6.5, rect.center().y + 10.0),
-                                Vec2::splat(13.0),
-                            );
-                            Icon::Pin.image(palette.accent, 13.0).paint_at(ui, pin);
-                            subtitle.min.x += 17.0;
-                        }
-                        crate::bidi::paint_fitted_line(
-                            &painter,
-                            subtitle,
-                            rect.center().y + 10.0,
-                            &entry.subtitle,
-                            theme::regular(12.5),
-                            palette.secondary,
-                        );
-                    }
-                    if playing {
-                        let icon_rect = Rect::from_center_size(
-                            pos2(rect.right() - 16.0, rect.center().y),
-                            Vec2::splat(16.0),
-                        );
-                        Icon::Volume2
-                            .image(palette.accent, 16.0)
-                            .paint_at(ui, icon_rect);
-                    }
-                    if trailing_pin {
-                        let inset = if playing { 36.0 } else { 16.0 };
-                        let icon_rect = Rect::from_center_size(
-                            pos2(rect.right() - inset, rect.center().y),
-                            Vec2::splat(13.0),
-                        );
-                        Icon::Pin
-                            .image(palette.secondary, 13.0)
-                            .paint_at(ui, icon_rect);
-                    }
-                    // Rows that cannot take the song step back a little.
-                    if dragging_song && !droppable {
-                        ui.painter().rect_filled(
-                            rect,
-                            CornerRadius::same(6),
-                            palette.panel.gamma_multiply(0.5),
-                        );
-                    }
-                }
-                finish_entry_interaction(
-                    app,
-                    ui,
-                    &response,
-                    entry,
-                    cover_took_click,
-                    custom_order,
-                    true,
-                );
-            });
-            if app.sidebar_rows.shifts.finish_frame() {
-                if app.budget == crate::power::Budget::Saver {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_secs_f64(1.0 / 30.0));
+    library_rows(ui, scroll_header, |ui| {
+        if egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx())
+            || egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx())
+        {
+            super::widgets::scroll_during_drag(ui);
+        }
+        if loading {
+            super::widgets::loading_row(ui, &palette, app.locale);
+        }
+        if let Some(error) = &error {
+            super::widgets::error_row(ui, app, error, None);
+        }
+        if entries.is_empty() && !loading && error.is_none() {
+            ui.add_space(12.0);
+            theme::subtle(
+                ui,
+                &palette,
+                &if needle.is_empty() {
+                    gettext(app.locale, "Nothing here yet.")
                 } else {
-                    ui.ctx().request_repaint();
-                }
-            }
-            if let Some(slot) = reorder_slot {
-                // A line in the gap the rows opened, so the eye lands
-                // where the row will.
-                let y = list_top + slot as f32 * row_height;
-                ui.painter().hline(
-                    ui.max_rect().x_range().shrink(6.0),
-                    y,
-                    egui::Stroke::new(2.0, palette.accent),
-                );
-                if ui.input(|input| input.pointer.button_released(egui::PointerButton::Primary))
-                    && let Some(drag) = egui::DragAndDrop::take_payload::<DragEntry>(ui.ctx())
-                {
-                    if filter == Filter::Playlists {
-                        drop_playlist_row(app, &entries, pinned_rows, slot, &drag.uri);
-                    } else {
-                        drop_row(app, &entries, pinned_rows, slot, &drag.uri);
-                    }
-                }
-            }
+                    gettext(app.locale, "No matches.")
+                },
+            );
+        }
+        if app.settings.sidebar_grid {
+            library_grid(
+                app,
+                ui,
+                &mut entries,
+                filter,
+                custom_order,
+                pinned_rows,
+                grid_art,
+            );
             if let Some(page) = more_page {
                 super::widgets::load_more_when_near_end(ui, app, page, true);
             }
-        },
-    );
+            ui.add_space(grid_art.map_or(0.0, |rect| ui.max_rect().bottom() - rect.top()));
+            return;
+        }
+
+        let compact = app.settings.sidebar_compact;
+        let row_height = if compact {
+            COMPACT_ROW_HEIGHT
+        } else {
+            DEFAULT_ROW_HEIGHT
+        };
+        // Calculate drop positions from fixed row height because rows shift
+        // before drawing.
+        let list_top = ui.cursor().top();
+        let pointer = ui.ctx().pointer_latest_pos().filter(|pos| {
+            ui.clip_rect().contains(*pos) && ui.rect_contains_pointer(ui.clip_rect())
+        });
+        // Tracks may drop on Liked Songs or playlists that take songs
+        // from this account.
+        let dragging_song = egui::DragAndDrop::has_payload_of_type::<DragTrack>(ui.ctx());
+        let drop_target = dragging_song
+            .then_some(pointer)
+            .flatten()
+            .map(|pos| ((pos.y - list_top) / row_height).floor())
+            .filter(|row| *row >= 0.0 && *row < entries.len() as f32)
+            .map(|row| row as usize)
+            .filter(|row| entries[*row].liked || entries[*row].editable);
+        // Sidebar entries, including Liked Songs, drop between rows.
+        let reordering = egui::DragAndDrop::has_payload_of_type::<DragEntry>(ui.ctx());
+        let reorder_slot = reordering.then_some(pointer).flatten().map(|pos| {
+            (((pos.y - list_top) / row_height).round().max(0.0) as usize).min(entries.len())
+        });
+        let now = ui.input(|i| i.time);
+        let reduced =
+            app.budget == crate::power::Budget::Background || crate::motion::reduced(ui.ctx());
+        super::widgets::virtual_rows(ui, entries.len(), row_height, |ui, index| {
+            entries[index].prepare_visible(app);
+            let entry = &entries[index];
+            let droppable = entry.liked || entry.editable;
+            let drop_hover = drop_target == Some(index);
+            let active = entry.folder.is_none() && entry.page.as_ref() == Some(&current_page);
+            // Liked Songs has no URI of its own here; Spotify plays it
+            // as the account's collection context.
+            let current = entry_is_playing_context(entry, playing_context.as_deref());
+            let playing = context_playing && current;
+            let pinned = pins.iter().any(|key| key == entry.ordering_key(app));
+            let (_, rect) = ui.allocate_space(vec2(ui.available_width(), row_height));
+            let id = ui.scope_id().with((
+                "library-row",
+                &entry.uri,
+                entry.liked,
+                entry.folder.as_ref().map(|(id, _, _)| id),
+            ));
+            let response = ui.interact(rect, id, Sense::click_and_drag());
+            // Only an intended navigation needs the enlarged placeholder.
+            // Scrolling through rows must not decode every cover twice.
+            if !app.settings.sidebar_compact
+                && !dragging_song
+                && !reordering
+                && (response.hovered() || response.has_focus())
+                && let Some(image) = &entry.image
+            {
+                app.softened_covers
+                    .texture(ui.ctx(), app.backend.art(), image);
+            }
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(
+                    egui::Role::Button,
+                    ui.is_enabled(),
+                    active,
+                    if let Some((_, collapsed, _)) = &entry.folder {
+                        app.locale.folder_state_label(&entry.name, *collapsed)
+                    } else {
+                        entry.name.clone()
+                    },
+                )
+            });
+            // Animate rows around the current track or entry drop target.
+            let shift = app.sidebar_rows.shifts.offset(
+                index,
+                if let Some(slot) = reorder_slot {
+                    if index < slot { -4.0 } else { 4.0 }
+                } else {
+                    match drop_target {
+                        Some(target) if index < target => -4.0,
+                        Some(target) if index > target => 4.0,
+                        _ => 0.0,
+                    }
+                },
+                now,
+                reduced,
+            );
+            let rect = rect.translate(vec2(0.0, shift));
+            // Set when the cover play button takes a click, so a double
+            // click on it does not also play from the row.
+            let mut cover_took_click = false;
+            if ui.is_rect_visible(rect) {
+                if active {
+                    ui.painter()
+                        .rect_filled(rect, CornerRadius::same(6), palette.surface);
+                } else if response.hovered() {
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(6),
+                        palette.surface_hover.gamma_multiply(0.6),
+                    );
+                }
+                if drop_hover {
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(6),
+                        palette.accent.gamma_multiply(0.18),
+                    );
+                    ui.painter().rect_stroke(
+                        rect,
+                        CornerRadius::same(6),
+                        egui::Stroke::new(1.5, palette.accent),
+                        egui::StrokeKind::Inside,
+                    );
+                }
+                let name_color = if playing {
+                    palette.accent
+                } else {
+                    palette.text
+                };
+                let indent = (entry.depth as f32 * 14.0).min((rect.width() - 112.0).max(0.0));
+                let text_left = if let Some((_, collapsed, _)) = &entry.folder {
+                    let chevron = if *collapsed {
+                        Icon::ChevronRight
+                    } else {
+                        Icon::ChevronDown
+                    };
+                    let left = rect.left() + LIBRARY_ITEM_PADDING + indent;
+                    chevron.image(palette.secondary, 16.0).paint_at(
+                        ui,
+                        Rect::from_center_size(
+                            pos2(left + 8.0, rect.center().y),
+                            Vec2::splat(16.0),
+                        ),
+                    );
+                    Icon::Library.image(palette.secondary, 20.0).paint_at(
+                        ui,
+                        Rect::from_center_size(
+                            pos2(left + 30.0, rect.center().y),
+                            Vec2::splat(20.0),
+                        ),
+                    );
+                    left + 46.0
+                } else if compact {
+                    rect.left() + LIBRARY_ITEM_PADDING + indent
+                } else {
+                    let cover_rect = Rect::from_center_size(
+                        pos2(
+                            rect.left() + LIBRARY_ITEM_PADDING + indent + 22.0,
+                            rect.center().y,
+                        ),
+                        Vec2::splat(ROW_ART),
+                    );
+                    if entry.liked {
+                        liked_cover(ui, cover_rect, 6.0);
+                    } else {
+                        super::widgets::paint_cover(
+                            ui,
+                            &palette,
+                            entry.image.as_deref(),
+                            cover_rect,
+                            if entry.round { 22.0 } else { 6.0 },
+                            if entry.round { Icon::User } else { Icon::Music },
+                            Some(app.backend.art()),
+                        );
+                    }
+                    // Hovering the art offers to play right from here.
+                    cover_took_click =
+                        cover_play_button(app, ui, entry, index, cover_rect, &response, current);
+                    cover_rect.right() + 12.0
+                };
+                // In the full list the pin belongs to the subtitle, leaving
+                // the trailing edge free for the playing indicator.
+                let inline_pin = pinned && !compact && !entry.subtitle.is_empty();
+                let trailing_pin = pinned && !inline_pin;
+                let text_right = rect.right()
+                    - match (playing, trailing_pin) {
+                        (true, true) => 48.0,
+                        (true, false) | (false, true) => 28.0,
+                        _ => LIBRARY_ITEM_PADDING,
+                    };
+                let text_rect = Rect::from_min_max(
+                    pos2(text_left, rect.top()),
+                    pos2(text_right, rect.bottom()),
+                );
+                let painter = ui.painter().with_clip_rect(text_rect);
+                let name_font = theme::medium(if compact { 13.5 } else { 14.0 });
+                if response.hovered()
+                    && ui.rect_contains_pointer(text_rect)
+                    && painter
+                        .layout_no_wrap(entry.name.clone(), name_font.clone(), name_color)
+                        .size()
+                        .x
+                        > text_rect.width().floor()
+                {
+                    response.clone().on_hover_text(&entry.name);
+                }
+                crate::bidi::paint_fitted_line(
+                    &painter,
+                    text_rect,
+                    rect.center().y - if compact { 0.0 } else { 9.0 },
+                    &entry.name,
+                    name_font,
+                    name_color,
+                );
+                if !compact {
+                    let mut subtitle = text_rect;
+                    if inline_pin {
+                        let pin = Rect::from_center_size(
+                            pos2(text_left + 6.5, rect.center().y + 10.0),
+                            Vec2::splat(13.0),
+                        );
+                        Icon::Pin.image(palette.accent, 13.0).paint_at(ui, pin);
+                        subtitle.min.x += 17.0;
+                    }
+                    crate::bidi::paint_fitted_line(
+                        &painter,
+                        subtitle,
+                        rect.center().y + 10.0,
+                        &entry.subtitle,
+                        theme::regular(12.5),
+                        palette.secondary,
+                    );
+                }
+                if playing {
+                    let icon_rect = Rect::from_center_size(
+                        pos2(rect.right() - 16.0, rect.center().y),
+                        Vec2::splat(16.0),
+                    );
+                    Icon::Volume2
+                        .image(palette.accent, 16.0)
+                        .paint_at(ui, icon_rect);
+                }
+                if trailing_pin {
+                    let inset = if playing { 36.0 } else { 16.0 };
+                    let icon_rect = Rect::from_center_size(
+                        pos2(rect.right() - inset, rect.center().y),
+                        Vec2::splat(13.0),
+                    );
+                    Icon::Pin
+                        .image(palette.secondary, 13.0)
+                        .paint_at(ui, icon_rect);
+                }
+                // Rows that cannot take the song step back a little.
+                if dragging_song && !droppable {
+                    ui.painter().rect_filled(
+                        rect,
+                        CornerRadius::same(6),
+                        palette.panel.gamma_multiply(0.5),
+                    );
+                }
+            }
+            finish_entry_interaction(
+                app,
+                ui,
+                &response,
+                entry,
+                cover_took_click,
+                custom_order,
+                true,
+            );
+        });
+        if app.sidebar_rows.shifts.finish_frame() {
+            if app.budget == crate::power::Budget::Saver {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(1.0 / 30.0));
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some(slot) = reorder_slot {
+            // A line in the gap the rows opened, so the eye lands
+            // where the row will.
+            let y = list_top + slot as f32 * row_height;
+            ui.painter().hline(
+                ui.max_rect().x_range().shrink(6.0),
+                y,
+                egui::Stroke::new(2.0, palette.accent),
+            );
+            if ui.input(|input| input.pointer.button_released(egui::PointerButton::Primary))
+                && let Some(drag) = egui::DragAndDrop::take_payload::<DragEntry>(ui.ctx())
+            {
+                if filter == Filter::Playlists {
+                    drop_playlist_row(app, &entries, pinned_rows, slot, &drag.uri);
+                } else {
+                    drop_row(app, &entries, pinned_rows, slot, &drag.uri);
+                }
+            }
+        }
+        if let Some(page) = more_page {
+            super::widgets::load_more_when_near_end(ui, app, page, true);
+        }
+    });
     app.sidebar_rows.recycle(entries);
 }
 
+fn library_rows(ui: &mut egui::Ui, scroll_header: bool, rows: impl FnOnce(&mut egui::Ui)) {
+    if scroll_header {
+        rows(ui);
+    } else {
+        library_scroll(ui, "sidebar-list", rows);
+    }
+}
+
+fn library_scroll(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui)) {
+    crate::autoscroll::show(
+        ui,
+        id,
+        egui::ScrollArea::vertical()
+            .min_scrolled_height(0.0)
+            .auto_shrink([false, false]),
+        egui::Vec2b::new(false, true),
+        body,
+    );
+}
+
+const LIBRARY_CONTROLS: f32 = 280.0;
+const MIN_ART: f32 = 80.0;
 const EXPANDED_ART_GAP: f32 = 10.0;
 const LIBRARY_ITEM_PADDING: f32 = 8.0;
 /// The cover of a list row.

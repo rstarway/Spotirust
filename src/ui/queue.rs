@@ -36,15 +36,14 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let fit = super::yielding_panel(
+    let fit = super::right_panel_fit(
         ui,
         "queue-panel",
         theme::SIDE_PANEL_MIN_WIDTH..=560.0,
         app.settings.queue_width,
-        ui.available_width() - super::PAGE_MIN_WIDTH,
     );
     let panel = egui::Panel::right("queue-panel")
-        .resizable(true)
+        .resizable(!fit.single)
         .default_size(app.settings.queue_width)
         .size_range(fit.range.clone())
         .show_separator_line(false)
@@ -55,10 +54,11 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             bottom: 0,
         }));
     let response = panel.show(ui, |ui| {
+        let padding = if ui.available_height() < 120.0 { 4 } else { 12 };
         Frame::new()
             .fill(palette.panel)
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
-            .inner_margin(Margin::symmetric(12, 12))
+            .inner_margin(Margin::symmetric(12, padding))
             .show(ui, |ui| {
                 super::transition::panel(ui, "queue", app.budget);
                 ui.set_min_size(ui.available_size());
@@ -70,7 +70,10 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     // also draws clamped copies of widths chosen elsewhere (the
     // fullscreen column shares this setting below the panel minimum),
     // and those must never overwrite the remembered width.
-    if (width - app.settings.queue_width).abs() > 1.0 && super::panel_dragged(ui, "queue-panel") {
+    if (width - app.settings.queue_width).abs() > 1.0
+        && !fit.single
+        && super::panel_dragged(ui, "queue-panel")
+    {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
     }
@@ -147,6 +150,39 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
 
 /// Both queue columns reserve room for actions before sizing the tabs.
 fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
+    // When a fixed header would leave less than a track, let the tabs
+    // scroll with the songs. One scroll area owns the wheel in both modes.
+    let scroll_tabs = ui.available_height() < 112.0;
+    if !scroll_tabs {
+        tabs(app, ui);
+        ui.add_space(8.0);
+    }
+    crate::autoscroll::show(
+        ui,
+        (scroll_id, scroll_tabs),
+        egui::ScrollArea::vertical()
+            .min_scrolled_height(0.0)
+            .auto_shrink([false, false])
+            .content_margin(egui::Margin {
+                left: 0,
+                right: 12,
+                top: 0,
+                bottom: 0,
+            }),
+        egui::Vec2b::new(false, true),
+        |ui| {
+            if scroll_tabs {
+                tabs(app, ui);
+            }
+            match app.queue_tab {
+                QueueTab::Queue => contents(app, ui, true),
+                QueueTab::Recents => recents_contents(app, ui),
+            }
+        },
+    );
+}
+
+fn tabs(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let tab = app.queue_tab;
     let offer_save = tab == QueueTab::Queue && app.can_save_queue();
@@ -202,7 +238,6 @@ fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
     if save {
         app.actions.push(Action::SaveQueueAsPlaylist);
     }
-    ui.add_space(8.0);
     // Lazy load recents when tab becomes visible.
     if app.queue_tab == QueueTab::Recents
         && !app.recents.loading
@@ -212,24 +247,6 @@ fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
     {
         app.actions.push(Action::LoadMoreRecents);
     }
-    crate::autoscroll::show(
-        ui,
-        scroll_id,
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            // Keep rows and headings clear of the scroll bar.
-            .content_margin(egui::Margin {
-                left: 0,
-                right: 12,
-                top: 0,
-                bottom: 0,
-            }),
-        egui::Vec2b::new(false, true),
-        |ui| match app.queue_tab {
-            QueueTab::Queue => contents(app, ui, true),
-            QueueTab::Recents => recents_contents(app, ui),
-        },
-    );
 }
 
 /// Saves the current and upcoming queue as a playlist.

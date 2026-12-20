@@ -131,8 +131,19 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let compact = ui.available_width()
         < 32.0 + transport_width() + 2.0 * (EXTRAS_BUTTONS + VOLUME_MIN + TRANSPORT_GAP);
     let margin = if compact { 8 } else { 16 };
+    // A standalone panel needs its close button and at least one usable
+    // scroll target. Keep the track, transport and remote-device warning.
+    // The seek and extras row returns as soon as the panel is dismissed.
+    let transport_only = compact
+        && app.lyrics_fullscreen.is_none()
+        && ui.available_height() < theme::PLAYER_BAR_HEIGHT + 96.0
+        && super::page_obscured(app, ui.ctx());
     egui::Panel::bottom("player-bar")
-        .exact_size(theme::PLAYER_BAR_HEIGHT)
+        .exact_size(if transport_only {
+            40.0
+        } else {
+            theme::PLAYER_BAR_HEIGHT
+        })
         .resizable(false)
         .show_separator_line(false)
         .frame(
@@ -178,6 +189,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     egui::Stroke::new(1.0, palette.outline),
                 );
             }
+            if transport_only {
+                let (track, buttons) = compact_controls(rect, rect.center().y);
+                now_playing_block(app, ui, track, now);
+                transport(app, ui, now, buttons);
+                return;
+            }
             let layout = PlayerLayout::new(rect, compact);
             now_playing_block(app, ui, layout.track, now);
             transport(app, ui, now, layout.buttons);
@@ -199,6 +216,16 @@ struct PlayerLayout {
     gap: f32,
 }
 
+fn compact_controls(rect: Rect, y: f32) -> (Rect, egui::Pos2) {
+    let half = transport_width() * 0.5;
+    let buttons = pos2(rect.right() - half, y);
+    let track = Rect::from_min_max(
+        pos2(rect.left(), y - 18.0),
+        pos2(buttons.x - half - 8.0, y + 18.0),
+    );
+    (track, buttons)
+}
+
 impl PlayerLayout {
     fn new(rect: Rect, compact: bool) -> Self {
         let mid = rect.center();
@@ -206,11 +233,7 @@ impl PlayerLayout {
         if compact {
             // Share the first row between metadata and transport. Reserve the
             // second row for seek and volume, even at 250% zoom.
-            let buttons = pos2(rect.right() - half, mid.y - 18.0);
-            let track = Rect::from_min_max(
-                pos2(rect.left(), buttons.y - 18.0),
-                pos2(buttons.x - half - 8.0, buttons.y + 18.0),
-            );
+            let (track, buttons) = compact_controls(rect, mid.y - 18.0);
             let gap = if rect.width() < 400.0 {
                 2.0
             } else {
@@ -627,7 +650,12 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         pos2(cover_rect.right() - 10.0, cover_rect.top() + 10.0),
         Vec2::splat(18.0),
     );
-    let offer_expand = art_available && !app.settings.art_expanded && app.settings.sidebar_visible;
+    let offer_expand = art_available
+        && !app.settings.art_expanded
+        && !app.library_rail
+        && app.settings.sidebar_visible
+        && super::library_fits(app, ui.ctx())
+        && super::sidebar::room_for_art(ui.ctx());
     let over_expand = offer_expand && ui.rect_contains_pointer(expand_rect);
     if cover_response.clicked() && !over_expand {
         if let Some(id) = &now.album_id {

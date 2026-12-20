@@ -116,22 +116,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         player_bar::show(app, ui);
-        if app.settings.sidebar_visible {
-            sidebar::show(app, ui);
-        }
-        if app.show_queue_panel {
-            queue::side_panel(app, ui);
-        } else if app.show_lyrics_panel {
-            lyrics::side_panel(app, ui);
-        } else if app.show_friends_panel {
-            friends::side_panel(app, ui);
-        } else if now_playing::visible(app, ctx) {
-            now_playing::side_panel(app, ui);
-        } else {
-            transition::panel_closed(ctx);
-            now_playing::collapsed_rail(app, ui);
-        }
-        central(app, ui);
+        columns(app, ui);
     }
     keep_room_for_panels(app, ctx);
     devices::popup(app, ctx);
@@ -142,6 +127,93 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
     caption_buttons(ui, &app.palette, app.locale);
     fastframe_titlebar::resize(ui);
+}
+
+/// Below this width the page would have less than 240 points after the
+/// outer gutters and page padding. Give the open panel its own view.
+const COMPACT_PAGE: f32 = 240.0 + 2.0 * (theme::SHELL_GAP as f32 + widgets::PAGE_PADDING);
+
+pub(crate) fn right_only(ctx: &Context) -> bool {
+    ctx.content_rect().width() < COMPACT_PAGE + theme::SIDE_PANEL_MIN_WIDTH
+}
+
+fn has_right_panel(app: &App, ctx: &Context) -> bool {
+    app.show_queue_panel
+        || app.show_lyrics_panel
+        || app.show_friends_panel
+        || now_playing::visible(app, ctx)
+}
+
+pub(crate) fn page_obscured(app: &App, ctx: &Context) -> bool {
+    app.compact_library || (right_only(ctx) && has_right_panel(app, ctx))
+}
+
+fn library_room(app: &App, ctx: &Context) -> f32 {
+    let beside = if has_right_panel(app, ctx) {
+        theme::SIDE_PANEL_MIN_WIDTH
+    } else {
+        0.0
+    };
+    ctx.content_rect().width() - COMPACT_PAGE - beside
+}
+
+pub(crate) fn library_fits(app: &App, ctx: &Context) -> bool {
+    library_room(app, ctx) >= SIDEBAR_MIN_WIDTH
+}
+
+fn rail_fits(app: &App, ctx: &Context) -> bool {
+    library_room(app, ctx) >= sidebar::COLLAPSED_WIDTH
+}
+
+pub(crate) fn library_visible(app: &App, ctx: &Context) -> bool {
+    app.compact_library || (app.settings.sidebar_visible && rail_fits(app, ctx))
+}
+
+fn columns(app: &mut App, ui: &mut egui::Ui) {
+    let ctx = ui.ctx().clone();
+    if app.compact_library {
+        sidebar::show(app, ui);
+        return;
+    }
+    if library_visible(app, &ctx) {
+        sidebar::show(app, ui);
+    }
+    if app.show_queue_panel {
+        queue::side_panel(app, ui);
+    } else if app.show_lyrics_panel {
+        lyrics::side_panel(app, ui);
+    } else if app.show_friends_panel {
+        friends::side_panel(app, ui);
+    } else if now_playing::visible(app, &ctx) {
+        now_playing::side_panel(app, ui);
+    } else {
+        transition::panel_closed(&ctx);
+        now_playing::collapsed_rail(app, ui);
+        central(app, ui);
+        return;
+    }
+    if !right_only(&ctx) {
+        central(app, ui);
+    }
+}
+
+/// The transport and window controls can leave only 40 points at 250%.
+/// Let the header scroll away while keeping a finite inner viewport for
+/// virtualized lists, synced lyrics and the current artwork.
+fn short_panel(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui)) {
+    const MIN: f32 = 152.0;
+    if ui.available_height() >= MIN {
+        body(ui);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .id_salt(("short-panel", id))
+        .min_scrolled_height(0.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_height(MIN);
+            body(ui);
+        });
 }
 
 /// The centre column keeps the 500 points reserved by automatic Now Playing
@@ -171,7 +243,7 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     if crate::window::fixed_size() {
         return;
     }
-    let panels = app.lyrics_fullscreen.is_none();
+    let panels = app.lyrics_fullscreen.is_none() && !right_only(ctx) && !app.compact_library;
     let width = main_min_width(
         if panels {
             sidebar::minimum_width(app)
@@ -187,15 +259,19 @@ fn keep_room_for_panels(app: &App, ctx: &Context) {
     )
     .round();
     let id = Id::unique("main-min-width");
-    let sent = ctx.data(|data| data.get_temp::<f32>(id));
-    // The window starts at MAIN_MIN_SIZE, so there is nothing to send until
-    // the panels need more.
-    if sent.unwrap_or(crate::window::MAIN_MIN_SIZE[0]) != width {
-        ctx.data_mut(|data| data.insert_temp(id, width));
-        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(vec2(
-            width,
-            crate::window::MAIN_MIN_SIZE[1],
-        )));
+    // egui-winit multiplies viewport commands by both native DPI and
+    // app zoom. Keep the system minimum in desktop units across zooms.
+    let zoom = ctx.zoom_factor();
+    let dpi = ctx.pixels_per_point();
+    let size = vec2(width, crate::window::MAIN_MIN_SIZE[1]) / zoom;
+    let physical = (size * dpi).round();
+    let sent = ctx.data(|data| data.get_temp::<egui::Vec2>(id));
+    if sent == Some(physical) {
+        return;
+    }
+    ctx.data_mut(|data| data.insert_temp(id, physical));
+    if sent.is_some() || width > crate::window::MAIN_MIN_SIZE[0] {
+        ctx.send_viewport_cmd(egui::ViewportCommand::MinInnerSize(size));
     }
 }
 
@@ -206,6 +282,31 @@ pub(crate) struct PanelFit {
     /// Whether the room the page needs holds the panel under the width the
     /// person chose for it.
     pub yielding: bool,
+    pub single: bool,
+}
+
+impl PanelFit {
+    fn single(ui: &egui::Ui) -> Self {
+        let width = ui.available_width();
+        Self {
+            range: width..=width,
+            yielding: true,
+            single: true,
+        }
+    }
+}
+
+fn right_panel_fit(
+    ui: &egui::Ui,
+    id: &str,
+    range: std::ops::RangeInclusive<f32>,
+    chosen: f32,
+) -> PanelFit {
+    if right_only(ui.ctx()) {
+        PanelFit::single(ui)
+    } else {
+        yielding_panel(ui, id, range, chosen, ui.available_width() - PAGE_MIN_WIDTH)
+    }
 }
 
 /// `room` is the space left for this panel after reserving the centre column
@@ -237,6 +338,7 @@ pub(crate) fn yielding_panel(
     PanelFit {
         range: min..=max,
         yielding: max < chosen - 0.5,
+        single: false,
     }
 }
 
@@ -250,7 +352,7 @@ pub(crate) fn panel_dragged(ui: &egui::Ui, id: &str) -> bool {
 /// Whether a panel's new width is one the person chose: it moved while not
 /// held back by the page, or by their own drag.
 pub(crate) fn panel_width_chosen(ui: &egui::Ui, id: &str, fit: &PanelFit) -> bool {
-    !fit.yielding || panel_dragged(ui, id)
+    !fit.single && (!fit.yielding || panel_dragged(ui, id))
 }
 
 /// The id of the panel `id` shown in the root `Ui`, as the app shows its

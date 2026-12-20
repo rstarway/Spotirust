@@ -201,7 +201,14 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui) -> bool {
     // At 250% zoom the minimum window can be only 208 points high. Keep
     // room for a content row even with the remote device footer visible.
     let stacked_height = height + SEARCH_ROW_HEIGHT;
-    let reserved = theme::PLAYER_BAR_HEIGHT + super::player_bar::CONNECT_FOOTER_HEIGHT + 56.0;
+    // Give standalone panels enough space for the heading and a row
+    // before using a second header row for navigation.
+    let content = if super::page_obscured(app, ui.ctx()) {
+        152.0
+    } else {
+        56.0
+    };
+    let reserved = theme::PLAYER_BAR_HEIGHT + super::player_bar::CONNECT_FOOTER_HEIGHT + content;
     let (mode, height, caption) =
         if controls.topbar_top == 0.0 && width >= super::TOPBAR_MIN_CONTENT {
             (Header::Inline, height, controls.topbar_width)
@@ -299,7 +306,9 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                             app.actions.push(action);
                         }
                     }
-                    let sidebar = if app.settings.sidebar_visible {
+                    let sidebar = if app.compact_library
+                        || (app.settings.sidebar_visible && super::library_fits(app, ui.ctx()))
+                    {
                         gettext(locale, "Hide sidebar (Ctrl+B)")
                     } else {
                         gettext(locale, "Show sidebar (Ctrl+B)")
@@ -410,7 +419,7 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                 }
             });
             if !compact
-                && !app.settings.sidebar_visible
+                && !super::library_visible(app, ui.ctx())
                 && nav_button(
                     ui,
                     &palette,
@@ -567,7 +576,8 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
             let selected = egui::TextEdit::load_state(ui.ctx(), id)
                 .and_then(|state| state.cursor.char_range())
                 .is_some_and(|range| !range.is_empty());
-            let on_search_page = matches!(app.page(), Page::Search);
+            let on_search_page =
+                matches!(app.page(), Page::Search) && !super::page_obscured(app, ui.ctx());
             let (response, browse_clicked) = super::widgets::global_search_bar(
                 ui,
                 &palette,
@@ -584,7 +594,7 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
             // Clear empties the field and hands it focus in the same frame.
             // Neither should leave the page: only typing a query does.
             let cleared = app.search.query.is_empty() && !was_empty;
-            if response.gained_focus() && !cleared && !matches!(app.page(), Page::Search) {
+            if (response.gained_focus() || response.changed()) && !cleared && !on_search_page {
                 app.actions.push(Action::Open(Page::Search));
             }
             if response.changed() {
@@ -594,9 +604,6 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                     app.actions.push(Action::EndSearchRun);
                 }
                 app.search_field_edited();
-                if !cleared && !matches!(app.page(), Page::Search) {
-                    app.actions.push(Action::Open(Page::Search));
-                }
             }
             if response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                 let query = app.search.query.clone();

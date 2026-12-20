@@ -408,15 +408,9 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         .settings
         .queue_width
         .clamp(*widths.start(), *widths.end());
-    let fit = super::yielding_panel(
-        ui,
-        "now-playing-panel",
-        widths,
-        chosen,
-        ui.available_width() - super::PAGE_MIN_WIDTH,
-    );
+    let fit = super::right_panel_fit(ui, "now-playing-panel", widths, chosen);
     let panel = egui::Panel::right("now-playing-panel")
-        .resizable(true)
+        .resizable(!fit.single)
         .default_size(chosen)
         .size_range(fit.range)
         .show_separator_line(false)
@@ -433,104 +427,111 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .corner_radius(CornerRadius::same(theme::RADIUS))
             .inner_margin(Margin::symmetric(16, 14))
             .show(ui, |ui| {
-                // Keep the column and image sizes fixed while the content enters.
-                let bounds = ui.available_rect_before_wrap();
-                let offset = entry_offset(ui.ctx(), app.budget, panel_width);
-                let budget = if offset > 0.0 {
-                    crate::power::Budget::Saver
-                } else {
-                    app.budget
-                };
-                super::transition::panel(ui, "now_playing", budget);
-                ui.set_min_size(bounds.size());
-                let mut content = ui.new_child(
-                    egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
-                );
-                content.set_clip_rect(ui.clip_rect().intersect(bounds));
-                let ui = &mut content;
+                super::short_panel(ui, "now_playing", |ui| {
+                    // Keep the column and image sizes fixed while the content enters.
+                    let bounds = ui.available_rect_before_wrap();
+                    let offset = entry_offset(ui.ctx(), app.budget, panel_width);
+                    let budget = if offset > 0.0 {
+                        crate::power::Budget::Saver
+                    } else {
+                        app.budget
+                    };
+                    super::transition::panel(ui, "now_playing", budget);
+                    ui.set_min_size(bounds.size());
+                    let mut content = ui.new_child(
+                        egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
+                    );
+                    content.set_clip_rect(ui.clip_rect().intersect(bounds));
+                    let ui = &mut content;
 
-                let reveal_credits = panel_header(app, ui, &now, changed);
-                ui.add_space(14.0);
+                    let reveal_credits = panel_header(app, ui, &now, changed);
+                    ui.add_space(14.0);
 
-                egui::ScrollArea::vertical()
-                    .id_salt("now-playing-view-scroll")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 16.0;
-                        let card_w = ui.available_width().max(180.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("now-playing-view-scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 16.0;
+                            let card_w = ui.available_width().max(180.0);
 
-                        let page = item_page(&now);
-                        let sense = if page.is_some() {
-                            Sense::click()
-                        } else {
-                            Sense::hover()
-                        };
-                        let (art_rect, art_resp) =
-                            ui.allocate_exact_size(Vec2::splat(card_w), sense);
-                        let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
-                        widgets::paint_cover(
-                            ui,
-                            &palette,
-                            art_url,
-                            art_rect,
-                            8.0,
-                            Icon::Music,
-                            Some(app.backend.art()),
-                        );
-                        if let Some(page) = page {
-                            let name = if now.album_name.is_empty() {
-                                &now.title
+                            let page = item_page(&now);
+                            let sense = if page.is_some() {
+                                Sense::click()
                             } else {
-                                &now.album_name
+                                Sense::hover()
                             };
-                            art_resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), name)
-                            });
-                            theme::focus_ring(ui, &art_resp);
-                            if art_resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                app.actions.push(Action::Open(page));
+                            let (art_rect, art_resp) =
+                                ui.allocate_exact_size(Vec2::splat(card_w), sense);
+                            let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
+                            widgets::paint_cover(
+                                ui,
+                                &palette,
+                                art_url,
+                                art_rect,
+                                8.0,
+                                Icon::Music,
+                                Some(app.backend.art()),
+                            );
+                            if let Some(page) = page {
+                                let name = if now.album_name.is_empty() {
+                                    &now.title
+                                } else {
+                                    &now.album_name
+                                };
+                                art_resp.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Link,
+                                        ui.is_enabled(),
+                                        name,
+                                    )
+                                });
+                                theme::focus_ring(ui, &art_resp);
+                                if art_resp
+                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                    .clicked()
+                                {
+                                    app.actions.push(Action::Open(page));
+                                }
                             }
-                        }
 
-                        item_details(app, ui, &now);
+                            item_details(app, ui, &now);
 
-                        if !now.is_episode {
-                            lyrics_preview_card(
-                                app,
-                                ui,
-                                &now.uri,
-                                now.position_ms,
-                                now.duration_ms,
-                            );
-                        }
+                            if !now.is_episode {
+                                lyrics_preview_card(
+                                    app,
+                                    ui,
+                                    &now.uri,
+                                    now.position_ms,
+                                    now.duration_ms,
+                                );
+                            }
 
-                        if let Some(artist_ref) = now.artists.first()
-                            && let Some(artist_id) =
-                                artist_ref.id.as_deref().filter(|id| !id.is_empty())
-                        {
-                            about_artist_card(
-                                app,
-                                ui,
-                                artist_id,
-                                &artist_ref.name,
-                                generation.is_some() && !now.is_episode,
-                            );
-                        }
+                            if let Some(artist_ref) = now.artists.first()
+                                && let Some(artist_id) =
+                                    artist_ref.id.as_deref().filter(|id| !id.is_empty())
+                            {
+                                about_artist_card(
+                                    app,
+                                    ui,
+                                    artist_id,
+                                    &artist_ref.name,
+                                    generation.is_some() && !now.is_episode,
+                                );
+                            }
 
-                        credits_card(app, ui, &now, reveal_credits);
+                            credits_card(app, ui, &now, reveal_credits);
 
-                        next_in_queue_card(app, ui);
+                            next_in_queue_card(app, ui);
 
-                        ui.add_space(8.0);
-                    });
+                            ui.add_space(8.0);
+                        });
+                });
             });
     });
     let width = response.response.rect.width();
     // The Queue can be wider. Only an intentional drag changes its saved width.
     if (width - app.settings.queue_width).abs() > 1.0
+        && !fit.single
         && super::panel_dragged(ui, "now-playing-panel")
     {
         app.settings.queue_width = width;
