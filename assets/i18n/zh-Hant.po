@@ -16,6 +16,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/app.rs
+msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
+msgstr "無法移除部分登入資料。請檢查寫入權限，並在 Spotify 帳戶中撤銷存取權限。"
+
 #: src/ui/artist.rs
 msgid "Popular releases"
 msgstr "熱門發行作品"

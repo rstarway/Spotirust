@@ -1106,6 +1106,28 @@ fn place_skin(source: &std::path::Path, folder: &std::path::Path) -> std::io::Re
     written.map(|()| name)
 }
 
+fn profile_preview(app: &mut App) {
+    let owner = "demo".to_owned();
+    app.open(Page::User(owner.clone()));
+    app.user_names.insert(owner.clone(), Some("Carmine".into()));
+    let mut playlists = PagedList::default();
+    playlists.absorb(
+        0,
+        crate::demo::page(
+            (0..PLAYLISTS.len())
+                .map(playlist)
+                .filter(|p| p.owner.id.as_deref() == Some(&owner) && p.public == Some(true))
+                .collect(),
+        ),
+    );
+    app.profile_page = Some(ProfilePage {
+        owner,
+        playlists,
+        public_total: Some(101),
+        ..Default::default()
+    });
+}
+
 /// Select sample pages and UI states for deterministic, unauthenticated demos.
 /// The By You fixtures cover owned rows and an intentionally unmatched search.
 #[cfg(feature = "demo")]
@@ -1210,29 +1232,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     app.receive_recommendations(Err(error));
                 }
             }
-            "profile-preview" => {
-                let owner = "demo".to_owned();
-                app.open(Page::User(owner.clone()));
-                app.user_names.insert(owner.clone(), Some("Carmine".into()));
-                let mut playlists = PagedList::default();
-                playlists.absorb(
-                    0,
-                    crate::demo::page(
-                        (0..PLAYLISTS.len())
-                            .map(playlist)
-                            .filter(|p| {
-                                p.owner.id.as_deref() == Some(&owner) && p.public == Some(true)
-                            })
-                            .collect(),
-                    ),
-                );
-                app.profile_page = Some(ProfilePage {
-                    owner,
-                    playlists,
-                    public_total: Some(101),
-                    ..Default::default()
-                });
-            }
+            "profile-preview" => profile_preview(app),
             "playlist-banner" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1")
                     && let Some(playlist) = page.playlist.get_mut()
@@ -3833,6 +3833,95 @@ mod tests {
         assert!(next.iter().all(|(s, _)| s != "Short description"));
         let missing = view_frame(&ctx, &mut app, vec![], view);
         assert!(missing.iter().all(|(s, _)| s != label));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn changing_native_dpi_keeps_text_and_artwork_on_the_current_display_scale() {
+        fn check_text(shape: &egui::Shape, scale: f32) -> usize {
+            match shape {
+                egui::Shape::Text(text) => {
+                    assert_eq!(
+                        text.galley.pixels_per_point, scale,
+                        "stale layout for {:?}",
+                        text.galley.job.text,
+                    );
+                    1
+                }
+                egui::Shape::Vec(children) => children.iter().map(|s| check_text(s, scale)).sum(),
+                _ => 0,
+            }
+        }
+
+        let (ctx, mut app) = accessible_app("native-dpi");
+        app.backend.set_offline(true);
+        app.artist_headers
+            .insert(artist(0).uri, image(100)[0].url.clone());
+        let pages = [
+            Page::Home,
+            Page::Artist("art0".into()),
+            Page::Playlist("pl1".into()),
+            Page::Album("alb0".into()),
+            Page::LikedSongs,
+            Page::Search,
+            Page::Queue,
+            Page::Settings,
+            Page::Podcasts,
+            Page::Episodes,
+            Page::User("demo".into()),
+        ];
+        for locale in [crate::i18n::Locale::Russian, crate::i18n::Locale::English] {
+            app.locale = locale;
+            for theme in [egui::Theme::Light, egui::Theme::Dark] {
+                ctx.set_theme(theme);
+                for page in &pages {
+                    if matches!(page, Page::User(_)) {
+                        profile_preview(&mut app);
+                    } else {
+                        app.open(page.clone());
+                    }
+                    let sidebar = app.settings.sidebar_width;
+                    // Keep one live context throughout. A fresh context would
+                    // hide stale text layouts and artwork decisions after a move.
+                    for (scale, width, height) in [
+                        (1.0, 1280.0, 800.0),
+                        (1.25, 1280.0, 800.0),
+                        (1.5, 1024.0, 720.0),
+                        (2.0, 1920.0, 1080.0),
+                        (1.0, 1280.0, 800.0),
+                    ] {
+                        let mut input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(width, height),
+                            )),
+                            ..Default::default()
+                        };
+                        input
+                            .viewports
+                            .entry(egui::ViewportId::ROOT)
+                            .or_default()
+                            .native_pixels_per_point = Some(scale);
+                        let mut out = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                        out.textures_delta.clear();
+                        assert_eq!(out.pixels_per_point, scale);
+                        assert_eq!(app.page(), page);
+                        assert_eq!(
+                            app.art_px(180.0),
+                            crate::api::models::art_target(scale, 180.0)
+                        );
+                        let labels: usize =
+                            out.shapes.iter().map(|s| check_text(&s.shape, scale)).sum();
+                        assert!(labels > 3, "missing labels on {page:?} at {scale}");
+                        let meshes = ctx.tessellate(out.shapes, scale);
+                        assert!(!meshes.is_empty());
+                        assert!(meshes.iter().all(|m| m.clip_rect.is_finite()));
+                        assert_eq!(app.settings.sidebar_width, sidebar, "{page:?} at {scale}");
+                        assert_eq!(app.palette.dark, theme == egui::Theme::Dark);
+                    }
+                }
+            }
+        }
         app.backend.shutdown();
     }
 

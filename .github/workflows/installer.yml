@@ -11,6 +11,10 @@ on:
       - 'packaging/windows/spotirust.iss'
       - 'Cargo.toml'
       - 'src/terminate.rs'
+      - 'src/integration.rs'
+      - 'src/paths.rs'
+      - 'tests/windows_handoff.rs'
+      - 'tests/windows_handoff/**'
       - 'src/updates.rs'
 
 permissions:
@@ -27,6 +31,7 @@ jobs:
     timeout-minutes: 75
     env:
       CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_BUILD_JOBS: '3'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

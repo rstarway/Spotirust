@@ -420,7 +420,9 @@ impl ArtLoader {
             entries.remove(url);
         }
         drop(entries);
-        let _ = std::fs::remove_file(self.inner.cache_path(url));
+        if crate::storage::reject_link(&self.inner.cache_dir).is_ok() {
+            let _ = std::fs::remove_file(self.inner.cache_path(url));
+        }
         self.inner.media().discard(url);
     }
 
@@ -593,12 +595,14 @@ impl ArtLoader {
     }
 
     pub fn clear_disk_cache(&self) -> std::io::Result<u64> {
+        crate::storage::reject_link(&self.inner.cache_dir)?;
         self.inner.media().clear();
         let mut removed = 0;
         for entry in std::fs::read_dir(&self.inner.cache_dir)? {
             let entry = entry?;
             if entry.file_type()?.is_file() {
                 let size = match entry.metadata() {
+                    Ok(metadata) if crate::storage::is_link(&metadata) => continue,
                     Ok(metadata) => metadata.len(),
                     // A concurrent writer may already have renamed its .part file.
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
@@ -1044,18 +1048,24 @@ impl Inner {
         let temporary = self
             .cache_path(url)
             .with_extension(format!("{}-{write}.part", std::process::id()));
-        if std::fs::write(&temporary, payload).is_ok() {
-            Some(temporary)
-        } else {
+        use std::io::Write;
+        crate::storage::reject_link(&self.cache_dir).ok()?;
+        let mut file = std::fs::File::create_new(&temporary).ok()?;
+        if file.write_all(payload).is_err() {
+            drop(file);
             let _ = std::fs::remove_file(&temporary);
-            None
+            return None;
         }
+        Some(temporary)
     }
 
     /// Renames `temporary` into place as `url`'s cache file unless the
     /// artwork was discarded after `discarded` was read. A stale write, or
     /// one that cannot replace the cache file, removes its own file.
     fn publish_cache(&self, url: &str, temporary: &Path, discarded: Arc<()>) {
+        if crate::storage::reject_link(&self.cache_dir).is_err() {
+            return;
+        }
         let path = self.cache_path(url);
         let discards = self.discards.lock().unwrap_or_else(|p| p.into_inner());
         if !discards
@@ -1924,6 +1934,32 @@ mod tests {
             runtime.handle().clone(),
             dir,
         )
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn linked_cache_artwork_does_not_replace_or_discard_external_files() {
+        let root =
+            std::env::temp_dir().join(format!("spotirust-linked-art-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let dir = root.join("art");
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let loader = artwork_test_loader(&runtime, dir.clone());
+        let url = "https://example.invalid/art";
+        let target = root.join("keep");
+        std::fs::create_dir(&target).unwrap();
+        let keep = target.join(loader.inner.cache_path(url).file_name().unwrap());
+        std::fs::write(&keep, b"keep").unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        if crate::storage::link_test_directory(&target, &dir) {
+            assert!(loader.inner.stage_cache(url, b"new").is_none());
+            loader.discard(url);
+            assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// The temporary files cache writes left in `dir`.

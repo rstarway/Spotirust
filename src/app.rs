@@ -3377,6 +3377,10 @@ impl App {
                     result,
                 } => self.handle_proxy_applied(request, config, result),
                 Event::Error(message) => self.toast_error(message),
+                Event::GrantRemovalFailed => self.toast_error(gettext(
+                    self.locale,
+                    "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account.",
+                )),
                 Event::Rootlist { result } => match result {
                     Ok(rootlist) => {
                         let account_id = self.user_id().map(str::to_owned).or_else(|| {
@@ -21036,6 +21040,23 @@ pub(crate) mod tests {
         );
         app.handle_auth(AuthStatus::SignedOut);
         assert_eq!(app.device_history, Default::default());
+    }
+
+    #[test]
+    fn grant_removal_failure_is_visible_once_after_old_notifications_are_cleared() {
+        let mut app = test_app("sign-out-failed-removal");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::Russian;
+        app.toast("Previous listener");
+        app.handle_backend_events(vec![
+            Event::Auth(AuthStatus::SignedOut),
+            Event::GrantRemovalFailed,
+            Event::GrantRemovalFailed,
+        ]);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
+        assert!(app.toasts[0].message.contains("Spotify"));
+        app.backend.shutdown();
     }
 
     #[test]

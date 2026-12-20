@@ -17,6 +17,10 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n == 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 && "
 "(n % 100 < 12 || n % 100 > 14) ? 1 : 2);\n"
 
+#: src/app.rs
+msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
+msgstr "Nie udało się usunąć części danych logowania. Sprawdź uprawnienia do zapisu i cofnij dostęp na koncie Spotify."
+
 #: src/ui/artist.rs
 msgid "Popular releases"
 msgstr "Popularne wydania"

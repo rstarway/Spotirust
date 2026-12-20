@@ -16,6 +16,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: src/app.rs
+msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
+msgstr "Vissa inloggningsuppgifter kunde inte tas bort. Kontrollera skrivbehörigheterna och återkalla åtkomsten i ditt Spotify-konto."
+
 #: src/ui/artist.rs
 msgid "Popular releases"
 msgstr "Populära släpp"

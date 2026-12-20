@@ -89,6 +89,16 @@ cargo test --locked --no-default-features --test windows_handoff -- --ignored --
 
 This opt-in test briefly occupies the normal per-user instance channel. Avoid other launches during the test. Both executables must read the same random marker before either can send a link. Each must then deliver exactly one playlist navigation command for both the URI and router invocation. This checks shared routing without opening the real library or exercising profile migration.
 
+### ZIP profile decision
+
+Keep one Windows profile for the installer and the extracted ZIP in 0.2.0. The archive produced by `build-spotirust.ps1` contains the executable and two license files. It omits the `spotifast-portable.txt` marker. Moving just the ZIP to another PC does not carry the original PC’s profile.
+
+Adding a marker would change more than storage location. In fastframe-dirs 0.19, the first writable launch can copy configuration and state to a sibling folder. The exclusions in `src/paths.rs` cover instance files and selected logs. Local history and account state could travel with the folder. The adoption code in `src/credentials.rs` assigns a separate credential profile. Sign-out in one copy would then leave the other copy signed in. An unwritable folder can fall back to the installed profile. A marked copy can also acquire a separate instance slot and miss links intended for the running player.
+
+The credential tests use a fake store to check adoption, retry after a failed copy, moving the folder and independent sign-out. The installer workflow checks both unmodified packages against the same receiver. It compares a unique status token, then requires exactly one navigation command per playlist URI and HTTPS link. The isolated first-run tests add a marker and empty data folders only inside their disposable fixtures.
+
+For a future separate profile, offer an empty profile by default. Require consent before importing a list of selected settings. Leave history and credentials behind, require a new sign-in, report an unwritable destination before opening any account and define which running instance owns external links. Test interruption, removal, moving the folder and switching accounts before shipping that mode.
+
 ### Optional web routing
 
 On a Windows profile with a supported browser selected for HTTP and HTTPS, set `SPOTIRUST_QA_WEB=1` for the installer lifecycle test. It reads the current browser identifiers. The fixture simulates an active router, checks that removal is refused, then simulates a browser selection and checks independent removal, upgrade and uninstall. The receiver checks the packaged `--route-web` invocation separately from the standard player command.
@@ -310,6 +320,10 @@ Browse 1,000 different cards without activating them and check that closed conte
 On a wide artist page, repeated frames should reuse the liked count. A library append should scan only new rows. In a paused playlist, a visible relative date should request a redraw at the next change of its label. Other controls and playback checks can independently request an earlier frame.
 
 ## Navigation and cache lifetime
+
+Run `cargo test --locked --no-default-features --lib grant_removal_failure` to simulate a blocked sign-out marker and check that one warning survives the account reset.
+
+Run `cargo test --locked --no-default-features --lib linked_cache` in a temporary test environment where symbolic link creation is allowed. The directory tests return early on Windows when the current account lacks that permission. The hard link case runs independently. Fixtures include files outside the cache and assert that clearing, sign-out and partial playlist writes leave them intact.
 
 These focused tests use synthetic data. They do not require a Spotify sign-in, a native window or audio playback.
 
@@ -541,6 +555,14 @@ This covers the updater protocol. Repeat with a published signature, two install
 
 ## Packaged window measurements
 
+Run the following test before moving a live window between monitors.
+
+```powershell
+cargo test --locked --no-default-features --lib changing_native_dpi_keeps_text_and_artwork_on_the_current_display_scale
+```
+
+The test keeps one egui context across 11 populated pages, two languages and two themes. Each page visits 100%, 125%, 150%, 200% and 100% again. It checks text scale, requested artwork size, finite clipping rectangles, the active page and the configured library width. These 220 simulated frames do not exercise Windows monitor events, the display driver or presentation latency.
+
 Use the Windows QA Python environment from `qa_mcp.py`. Run
 `python packaging/windows/test-spotirust-displays.py --dist <build-directory> --require-mixed-dpi`.
 The probe verifies the archive, opens a signed-out window on a private Windows desktop, moves it across the connected monitors and returns it to the first one. It posts pointer messages only to that window. It reports per-window DPI, private resident memory and total working set. The strict mode exits with code 2 if all observed displays have the same DPI. Omit the flag for a same-scale diagnostic. Pass `--visible` on a test desktop to repeat the run with a visible, temporary window. In this mode the probe checks the PID and executable before sending input or closing the window.
@@ -551,7 +573,11 @@ Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It 
 
 The [installer workflow](../.github/workflows/installer.yml) runs on the public repository's main branch when the packaging files, version or updater change. It can also be started manually. It builds a fresh release without default features and checks both package payloads. The Windows job has read-only repository access. It does not publish binaries or use a signing key.
 
-On a disposable hosted image, the job installs the published Beta 2.1 to a custom directory and upgrades it while the old player is closed. Beta 2.1 predates the installer quit event. The job starts the new player with `--start-hidden`, runs Setup again and requires evidence that the file-specific quit signal reached the resident process. It checks the exit code, preferences, installer registration and removal. A hosted desktop might not have an Explorer tray. The job cannot establish tray visibility, account continuity, automatic restart or the integrity of separately built local binaries.
+On a disposable hosted image, the job installs the published Beta 2.1 to a custom directory and upgrades it while the old player is closed. Beta 2.1 predates the installer quit event. The job starts the new player with `--start-hidden`, runs Setup again and requires evidence that the file-specific quit signal reached the resident process. It checks the exit code, preferences, installer registration and removal.
+
+The job seeds a dummy `spotify:` command with an expandable path. Beta 2.1 must leave it untouched. The upgrade explicitly selects the protocol task. Reinstallation must preserve the new handler, and removal must restore the original command and registry type. This tests the per-user registration. It never writes Windows UserChoice or invokes the dummy player.
+
+A hosted desktop might not have an Explorer tray. The job cannot establish tray visibility, account continuity, automatic restart or the integrity of separately built local binaries.
 
 Keep the manual signed-in check on a disposable Windows account. Never run the installed-player script on a working profile.
 

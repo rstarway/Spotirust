@@ -1197,6 +1197,7 @@ pub enum Event {
         palette: Result<Vec<[u8; 3]>, String>,
     },
     Error(String),
+    GrantRemovalFailed,
     /// GitHub answered an update check, or the request failed.
     UpdateChecked {
         manual: bool,
@@ -2672,7 +2673,7 @@ impl Worker {
                     self.stop_soloist().await;
                     self.sign_out();
                     if crate::soloist::forget(&self.dirs).await.is_err() {
-                        self.emit(Event::Error("Could not remove Soloist pairing data. Check the application state directory's permissions.".into()));
+                        self.emit(Event::GrantRemovalFailed);
                     }
                     // The account caches go in command order, so nothing a
                     // sign-in after this stores goes with them. This loop
@@ -3805,12 +3806,18 @@ impl Worker {
 
     fn delete_stored_grant(&self, slot: CredentialSlot) {
         let lease = self.credentials.lease(slot);
-        let notice = self.storage_notice(lease.clone());
+        let events = self.events.clone();
+        let waker = self.waker.clone();
         // Queue deletion before a new browser flow can enqueue a replacement.
         let pending = lease.delete();
         tokio::spawn(async move {
-            if let Err(error) = pending.await {
-                notice(error);
+            if let Err(error) = pending.await
+                && error != crate::credentials::Error::Stale
+                && lease.current()
+            {
+                log::warn!("Could not remove a stored grant: {error:?}");
+                let _ = events.send(Event::GrantRemovalFailed);
+                waker.wake();
             }
         });
     }
@@ -3832,9 +3839,7 @@ impl Worker {
         self.friend_names = Arc::default();
         self.connect = Arc::default();
         self.authorization_attempt += 1;
-        if let Err(error) = self.credentials.revoke_spotify() {
-            self.emit(Event::Error(error.to_string()));
-        }
+        let revocation = self.credentials.revoke_spotify();
         self.restore_pending = [false; 3];
         self.web_tokens = [None, None];
         self.playback_grant = None;
@@ -3863,14 +3868,22 @@ impl Worker {
         self.pending_authorization = None;
         self.api.clear_all();
         self.soloist_session_key = None;
+        // The UI clears the previous listener's notifications on SignedOut.
+        // Publish that reset before any deletion error, including a fast
+        // reply from the credential worker. This command still queues all
+        // deletions before the next authorization can run.
+        self.emit(Event::Playback(LocalPlayback::Unavailable));
+        self.emit(Event::Auth(AuthStatus::SignedOut));
+        if let Err(error) = revocation {
+            log::warn!("Could not revoke stored grants: {error:?}");
+            self.emit(Event::GrantRemovalFailed);
+        }
         for slot in CredentialSlot::SPOTIFY
             .into_iter()
             .chain([CredentialSlot::Soloist])
         {
             self.delete_stored_grant(slot);
         }
-        self.emit(Event::Playback(LocalPlayback::Unavailable));
-        self.emit(Event::Auth(AuthStatus::SignedOut));
     }
 
     // ---- local playback engine -------------------------------------------
@@ -7098,6 +7111,7 @@ async fn read_cached_playlist(path: std::path::PathBuf) -> std::io::Result<Cache
 }
 
 fn read_cached_playlist_file(path: &std::path::Path) -> std::io::Result<CachedPlaylist> {
+    crate::storage::reject_link(path)?;
     let file = std::fs::File::open(path)?;
     // Parse on the file worker without keeping the entire JSON alongside
     // the deserialized playlist. Snapshot/count validation still follows.
@@ -7108,6 +7122,7 @@ async fn read_playlist_cache(path: std::path::PathBuf) -> std::io::Result<(Cache
     tokio::task::spawn_blocking(move || {
         // A writer may have created a row file that its manifest does not yet
         // reference. Hold the account lock through both reading and recovery.
+        check_playlist_directory(&path)?;
         let lock = playlist_cache_lock(&path);
         if let Err(error) = &lock {
             log::warn!("unable to lock playlist cache {}: {error}", path.display());
@@ -7192,39 +7207,77 @@ fn log_cache_removal(path: &std::path::Path, result: std::io::Result<()>) {
     }
 }
 
-/// Removes every account's cached playlist pages. Each account's pages are
-/// emptied under its lock, so a reader never sees half of them; the
-/// unlocked lock file and the directories go after.
+/// Remove flat playlist caches under their account locks. Leave links,
+/// unexpected subdirectories and any account that could not be locked alone.
 fn purge_playlist_caches(root: &std::path::Path) {
-    if let Ok(accounts) = std::fs::read_dir(root) {
-        for account in accounts.flatten() {
-            let dir = account.path();
-            if !dir.is_dir() {
+    // A linked cache or account can point at an unrelated directory. Never
+    // recursively delete the root after a skipped entry or a failed lock.
+    if let Err(error) = crate::storage::reject_link(root) {
+        log_cache_removal(root, Err(error));
+        return;
+    }
+    let accounts = match std::fs::read_dir(root) {
+        Ok(accounts) => accounts,
+        Err(error) => {
+            log_cache_removal(root, Err(error));
+            return;
+        }
+    };
+    for entry in accounts {
+        let account = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                log_cache_removal(root, Err(error));
                 continue;
             }
-            let lock = match playlist_cache_lock(&dir.join(".purge")) {
-                Ok(lock) => lock,
-                Err(error) => {
-                    log::warn!("unable to lock {}: {error}", dir.display());
-                    continue;
-                }
-            };
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                if entry.file_name() == ".playlist-cache.lock" {
-                    continue;
-                }
-                let removed = if path.is_dir() {
-                    std::fs::remove_dir_all(&path)
-                } else {
-                    std::fs::remove_file(&path)
-                };
-                log_cache_removal(&path, removed);
+        };
+        log_cache_removal(&account, purge_playlist_account(&account));
+    }
+    log_cache_removal(root, std::fs::remove_dir(root));
+}
+
+fn purge_playlist_account(dir: &std::path::Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(dir)?;
+    if crate::storage::is_link(&meta) {
+        return Err(std::io::Error::other("playlist account is a link"));
+    }
+    if meta.is_file() {
+        return std::fs::remove_file(dir);
+    }
+    let lock = playlist_cache_lock(&dir.join(".purge"))?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                log_cache_removal(dir, Err(error));
+                continue;
             }
-            drop(lock);
+        };
+        if entry.file_name() == ".playlist-cache.lock" {
+            continue;
+        }
+        let path = entry.path();
+        match entry.metadata() {
+            Ok(meta) if meta.is_file() && !crate::storage::is_link(&meta) => {
+                log_cache_removal(&path, std::fs::remove_file(&path));
+            }
+            Err(error) => log_cache_removal(&path, Err(error)),
+            _ => {}
         }
     }
-    log_cache_removal(root, std::fs::remove_dir_all(root));
+    drop(lock);
+    std::fs::remove_file(dir.join(".playlist-cache.lock"))?;
+    std::fs::remove_dir(dir)
+}
+
+fn check_playlist_directory(path: &std::path::Path) -> std::io::Result<()> {
+    if let Some(account) = path.parent() {
+        if let Some(root) = account.parent() {
+            crate::storage::reject_link(root)?;
+        }
+        crate::storage::reject_link(account)?;
+    }
+    Ok(())
 }
 
 fn playlist_cache_lock(path: &std::path::Path) -> std::io::Result<std::fs::File> {
@@ -7235,6 +7288,7 @@ fn playlist_cache_lock(path: &std::path::Path) -> std::io::Result<std::fs::File>
         )
     })?;
     std::fs::create_dir_all(parent)?;
+    crate::storage::reject_link(&parent.join(".playlist-cache.lock"))?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -7295,7 +7349,9 @@ fn cleanup_unreferenced_playlist_rows(path: &std::path::Path) -> std::io::Result
 }
 
 fn read_playlist_manifest(path: &std::path::Path) -> std::io::Result<PlaylistCacheManifest> {
-    let file = std::fs::File::open(playlist_manifest_path(path))?;
+    let path = playlist_manifest_path(path);
+    crate::storage::reject_link(&path)?;
+    let file = std::fs::File::open(path)?;
     let manifest: PlaylistCacheManifest =
         serde_json::from_reader(std::io::BufReader::new(file)).map_err(std::io::Error::other)?;
     if manifest.version != 2
@@ -7312,11 +7368,51 @@ fn read_playlist_manifest(path: &std::path::Path) -> std::io::Result<PlaylistCac
     Ok(manifest)
 }
 
+/// Validate the opened row file before an interrupted append can truncate
+/// unpublished bytes. A second hard link would expose another file to writes.
+fn open_playlist_rows(path: &std::path::Path, write: bool) -> std::io::Result<std::fs::File> {
+    crate::storage::reject_link(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(write);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || crate::storage::is_link(&meta) {
+        return Err(std::io::Error::other("expected regular playlist data"));
+    }
+    if write {
+        #[cfg(unix)]
+        let links = std::os::unix::fs::MetadataExt::nlink(&meta);
+        #[cfg(windows)]
+        let links = {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Storage::FileSystem::{
+                BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle,
+            };
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            // SAFETY: file owns the handle and info is writable throughout this call.
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            info.nNumberOfLinks
+        };
+        #[cfg(any(unix, windows))]
+        if links != 1 {
+            return Err(std::io::Error::other("playlist data has multiple links"));
+        }
+    }
+    Ok(file)
+}
+
 fn read_incremental_playlist_cache_file(path: &std::path::Path) -> std::io::Result<CachedPlaylist> {
     use std::io::Read;
 
     let manifest = read_playlist_manifest(path)?;
-    let file = std::fs::File::open(playlist_data_path(path, manifest.data_file))?;
+    let file = open_playlist_rows(&playlist_data_path(path, manifest.data_file), false)?;
     if file.metadata()?.len() < manifest.bytes {
         return Err(std::io::Error::new(
             std::io::ErrorKind::UnexpectedEof,
@@ -7425,9 +7521,7 @@ fn write_incremental_playlist_cache_file(
     if next_offset.is_some_and(|offset| offset > total) {
         return Err(Error::new(ErrorKind::InvalidInput, "offset exceeds total"));
     }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    check_playlist_directory(path)?;
     let _lock = playlist_cache_lock(path)?;
     match rows {
         PlaylistCacheRows::Replace(items) => {
@@ -7489,10 +7583,7 @@ fn write_incremental_playlist_cache_file(
                 .filter(|count| *count <= total)
                 .ok_or_else(|| Error::new(ErrorKind::InvalidInput, "rows exceed total"))?;
             let data_path = playlist_data_path(path, manifest.data_file);
-            let mut file = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(data_path)?;
+            let mut file = open_playlist_rows(&data_path, true)?;
             if file.metadata()?.len() < manifest.bytes {
                 return Err(Error::new(ErrorKind::UnexpectedEof, "truncated cache data"));
             }
@@ -7827,6 +7918,48 @@ mod playlist_cache_tests {
             assert_eq!(cached.next_offset, Some(3));
             assert_eq!(appendable, incremental);
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn linked_cache_rows_cannot_truncate_an_unrelated_file_on_append() {
+        let root = std::env::temp_dir().join(format!(
+            "spotirust-linked-rows-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("cache/playlist.json");
+        write_incremental_playlist_cache_file(
+            &path,
+            "same".into(),
+            PlaylistCacheRows::Replace(Vec::new()),
+            2,
+            Some(1),
+        )
+        .unwrap();
+        let initial = read_playlist_manifest(&path).unwrap();
+        let data = playlist_data_path(&path, initial.data_file);
+        let keep = root.join("unrelated");
+        let bytes = b"unrelated data that must not be truncated";
+        std::fs::write(&keep, bytes).unwrap();
+        std::fs::remove_file(&data).unwrap();
+        std::fs::hard_link(&keep, &data).unwrap();
+        let result = write_incremental_playlist_cache_file(
+            &path,
+            "same".into(),
+            PlaylistCacheRows::Append {
+                previous_rows: 0,
+                previous_offset: 1,
+                items: vec![PlaylistItem::default()],
+            },
+            2,
+            None,
+        );
+        assert!(result.unwrap_err().to_string().contains("multiple links"));
+        assert_eq!(std::fs::read(&keep).unwrap(), bytes);
+        assert_eq!(read_playlist_manifest(&path).unwrap().rows, 0);
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -8314,6 +8447,46 @@ mod authorization_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn linked_cache_never_purges_another_directory_on_sign_out() {
+        let (_runtime, worker, _events) = worker("linked-cache");
+        let dirs = &worker.dirs;
+        let root = dirs.cache.parent().unwrap().to_path_buf();
+        let unrelated = root.join("unrelated");
+        let playlists = dirs.playlist_cache_dir();
+        std::fs::create_dir_all(unrelated.join("sub")).unwrap();
+        std::fs::create_dir_all(&dirs.cache).unwrap();
+        let keep = unrelated.join("sub/keep.json");
+        std::fs::write(&keep, b"keep").unwrap();
+        if !crate::storage::link_test_directory(&unrelated, &playlists) {
+            std::fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        purge_playlist_caches(&playlists);
+        assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
+        assert!(check_playlist_directory(&playlists.join("sub/new.json")).is_err());
+        #[cfg(windows)]
+        std::fs::remove_dir(&playlists).unwrap();
+        #[cfg(unix)]
+        std::fs::remove_file(&playlists).unwrap();
+
+        let normal = dirs.account_playlist_cache_dir("alice");
+        let linked = dirs.account_playlist_cache_dir("bob");
+        std::fs::create_dir_all(&normal).unwrap();
+        std::fs::write(normal.join("mix.json"), b"cache").unwrap();
+        assert!(crate::storage::link_test_directory(
+            &unrelated.join("sub"),
+            &linked
+        ));
+        assert!(check_playlist_directory(&linked.join("new.json")).is_err());
+        purge_playlist_caches(&playlists);
+        assert!(!normal.exists());
+        assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
+        assert!(!unrelated.join("sub/.playlist-cache.lock").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Signing out removes every account's cached library: playlist pages,
     /// the playlist list, Home and Liked Songs. A playlist page still being
     /// written when it happens is removed with the rest, not left behind.
@@ -8771,6 +8944,32 @@ mod authorization_tests {
             crate::app::percent_to_volume(5)
         );
         assert!(worker.heard.is_none());
+    }
+
+    #[test]
+    fn grant_removal_failure_follows_the_sign_out_reset() {
+        let (runtime, mut worker, events) = worker("sign-out-revocation");
+        let _entered = runtime.enter();
+        // A regular file where the marker directory belongs makes the
+        // failure deterministic even when tests run with elevated rights.
+        std::fs::create_dir_all(&worker.dirs.state).unwrap();
+        let blocker = worker.dirs.state.join("credential-storage");
+        std::fs::write(&blocker, b"preserve").unwrap();
+        worker.signed_in = true;
+        worker.sign_out();
+        let mut sequence = events.try_iter().filter(|event| {
+            matches!(
+                event,
+                Event::Auth(AuthStatus::SignedOut) | Event::GrantRemovalFailed
+            )
+        });
+        assert!(matches!(
+            sequence.next(),
+            Some(Event::Auth(AuthStatus::SignedOut))
+        ));
+        assert!(matches!(sequence.next(), Some(Event::GrantRemovalFailed)));
+        assert_eq!(std::fs::read(&blocker).unwrap(), b"preserve");
+        std::fs::remove_file(blocker).unwrap();
     }
 
     #[test]

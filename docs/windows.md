@@ -77,6 +77,10 @@ Spotirust keeps up to 500 local plays per Spotify account. Signing out clears th
 3. Choose **Settings → Account → Sign out**. Spotirust requests removal of saved Spotify access and cached library, playlist, Home and Liked Songs data. Your browser may still be signed in to Spotify.
 4. To revoke access at Spotify as well, open the [Spotify Apps page](https://www.spotify.com/account/apps/) and choose **Remove Access** for the registration you used. If you created the registration, look for the name you gave it. See [Spotify's instructions](https://support.spotify.com/us/article/spotify-on-other-apps/).
 
+If Spotirust reports that it could not remove sign-in data, check that your Windows account can write to the app’s state directory. Revoke the registration on the Spotify Apps page and retry sign-out after restoring access.
+
+Avoid redirecting cache folders through Windows junctions or symbolic links. Cleanup skips linked cache directories and can leave files behind if an account folder is locked. The playlist cache also refuses to append to files shared through hard links.
+
 Signing out does not erase the entire Windows profile. Settings, logs and caches can remain. Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. Removing access at Spotify does not delete local files.
 
 Older builds used a shared `history.json` with no account identifier. Spotirust leaves this file in place and does not import it. **Clear history** does not change it. If you used an older build, keep a backup before removing that file from the state directory.

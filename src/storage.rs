@@ -102,6 +102,29 @@ impl Usage {
     }
 }
 
+/// Directory junctions and other reparse points can redirect a Windows
+/// cache operation even when the file type is not a symbolic link.
+pub(crate) fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    metadata.is_symlink()
+}
+
+/// Missing components are fine for a new cache. Other metadata errors must
+/// stop cleanup before it opens a directory or creates an account lock.
+pub(crate) fn reject_link(path: &Path) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if is_link(&meta) => Err(io::Error::other("cache path is a link")),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Sum regular file lengths, without following links or counting directory
 /// metadata. Missing files are empty; an unreadable entry makes the size
 /// unavailable rather than presenting an incomplete sum as a total.
@@ -114,6 +137,9 @@ fn measure(path: &Path, recursive: bool) -> io::Result<u64> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
+        if is_link(&metadata) {
+            continue;
+        }
         if metadata.is_file() {
             total = total
                 .checked_add(metadata.len())
@@ -168,7 +194,7 @@ pub(crate) fn clear_audio(
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(failed(&path, &error)),
         };
-        if metadata.is_symlink() {
+        if is_link(&metadata) {
             if path == root {
                 return Err(ClearAudioError::FolderIsLink);
             }
@@ -245,6 +271,25 @@ pub(crate) fn format_bytes(bytes: u64) -> String {
     format!("{value:.1} {}", units[unit])
 }
 
+#[cfg(all(test, any(windows, unix)))]
+pub(crate) fn link_test_directory(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let result = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let result = std::os::windows::fs::symlink_dir(target, link);
+    // Windows without developer mode may require a privilege the runner lacks.
+    #[cfg(windows)]
+    if result
+        .as_ref()
+        .is_err_and(|e| e.raw_os_error() == Some(1314))
+    {
+        eprintln!("Windows directory link privilege unavailable");
+        return false;
+    }
+    result.unwrap();
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +315,32 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn linked_cache_is_not_measured_or_cleared() {
+        let dir = TestDir::new();
+        let outside = dir.path().join("keep");
+        let link = dir.path().join("cache");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), b"keep").unwrap();
+        if !link_test_directory(&outside, &link) {
+            return;
+        }
+        assert_eq!(measure(&link, true).unwrap(), 0);
+        assert_eq!(clear_audio(&link, None), Err(ClearAudioError::FolderIsLink));
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let art = crate::images::ArtLoader::new(
+            crate::http::plain_builder().no_proxy().build().unwrap(),
+            rt.handle().clone(),
+            link,
+        );
+        assert!(art.clear_disk_cache().is_err());
+        assert_eq!(std::fs::read(outside.join("keep.txt")).unwrap(), b"keep");
     }
 
     #[test]

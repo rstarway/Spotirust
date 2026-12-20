@@ -15,7 +15,7 @@
 
 ## Road to 0.2.0
 
-The source version is **0.2.0-alpha.2**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+The source version is **0.2.0-alpha.3**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
@@ -146,7 +146,7 @@ Repeat these checks on the release candidate.
 - [x] Resolve short share links on explicit navigation, strip tracking parameters and ignore late answers after another request, navigation or sign-out. Verify one public Spotify redirect chain and HTML destination.
 - [ ] Check browser prompts and more public short links, including direct `spoti.fi` redirects. Verify both accepting and declining the external app prompt.
 - [x] Verify that the installed and extracted executables share a [single Windows receiver](docs/testing.md#installed-and-extracted-copies) and both deliver playlist links without playback commands.
-- [ ] Review profile migration before enabling a separate data folder for ZIP installations.
+- [x] [Review ZIP profile migration](docs/testing.md#zip-profile-decision). Keep the shared Windows profile in 0.2.0 and require explicit consent before any future import.
 - [x] Offer link handling after sign-in. Explain what changes, let users decline and allow changes later in Settings. Keep startup independent.
 - [x] Verify an HTTPS playlist from Discord in the foreground and from the tray on Windows with Store Spotify installed. See [Store app handoff](docs/testing.md#store-app-handoff).
 - [ ] Test playlist links from Discord with Spotirust closed. Cover both `spotify:` and `https://open.spotify.com/playlist/…`. Open the page in a single instance without starting playback. Test both the normal browser path and the optional Spotirust Links router without an extension.
