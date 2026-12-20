@@ -17852,16 +17852,13 @@ fn engine_error_text(locale: Locale, error: &str) -> String {
 }
 
 fn friendly_page_error(locale: Locale, error: &crate::api::ApiError) -> String {
-    if error.is_network() {
-        return gettext(locale, "Network connection error. Check your connection.").into_owned();
-    }
     match error.status() {
         Some(403) | Some(404) => gettext(
             locale,
             "Spotify doesn't make this playlist's songs available to third-party apps.",
         )
         .into_owned(),
-        _ => error.to_string(),
+        _ => friendly_api_error(locale, error),
     }
 }
 
@@ -43789,6 +43786,30 @@ mod tests {
         app.sync_power(&ctx);
         assert!(app.playback_activity.is_none());
         assert!(app.keep_awake.is_none(), "a paused computer may sleep");
+    }
+
+    #[test]
+    fn playlist_limits_use_localized_messages_and_keep_access_errors_distinct() {
+        use crate::api::ApiError;
+        for error in [
+            ApiError::RateLimited,
+            ApiError::CoolingDown(Instant::now()),
+            ApiError::QuotaExhausted,
+        ] {
+            for locale in [Locale::Russian, Locale::English] {
+                assert_eq!(
+                    friendly_page_error(locale, &error),
+                    friendly_api_error(locale, &error)
+                );
+            }
+        }
+        for status in [403, 404] {
+            let error = ApiError::Status {
+                status,
+                message: "private details".into(),
+            };
+            assert!(friendly_page_error(Locale::English, &error).contains("third-party"));
+        }
     }
 
     #[test]

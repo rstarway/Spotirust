@@ -1257,14 +1257,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     list.revision = list.revision.wrapping_add(1);
                 }
             }
-            "artist-limited" => {
-                // Keep the backend offline and exercise the visible retry state.
+            state @ ("artist-limited" | "artist-error") => {
+                // Keep the transport offline. Render the automatic retry or a
+                // localized connection failure with an actionable retry button.
                 app.offline = false;
                 app.network_reachable = true;
                 if let Some(page) = app.artist_pages.get_mut("art0") {
-                    page.artist = Loadable::Failed(String::new());
-                    page.header_retry_at =
-                        Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+                    page.artist = Loadable::Failed("connection closed".into());
+                    page.header_retry_at = (state == "artist-limited")
+                        .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
                 }
             }
             "artist-banner" => {
@@ -9821,6 +9822,63 @@ mod tests {
             })
             .count();
         assert_eq!(skeletons, 4, "one per loading shelf");
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn page_errors_keep_the_whole_retry_button_in_narrow_columns() {
+        use crate::i18n::{Locale, gettext};
+
+        fn view(app: &mut App, ui: &mut egui::Ui) {
+            let message = if app.locale == Locale::Russian {
+                "Spotify временно ограничил запросы. Попробуй позже."
+            } else {
+                "Spotify has temporarily limited requests. Try again later."
+            };
+            let bounds = ui.available_rect_before_wrap();
+            let row = ui.scope(|ui| {
+                crate::ui::widgets::error_row(ui, app, message, Some(Page::Home));
+            });
+            assert!(
+                bounds.expand(1.0).contains_rect(row.response.rect),
+                "{bounds:?} {:?}",
+                row.response.rect
+            );
+        }
+
+        let (ctx, mut app) = accessible_app("page-error-retry");
+        for locale in [Locale::Russian, Locale::English] {
+            app.locale = locale;
+            for width in [176.0, 340.0, 492.0, 900.0] {
+                let size = egui::vec2(width, 360.0);
+                let painted = view_frame_sized(&ctx, &mut app, vec![], view, size);
+                let label = gettext(locale, "Retry");
+                let retry = painted.iter().find(|(text, _)| text == &label).unwrap().1;
+                let message = painted
+                    .iter()
+                    .find(|(text, _)| text.starts_with("Spotify"))
+                    .unwrap()
+                    .1;
+                if width == 176.0 {
+                    assert!(message.height() > 20.0, "{locale:?} {message:?}");
+                }
+                if width > 800.0 {
+                    assert!(retry.top() < message.bottom());
+                }
+                app.actions.clear();
+                view_frame_sized(
+                    &ctx,
+                    &mut app,
+                    pointer_click(retry.center(), egui::PointerButton::Primary),
+                    view,
+                    size,
+                );
+                assert!(matches!(
+                    app.actions.as_slice(),
+                    [Action::Reload(Page::Home)]
+                ));
+            }
+        }
         app.backend.shutdown();
     }
 

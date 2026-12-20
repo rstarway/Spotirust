@@ -281,33 +281,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
     app.artist_pages.insert(id.to_string(), page);
 }
 
-/// Keep long messages and the retry target inside a narrow center column.
 fn section_error(ui: &mut egui::Ui, app: &mut App, error: &str, retry: impl FnOnce() -> Action) {
-    let palette = app.palette;
-    let message = widgets::sanitize_error_message(error, app.locale);
-    ui.horizontal_wrapped(|ui| {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(message.as_ref())
-                    .size(13.0)
-                    .color(palette.secondary),
-            )
-            .wrap(),
-        );
-        if app.network_reachable
-            && !app.offline
-            && theme::soft_button(
-                ui,
-                &palette,
-                Some(Icon::Refresh),
-                &gettext(app.locale, "Retry"),
-                false,
-            )
-            .clicked()
-        {
-            app.actions.push(retry());
-        }
-    });
+    let online = app.network_reachable && !app.offline;
+    widgets::error_with_retry(ui, app, error, online.then_some(retry));
 }
 
 fn release_card(
@@ -504,15 +480,13 @@ fn discography(
                 if list.loading {
                     widgets::loading_row(ui, &palette, app.locale);
                 } else if let Some(error) = &list.error {
-                    let error = error.clone();
-                    widgets::error_row(ui, app, &error, None);
-                    if list.can_load_more()
-                        && theme::soft_button(ui, &palette, None, &gettext(locale, "Retry"), false)
-                            .clicked()
-                    {
-                        app.actions
-                            .push(Action::LoadMoreArtistAlbums(id.to_string()));
-                    }
+                    widgets::error_with_retry(
+                        ui,
+                        app,
+                        error,
+                        list.can_load_more()
+                            .then_some(|| Action::LoadMoreArtistAlbums(id.to_string())),
+                    );
                 } else if list.items.is_empty() {
                     theme::subtle(ui, &palette, &gettext(locale, "Nothing in this category."));
                 } else if expanded && list.can_load_more() {

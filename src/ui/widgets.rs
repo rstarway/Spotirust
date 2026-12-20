@@ -3637,18 +3637,34 @@ pub fn sanitize_error_message<'a>(message: &'a str, locale: Locale) -> std::borr
 }
 
 pub fn error_row(ui: &mut Ui, app: &mut App, message: &str, retry: Option<Page>) {
+    error_with_retry(
+        ui,
+        app,
+        message,
+        retry.map(|page| move || Action::Reload(page)),
+    );
+}
+
+/// Wrap the explanation and let the whole button move to the next line.
+pub(super) fn error_with_retry(
+    ui: &mut Ui,
+    app: &mut App,
+    message: &str,
+    retry: Option<impl FnOnce() -> Action>,
+) {
     let palette = app.palette;
-    let sanitized = sanitize_error_message(message, app.locale);
-    ui.horizontal(|ui| {
-        ui.add_space(8.0);
+    let message = sanitize_error_message(message, app.locale);
+    ui.horizontal_wrapped(|ui| {
         theme::icon(ui, Icon::CircleAlert, 16.0, palette.danger);
-        theme::text(
-            ui,
-            sanitized.as_ref(),
-            theme::regular(13.0),
-            palette.secondary,
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(message.as_ref())
+                    .font(theme::regular(13.0))
+                    .color(palette.secondary),
+            )
+            .wrap(),
         );
-        if let Some(page) = retry
+        if let Some(retry) = retry
             && theme::soft_button(
                 ui,
                 &palette,
@@ -3658,7 +3674,7 @@ pub fn error_row(ui: &mut Ui, app: &mut App, message: &str, retry: Option<Page>)
             )
             .clicked()
         {
-            app.actions.push(Action::Reload(page));
+            app.actions.push(retry());
         }
     });
 }
