@@ -587,6 +587,24 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     );
     let text_left = cover_rect.right() + if compact { 8.0 } else { 12.0 };
 
+    // A stop is a boundary too. If the same track resumes later, an
+    // unconfirmed playlist change must not reappear with it.
+    let uri = now.map_or("", |item| item.uri.as_str());
+    let changed = ui.data_mut(|data| {
+        let previous = data.get_temp_mut_or_default::<String>(egui::Id::unique("bar-menu-uri"));
+        if previous == uri {
+            return false;
+        }
+        previous.clear();
+        previous.push_str(uri);
+        true
+    });
+    let popup_id = egui::Id::unique(LIKED_POPUP_ID);
+    if changed {
+        egui::Popup::close_id(ui.ctx(), popup_id);
+        forget_playlist_picker(ui, popup_id);
+    }
+
     let Some(now) = now else {
         super::widgets::paint_cover(ui, &palette, None, cover_rect, 6.0, Icon::Music, None);
         if region.right() - text_left < 40.0 {
@@ -774,19 +792,6 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
     // The playing thing answers the same right-click menu as a table row,
     // from the cover or the words.
     if can_save {
-        let changed = ui.data_mut(|data| {
-            let previous = data.get_temp_mut_or_default::<String>(egui::Id::unique("bar-menu-uri"));
-            if *previous == now.uri {
-                return false;
-            }
-            previous.clone_from(&now.uri);
-            true
-        });
-        if changed {
-            let popup = egui::Id::unique(LIKED_POPUP_ID);
-            egui::Popup::close_id(ui.ctx(), popup);
-            forget_playlist_picker(ui, popup);
-        }
         for response in &responses {
             let menu_id = response.id.with("now-playing-menu");
             if changed {
@@ -841,7 +846,6 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
         );
         let response = theme::icon_button(&mut heart_ui, icon, 17.0, color, hover, &tooltip);
-        let popup_id = egui::Id::unique(LIKED_POPUP_ID);
         let query_id = popup_id.with("query");
         let checks_id = popup_id.with("checks");
         // A liked song's heart opens a checklist of Liked Songs and the
@@ -865,11 +869,11 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                             return;
                         };
                         let ui = menu.ui();
-                        let stored = ui.data(|data| data.get_temp::<String>(query_id));
+                        let stored = ui.data_mut(|data| data.remove_temp::<String>(query_id));
                         let fresh = stored.is_none();
                         let mut query = stored.unwrap_or_default();
                         let mut checks = ui
-                            .data(|data| data.get_temp::<PlaylistChecks>(checks_id))
+                            .data_mut(|data| data.remove_temp::<PlaylistChecks>(checks_id))
                             .filter(|checks| checks.uri == item.uri())
                             .unwrap_or_else(|| PlaylistChecks::new(app, item));
                         let before = app.actions.len();

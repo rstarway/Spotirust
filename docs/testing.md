@@ -268,6 +268,8 @@ cargo test --locked --no-default-features --lib topbar_controls_fit_at_high_zoom
 cargo test --locked --no-default-features --lib compact_search_switches
 cargo test --locked --no-default-features --lib side_panels_reserve_the_page
 cargo test --locked --no-default-features --lib player_bar_keeps_controls_separate
+cargo test --locked --no-default-features --lib player_bar_picker_keeps_done_reachable
+cargo test --locked --no-default-features --lib playing_episode_menus_stay_bound
 cargo test --locked --no-default-features --lib short_window_keeps_content
 cargo test --locked --no-default-features --lib now_playing_preview_only_seeks
 cargo test --locked --no-default-features --lib lyrics_keep_contrast
@@ -284,6 +286,8 @@ cargo test --locked --no-default-features --lib demo::tests::palette_
 The header test checks widths from 304 to 3840 logical points at two heights, with an empty field and a long query. It compares the bounds of buttons and the input in the same accessibility update. The compact search test types Cyrillic text into an 80-point field, clears it and activates Browse.
 
 The player bar test checks 14 widths in English and Russian in both themes. It uses a paused track with long metadata and a simulated device name. The short window test renders the header, player and Connect footer together. The lyrics test clicks synthetic lines and inspects the queued actions without sending them to any device.
+
+The playlist picker test opens a liked song's checklist at 304 × 208 logical points, resizes the window to 1280 × 800 and returns to a compact layout. It checks the filter, Liked Songs and Done bounds. English uses AccessKit actions and Russian uses simulated pointer clicks at the centre of each target. Stop playback before confirming, then restore the same song. The old selection must be gone. A switch to a podcast must also discard those changes, and Save episode must target the new episode. The separate episode menu test checks both the bottom bar and Now Playing. These tests run offline and do not cover a physical display transition or a screen reader.
 
 The contrast test measures both active and upcoming lines on the default palettes. It checks a minimum ratio of 4.5 against five artwork tints and the background used when artwork is missing. Custom themes need their own checks.
 

@@ -3585,6 +3585,127 @@ mod tests {
     }
 
     #[test]
+    fn player_bar_picker_keeps_done_reachable_and_drops_stale_edits() {
+        use crate::i18n::{Locale, gettext};
+        use egui::accesskit::{Action as Access, Role};
+        for locale in [Locale::English, Locale::Russian] {
+            let (ctx, mut app) = accessible_app(&format!("bar-picker-{locale:?}"));
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.remote.as_mut().unwrap().state.is_playing = false;
+            let original = app.now_playing().unwrap().uri;
+            let frame = |app: &mut App, width, height, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, height),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| crate::ui::player_bar::show(app, ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let compact = |app: &mut App, events| frame(app, 304.0, 208.0, events);
+            let bounds = |tree: &egui::accesskit::TreeUpdate, label, role| {
+                let id = accessible_node(tree, &gettext(locale, label), role);
+                tree.nodes
+                    .iter()
+                    .find(|(node_id, _)| node_id == &id)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap()
+            };
+            let invoke = |app: &mut App, label, role| {
+                let tree = compact(app, vec![]);
+                // Exercise both AccessKit activation and pointer hit
+                // testing. Bounds alone can still include a clipped control.
+                let events = if locale == Locale::Russian {
+                    let b = bounds(&tree, label, role);
+                    let center =
+                        egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
+                    pointer_click(center, egui::PointerButton::Primary)
+                } else {
+                    let id = accessible_node(&tree, &gettext(locale, label), role);
+                    vec![accessible_action(id, Access::Click, None)]
+                };
+                compact(app, events);
+            };
+            compact(&mut app, vec![]);
+            invoke(&mut app, "Add to playlist", Role::Button);
+            for (w, h) in [
+                (304.0, 208.0),
+                (1280.0, 800.0),
+                (340.0, 232.0),
+                (304.0, 208.0),
+            ] {
+                for _ in 0..3 {
+                    frame(&mut app, w, h, vec![]);
+                }
+                let tree = frame(&mut app, w, h, vec![]);
+                for (label, role) in [
+                    ("Filter playlists", Role::TextInput),
+                    ("Liked Songs", Role::CheckBox),
+                    ("Done", Role::Button),
+                ] {
+                    let b = bounds(&tree, label, role);
+                    assert!(
+                        b.x0 >= 0.0 && b.y0 >= 0.0 && b.x1 <= w as f64 && b.y1 <= h as f64,
+                        "{w}x{h}: {label} {b:?}"
+                    );
+                }
+            }
+            invoke(&mut app, "Liked Songs", Role::CheckBox);
+            assert!(app.actions.is_empty());
+            let remote = app.remote.take();
+            compact(&mut app, vec![]);
+            app.remote = remote;
+            let tree = compact(&mut app, vec![]);
+            assert!(
+                !tree
+                    .nodes
+                    .iter()
+                    .any(|(_, n)| n.label() == Some(gettext(locale, "Done").as_ref()))
+            );
+            invoke(&mut app, "Add to playlist", Role::Button);
+            compact(&mut app, vec![]);
+            invoke(&mut app, "Liked Songs", Role::CheckBox);
+            invoke(&mut app, "Done", Role::Button);
+            assert!(
+                matches!(app.actions.as_slice(), [crate::model::Action::ToggleSaved(uri)] if uri == &original)
+            );
+            app.actions.clear();
+            compact(&mut app, vec![]);
+            invoke(&mut app, "Add to playlist", Role::Button);
+            compact(&mut app, vec![]);
+            invoke(&mut app, "Liked Songs", Role::CheckBox);
+            let mut ep = episode(0, 1);
+            ep.id = "next123".into();
+            ep.uri = format!("spotify:episode:{}", ep.id);
+            app.saved.insert(ep.uri.clone(), false);
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(ep.clone()));
+            let tree = compact(&mut app, vec![]);
+            assert!(
+                !tree
+                    .nodes
+                    .iter()
+                    .any(|(_, n)| n.label() == Some(gettext(locale, "Done").as_ref()))
+            );
+            assert!(app.actions.is_empty());
+            assert_eq!(app.is_saved(&original), Some(true));
+            invoke(&mut app, "Save episode", Role::Button);
+            assert!(
+                matches!(app.actions.as_slice(), [crate::model::Action::ToggleSaved(uri)] if uri == &ep.uri)
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn player_bar_keeps_controls_separate_at_high_zoom_and_during_resize() {
         use crate::i18n::{Locale, gettext};
         use egui::accesskit::Role;

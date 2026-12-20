@@ -16864,22 +16864,21 @@ impl App {
         })
     }
 
-    /// The library's playlists that take songs, as id and name pairs.
-    pub fn editable_playlists(&self) -> Vec<(String, String)> {
-        if self.user_id().is_none() {
-            return Vec::new();
-        }
+    pub(crate) fn editable_playlist_entries(&self) -> impl Iterator<Item = &Playlist> {
         self.library
             .playlists
             .get()
-            .map(|playlists| {
-                playlists
-                    .iter()
-                    .filter(|playlist| self.can_edit_playlist(playlist))
-                    .map(|playlist| (playlist.id.clone(), playlist.name.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+            .filter(|_| self.user_id().is_some())
+            .into_iter()
+            .flatten()
+            .filter(|playlist| self.can_edit_playlist(playlist))
+    }
+
+    /// The library's playlists that take songs, as id and name pairs.
+    pub fn editable_playlists(&self) -> Vec<(String, String)> {
+        self.editable_playlist_entries()
+            .map(|playlist| (playlist.id.clone(), playlist.name.clone()))
+            .collect()
     }
 }
 
