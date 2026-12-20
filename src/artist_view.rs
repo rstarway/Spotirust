@@ -46,20 +46,20 @@ impl ArtistView {
         count
     }
 
-    /// Keep the first occurrence of each title in the selected discography.
-    /// Store only row indices. Names and the hash set are temporary.
+    /// Keep distinct editions even if their titles match. Borrow release IDs
+    /// only while rebuilding the index so steady frames allocate nothing.
     pub(crate) fn albums<'a>(
         &mut self,
         groups: &'static str,
         revision: u64,
-        names: impl ExactSizeIterator<Item = &'a str>,
+        ids: impl ExactSizeIterator<Item = &'a str>,
     ) -> &[usize] {
-        let key = (groups, revision, names.len());
+        let key = (groups, revision, ids.len());
         if self.albums != Some(key) {
             let mut seen = HashSet::new();
-            self.album_indices = names
+            self.album_indices = ids
                 .enumerate()
-                .filter_map(|(i, name)| seen.insert(name.to_lowercase()).then_some(i))
+                .filter_map(|(i, id)| (id.is_empty() || seen.insert(id)).then_some(i))
                 .collect();
             self.albums = Some(key);
         }
@@ -99,14 +99,18 @@ mod tests {
     #[test]
     fn discography_rebuilds_on_filter_or_revision_changes() {
         let mut view = ArtistView::default();
-        let first = ["Solo", "SOLO", "Песня", "песня"];
+        let first = ["Solo", "Solo", "SOLO", "SOLO"];
         assert_eq!(view.albums("album", 1, first.into_iter()), &[0, 2]);
         let untouched = first
             .into_iter()
-            .inspect(|_| panic!("repeated frame scanned titles"));
+            .inspect(|_| panic!("repeated frame scanned IDs"));
         assert_eq!(view.albums("album", 1, untouched), &[0, 2]);
         let next = ["A", "B", "B", "B"];
         assert_eq!(view.albums("single", 1, next.into_iter()), &[0, 1]);
         assert_eq!(view.albums("single", 2, first.into_iter()), &[0, 2]);
+        assert_eq!(
+            view.albums("single", 3, ["", "", "B", "B"].into_iter()),
+            &[0, 1, 2]
+        );
     }
 }

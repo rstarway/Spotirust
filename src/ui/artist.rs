@@ -470,7 +470,7 @@ fn discography(
                 let albums = view.albums(
                     filter.groups(),
                     list.revision,
-                    list.items.iter().map(|album| album.name.as_str()),
+                    list.items.iter().map(|album| album.id.as_str()),
                 );
                 // Keep the overview cheap when a user collapses a long paginated grid.
                 let albums = if expanded {

@@ -204,6 +204,21 @@ cargo run --locked --no-default-features --features demo --bin spotifast -- --de
 
 Use a signed-in session to check real catalog availability separately. Do not generate traffic to trigger a live rate limit.
 
+## Artist discography and card navigation
+
+```powershell
+cargo test --locked --no-default-features --lib -- artist_overview artist_catalog discography card_ids_stay_stable catalog_quota
+cargo run --locked --no-default-features --features demo --bin spotifast -- --demo --demo-page artist:art0 --demo-show artist-editions --demo-size 1240x1500 --demo-language ru
+```
+
+The sample catalog contains two editions of **Echo** and a repeated copy of the first release. Expect two cards with different years. Click each title and check that the corresponding album opens. Only the first album has a complete offline detail page. Move the pointer directly from the first Play overlay to the next title and click while the overlay fades.
+
+The transport test counts requests on a loopback server and checks account isolation, stale expiry and release of the response after three seconds of inactivity. Only the most recently requested artist can reuse a completed overview. The stored response has no credentials. Switching accounts or clearing the authorization drops it.
+
+Exercise the first catalog read with and without a ready playback session. A failure before or after a new session connects should trigger one fresh attempt on the visible tab. An old reply must never replace a newer catalog. Retrying a failed continuation should keep the existing preview visible.
+
+On a signed-in account compare the first ten popular releases to Spotify Desktop separately. The expanded catalog uses its own ordering. A missing ranking should show **All** without promoting a recent release to the top of a fabricated ranking.
+
 ## Panel layout and animation
 
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.

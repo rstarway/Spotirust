@@ -368,6 +368,7 @@ pub enum ApiRequest {
         generation: u64,
     },
     ArtistAlbums {
+        generation: u64,
         full_catalog: bool,
         id: String,
         groups: String,
@@ -655,6 +656,7 @@ pub enum ApiResponse {
         result: ApiResult<Vec<Track>>,
     },
     ArtistAlbums {
+        generation: u64,
         preview: bool,
         id: String,
         groups: String,
@@ -6339,8 +6341,13 @@ async fn handle(
             id,
         },
         ApiRequest::ArtistAlbums {
-            id, groups, offset, ..
+            id,
+            groups,
+            offset,
+            generation,
+            ..
         } => ApiResponse::ArtistAlbums {
+            generation,
             preview: false,
             result: routed!(artist_albums(&id, &groups, offset, 50)),
             id,
@@ -6798,6 +6805,7 @@ fn session_read(request: &ApiRequest) -> Option<SessionRead<'_>> {
             groups,
             offset,
             full_catalog: false,
+            ..
         } => SessionRead::ArtistAlbums {
             id,
             groups,
@@ -6847,10 +6855,15 @@ fn session_response(request: &ApiRequest, answer: SessionAnswer) -> Option<ApiRe
         }
         (
             ApiRequest::ArtistAlbums {
-                id, groups, offset, ..
+                id,
+                groups,
+                offset,
+                generation,
+                ..
             },
             SessionAnswer::ArtistAlbums(result),
         ) => ApiResponse::ArtistAlbums {
+            generation: *generation,
             preview: result.as_ref().is_ok_and(|r| r.preview),
             id: id.clone(),
             groups: groups.clone(),

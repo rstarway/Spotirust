@@ -707,6 +707,8 @@ pub struct App {
     /// One checkpoint snapshot at a time, including pages evicted while it writes.
     playlist_cache_write_in_flight: bool,
     load_generation: u64,
+    /// Advance only on a transition to Ready, including a reconnect without a network event.
+    playback_session: u64,
     pub album_pages: HashMap<String, AlbumPage>,
     pub profile_page: Option<ProfilePage>,
     pub artist_pages: HashMap<String, ArtistPage>,
@@ -1512,6 +1514,7 @@ impl App {
             playlist_pages: HashMap::new(),
             playlist_cache_write_in_flight: false,
             load_generation: 0,
+            playback_session: 0,
             album_pages: HashMap::new(),
             profile_page: None,
             artist_pages: HashMap::new(),
@@ -4044,6 +4047,7 @@ impl App {
                     self.load_made_for_you(false);
                 }
                 if became_ready {
+                    self.playback_session = self.playback_session.wrapping_add(1);
                     self.reread_playlists_over_session();
                     // A profile opened during startup may still be waiting on
                     // the Web API. Rotate its generation before using the session.
@@ -4071,15 +4075,9 @@ impl App {
                         self.request_artist_top_tracks(&id);
                     }
                     if let Page::Artist(id) = self.page().clone()
-                        && let Some(page) = self.artist_pages.get_mut(&id)
-                        && let Some(list) = page.albums.get_mut(page.filter.groups())
-                        && list.items.is_empty()
-                        && list.error.is_some()
-                        && !list.loading
+                        && let Some(page) = self.artist_pages.get(&id)
                     {
-                        list.reset();
-                        let filter = page.filter;
-                        self.load_artist_albums(&id, filter);
+                        self.load_artist_albums(&id, page.filter);
                     }
                     // The session reads Spotify's own feed of new releases,
                     // which the Web API stand-in only approximates.
@@ -7518,19 +7516,54 @@ impl App {
     }
 
     fn load_artist_albums(&mut self, id: &str, filter: DiscographyFilter) {
+        self.request_artist_albums(id, filter, false);
+    }
+
+    fn request_artist_albums(&mut self, id: &str, filter: DiscographyFilter, load_more: bool) {
         let Some(page) = self.artist_pages.get_mut(id) else {
             return;
         };
-        let list = page.albums.entry(filter.groups().to_string()).or_default();
-        if !list.loaded_once && list.can_load_more() {
-            list.loading = true;
-            self.backend.api(ApiRequest::ArtistAlbums {
-                full_catalog: false,
-                id: id.to_string(),
-                groups: filter.groups().to_string(),
-                offset: 0,
-            });
+        let groups = filter.groups();
+        let list = page.albums.entry(groups.to_string()).or_default();
+        if list.loading {
+            return;
         }
+        let session_retry = self.local_ready
+            && list.error.is_some()
+            && list.items.is_empty()
+            && list.next_offset == Some(0)
+            && page
+                .catalog_reads
+                .get(groups)
+                .is_some_and(|read| read.playback_session != self.playback_session);
+        if !load_more && list.loaded_once && !session_retry {
+            return;
+        }
+        let Some(offset) = list.next_offset else {
+            return;
+        };
+        let full_catalog = !list.items.is_empty() || offset > 0;
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
+        page.catalog_reads.insert(
+            groups,
+            ArtistCatalogRead {
+                generation,
+                playback_session: self.playback_session,
+            },
+        );
+        list.loading = true;
+        list.error = None;
+        if session_retry {
+            list.loaded_once = false;
+        }
+        self.backend.api(ApiRequest::ArtistAlbums {
+            generation,
+            full_catalog,
+            id: id.into(),
+            groups: groups.into(),
+            offset,
+        });
     }
 
     /// Starts a new Home refresh while preserving cards already on screen.
@@ -9216,17 +9249,25 @@ impl App {
     }
 
     fn request_album_types<'a>(&mut self, albums: impl IntoIterator<Item = &'a Album>) {
+        Self::queue_album_types(&self.backend, &mut self.album_types_requested, albums);
+    }
+
+    fn queue_album_types<'a>(
+        backend: &crate::backend::Backend,
+        requested: &mut HashSet<String>,
+        albums: impl IntoIterator<Item = &'a Album>,
+    ) {
         let mut uris = Vec::new();
         for album in albums {
             if album.is_single_release()
                 && !album.uri.is_empty()
-                && self.album_types_requested.insert(album.uri.clone())
+                && requested.insert(album.uri.clone())
             {
                 uris.push(album.uri.clone());
             }
         }
         if !uris.is_empty() {
-            self.backend.album_types(uris);
+            backend.album_types(uris);
         }
     }
 
@@ -11066,28 +11107,54 @@ impl App {
                 }
             }
             ApiResponse::ArtistAlbums {
+                generation,
                 preview,
                 id,
                 groups,
                 offset,
                 result,
             } => {
-                if let Ok(albums) = &result {
-                    self.request_album_types(albums.items.iter());
+                let Some(page) = self.artist_pages.get_mut(&id) else {
+                    return;
+                };
+                if page
+                    .catalog_reads
+                    .get(groups.as_str())
+                    .is_none_or(|read| read.generation != generation)
+                {
+                    return;
                 }
-                if let Some(page) = self.artist_pages.get_mut(&id) {
-                    let list = page.albums.entry(groups).or_default();
-                    match result {
-                        Ok(albums) => {
-                            list.absorb(offset, albums);
-                            if preview {
-                                // Replace the overview from catalog offset zero.
-                                // The two sources do not share an ordering.
-                                list.next_offset = Some(0);
-                                list.total = None;
-                            }
+                let Some(list) = page.albums.get_mut(&groups) else {
+                    return;
+                };
+                if !list.loading || list.next_offset != Some(offset) {
+                    return;
+                }
+                match result {
+                    Ok(albums) => {
+                        page.catalog_reads.remove(groups.as_str());
+                        Self::queue_album_types(
+                            &self.backend,
+                            &mut self.album_types_requested,
+                            &albums.items,
+                        );
+                        list.absorb(offset, albums);
+                        if preview {
+                            // The overview and full catalog do not share an ordering.
+                            list.next_offset = Some(0);
+                            list.total = None;
                         }
-                        Err(error) => list.fail(friendly_api_error(self.locale, &error)),
+                    }
+                    Err(error) => {
+                        list.fail(friendly_api_error(self.locale, &error));
+                        let filter = page.filter;
+                        // The session may have connected before this error arrived.
+                        if filter.groups() == groups
+                            && self.local_ready
+                            && matches!(self.page(), Page::Artist(current) if current == &id)
+                        {
+                            self.load_artist_albums(&id, filter);
+                        }
                     }
                 }
             }
@@ -15245,19 +15312,8 @@ impl App {
                 }
             }
             Action::LoadMoreArtistAlbums(id) => {
-                let Some(page) = self.artist_pages.get_mut(&id) else {
-                    return;
-                };
-                let groups = page.filter.groups().to_string();
-                let list = page.albums.entry(groups.clone()).or_default();
-                if let Some(offset) = list.next_offset.filter(|_| list.can_load_more()) {
-                    list.loading = true;
-                    self.backend.api(ApiRequest::ArtistAlbums {
-                        full_catalog: !list.items.is_empty() || offset > 0,
-                        id,
-                        groups,
-                        offset,
-                    });
+                if let Some(page) = self.artist_pages.get(&id) {
+                    self.request_artist_albums(&id, page.filter, true);
                 }
             }
             Action::SetDiscographyFilter { artist_id, filter } => {
@@ -18254,6 +18310,55 @@ mod tests {
         assert_eq!(page.top_tracks_generation, tracks);
         assert_eq!(page.top_tracks.get().unwrap().items.len(), 1);
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_catalog_retries_once_when_playback_connects_in_either_order() {
+        for (late, disconnect) in [
+            (true, None),
+            (false, None),
+            (true, Some(LocalPlayback::Unavailable)),
+            (false, Some(LocalPlayback::Failed("test".into()))),
+        ] {
+            let mut app = connected_listener();
+            app.local_ready = disconnect.is_some();
+            let id = "artist";
+            app.open(Page::Artist(id.into()));
+            let groups = DiscographyFilter::All.groups();
+            let first = app.artist_pages[id].catalog_reads[groups].generation;
+            if let Some(status) = disconnect {
+                app.handle_playback(status);
+            }
+            let failed = |generation| ApiResponse::ArtistAlbums {
+                generation,
+                preview: false,
+                id: id.into(),
+                groups: groups.into(),
+                offset: 0,
+                result: Err(crate::api::ApiError::QuotaExhausted),
+            };
+            let ready = || LocalPlayback::Ready {
+                device_id: "device".into(),
+            };
+            if late {
+                app.handle_playback(ready());
+                assert_eq!(app.artist_pages[id].catalog_reads[groups].generation, first);
+                app.handle_api(failed(first));
+            } else {
+                app.handle_api(failed(first));
+                app.handle_playback(ready());
+            }
+            let second = app.artist_pages[id].catalog_reads[groups].generation;
+            assert_ne!(first, second);
+            app.handle_api(failed(first));
+            let list = &app.artist_pages[id].albums[groups];
+            assert!(list.loading && list.error.is_none());
+            app.handle_api(failed(second));
+            app.handle_playback(ready());
+            let list = &app.artist_pages[id].albums[groups];
+            assert!(!list.loading && list.error.is_some());
+            app.backend.shutdown();
+        }
     }
 
     #[test]
@@ -32990,22 +33095,26 @@ mod tests {
         let mut app = headless_app();
         app.artist_pages
             .insert("artist".into(), ArtistPage::default());
-        let reply = |preview, result| ApiResponse::ArtistAlbums {
-            id: "artist".into(),
-            groups: "album".into(),
-            preview,
-            offset: 0,
-            result,
+        let reply = |app: &mut App, preview, result| {
+            app.request_artist_albums("artist", DiscographyFilter::Albums, true);
+            app.handle_api(ApiResponse::ArtistAlbums {
+                generation: app.artist_pages["artist"].catalog_reads["album"].generation,
+                id: "artist".into(),
+                groups: "album".into(),
+                preview,
+                offset: 0,
+                result,
+            });
         };
         let early = web_album("spotify:album:first", "album", Some("album"));
-        app.handle_api(reply(true, Ok(ApiPage::whole(vec![early.clone()]))));
-        app.handle_api(reply(false, Err(crate::api::ApiError::QuotaExhausted)));
+        reply(&mut app, true, Ok(ApiPage::whole(vec![early.clone()])));
+        reply(&mut app, false, Err(crate::api::ApiError::QuotaExhausted));
         let list = &app.artist_pages["artist"].albums["album"];
         assert_eq!(list.items[0].uri, early.uri);
         assert!(list.can_load_more());
         assert_eq!(list.next_offset, Some(0));
         let full = web_album("spotify:album:other", "album", Some("album"));
-        app.handle_api(reply(false, Ok(ApiPage::whole(vec![full, early]))));
+        reply(&mut app, false, Ok(ApiPage::whole(vec![full, early])));
         let list = &app.artist_pages["artist"].albums["album"];
         assert_eq!(list.items.len(), 2);
         assert!(list.is_complete());
@@ -33056,10 +33165,13 @@ mod tests {
 
         app.artist_pages
             .insert("artist".into(), ArtistPage::default());
+        let filter = DiscographyFilter::All;
+        app.load_artist_albums("artist", filter);
         app.handle_api(ApiResponse::ArtistAlbums {
+            generation: app.artist_pages["artist"].catalog_reads[filter.groups()].generation,
             preview: false,
             id: "artist".into(),
-            groups: "album,single,compilation,appears_on".into(),
+            groups: filter.groups().into(),
             offset: 0,
             result: Ok(ApiPage {
                 items: vec![first, second.clone(), appears_on],

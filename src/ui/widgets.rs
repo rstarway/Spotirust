@@ -2923,8 +2923,7 @@ pub fn ellipsized(
 }
 
 pub struct CardResponse {
-    /// Give attached menus an item-based ID: hovering a Play button can shift
-    /// later cards' automatic response IDs.
+    /// Attach menus to the item so they follow it when the list is reordered.
     pub response: egui::Response,
     pub clicked: bool,
     pub play: bool,
@@ -3111,6 +3110,7 @@ pub(super) fn sized_card(
         response.scroll_to_me(None);
     }
     let mut play = false;
+    let mut play_child = false;
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
         if hovered {
@@ -3196,6 +3196,7 @@ pub(super) fn sized_card(
                         .max_rect(button_rect)
                         .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
                 );
+                play_child = true;
                 child.multiply_opacity(eased);
                 if !show_play {
                     child.disable();
@@ -3216,6 +3217,11 @@ pub(super) fn sized_card(
                 .clicked();
             }
         }
+    }
+    // new_child consumes a parent ID. Keep the following cards stable
+    // when Play fades out, the card scrolls offscreen or its type changes.
+    if !play_child {
+        ui.skip_ahead_auto_ids(1);
     }
     crate::autoscroll::row(ui, &response);
     theme::focus_ring(ui, &response);

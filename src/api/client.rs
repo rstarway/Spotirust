@@ -427,6 +427,51 @@ impl RequestSchedule {
     }
 }
 
+/// A short handoff between the independent artist header and catalog reads.
+/// There is only one slot per authorization. Switching artists replaces it
+/// without interrupting an existing reader or keeping previous pages alive.
+#[derive(Default)]
+struct ArtistOverviewSlot(Mutex<Option<Arc<ArtistOverview>>>);
+
+struct ArtistOverview {
+    account: String,
+    uri: String,
+    response: tokio::sync::OnceCell<Result<Arc<Value>>>,
+}
+
+impl ArtistOverviewSlot {
+    fn request(&self, account: &str, uri: &str) -> Arc<ArtistOverview> {
+        let mut slot = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(active) = &*slot
+            && active.account == account
+            && active.uri == uri
+        {
+            return Arc::clone(active);
+        }
+        let request = Arc::new(ArtistOverview {
+            account: account.into(),
+            uri: uri.into(),
+            response: tokio::sync::OnceCell::new(),
+        });
+        *slot = Some(Arc::clone(&request));
+        request
+    }
+
+    fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+
+    fn expire(&self, request: &ArtistOverview) {
+        let mut slot = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if slot
+            .as_deref()
+            .is_some_and(|active| std::ptr::eq(active, request))
+        {
+            *slot = None;
+        }
+    }
+}
+
 pub struct ApiClient {
     #[cfg(test)]
     base_url: Option<String>,
@@ -438,6 +483,7 @@ pub struct ApiClient {
     queue_writes: tokio::sync::Mutex<()>,
     schedule: tokio::sync::Mutex<RequestSchedule>,
     partner_cooldown_until: tokio::sync::Mutex<Instant>,
+    artist_overview: Arc<ArtistOverviewSlot>,
     search_limit: u32,
     artist_albums_limit: u32,
     source: ApiSource,
@@ -464,6 +510,7 @@ impl ApiClient {
             queue_writes: tokio::sync::Mutex::new(()),
             schedule: tokio::sync::Mutex::new(RequestSchedule::new(Instant::now())),
             partner_cooldown_until: tokio::sync::Mutex::new(Instant::now()),
+            artist_overview: Arc::default(),
             search_limit,
             artist_albums_limit,
             source,
@@ -473,6 +520,7 @@ impl ApiClient {
 
     pub fn set_token_provider(&self, provider: Option<TokenProvider>) {
         *self.tokens.lock().unwrap_or_else(|p| p.into_inner()) = provider;
+        self.artist_overview.clear();
     }
 
     /// A throttled shared app must not occupy the personal app's background slots.
@@ -510,6 +558,49 @@ impl ApiClient {
 
     fn http_client(&self) -> Result<reqwest::Client> {
         self.http.client().map_err(ApiError::Network)
+    }
+
+    /// Share the response, never the credentials. A cancelled initializer
+    /// leaves the cell available for the next waiter.
+    pub(crate) async fn artist_overview(
+        &self,
+        account: &str,
+        uri: &str,
+        bearer: &str,
+        client_token: &str,
+    ) -> Result<Arc<Value>> {
+        let request = self.artist_overview.request(account, uri);
+        request.response.get_or_init(|| async {
+            let query = json!({
+                "operationName": "queryArtistOverview",
+                "variables": {"uri": uri, "locale": "", "includePrerelease": true},
+                "extensions": {
+                    "persistedQuery": {"version": 1, "sha256Hash": "4bc52527bb77a5f8bbb9afe491e9aa725698d29ab73bff58d49169ee29800167"}
+                }
+            });
+            let result = self.partner_request(bearer, client_token, &query).await.and_then(|body| {
+                let artist = body.pointer("/data/artistUnion").filter(|a| a.is_object())
+                    .ok_or_else(|| ApiError::Decode("missing artist overview".into()))?;
+                if artist.get("uri").is_some_and(|value| value.as_str() != Some(uri)) {
+                    return Err(ApiError::Decode("unexpected artist in overview".into()));
+                }
+                Ok(Arc::new(body))
+            });
+            if result.is_ok() {
+                // Release the JSON even when the app goes idle or enters the tray.
+                let slot = Arc::downgrade(&self.artist_overview);
+                let current = Arc::downgrade(&request);
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    if let (Some(slot), Some(current)) = (slot.upgrade(), current.upgrade()) {
+                        slot.expire(&current);
+                    }
+                });
+            } else {
+                self.artist_overview.expire(&request);
+            }
+            result
+        }).await.clone()
     }
 
     /// Pathfinder has a separate cooldown: a shared Web API throttle must not
@@ -1588,6 +1679,66 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn artist_overview_shares_one_request_and_releases_the_response_while_idle() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for id in ["wrong", "one", "one"] {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut bytes = [0u8; 4096];
+                assert!(socket.read(&mut bytes).await.unwrap() > 0);
+                let body = json!({"data":{"artistUnion":{"uri":format!("spotify:artist:{id}")}}})
+                    .to_string();
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+        });
+        let client = client_with_token(Some(format!("http://{address}")), "fixture");
+        let read = |account| client.artist_overview(account, "spotify:artist:one", "mock", "mock");
+        assert!(matches!(read("a").await, Err(ApiError::Decode(_))));
+        let (header, catalog) = tokio::join!(read("a"), read("a"));
+        let header = header.unwrap();
+        assert!(Arc::ptr_eq(&header, &catalog.unwrap()));
+        assert!(Arc::ptr_eq(&header, &read("a").await.unwrap()));
+        let other = read("b").await.unwrap();
+        assert!(!Arc::ptr_eq(&header, &other));
+        server.await.unwrap();
+        let previous = Arc::downgrade(&header);
+        drop(header);
+        assert!(previous.upgrade().is_none());
+        let current = Arc::downgrade(&other);
+        drop(other);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while current.upgrade().is_some() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("idle response retained");
+    }
+
+    #[test]
+    fn artist_overview_expiration_does_not_evict_a_more_recent_artist() {
+        let slot = ArtistOverviewSlot::default();
+        let old = slot.request("a", "spotify:artist:one");
+        let current = slot.request("a", "spotify:artist:two");
+        slot.expire(&old);
+        assert!(Arc::ptr_eq(
+            &current,
+            &slot.request("a", "spotify:artist:two")
+        ));
+        slot.clear();
+        assert!(!Arc::ptr_eq(
+            &current,
+            &slot.request("a", "spotify:artist:two")
+        ));
     }
 
     /// An extreme server header cannot turn a short recovery into a day-long wait.

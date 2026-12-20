@@ -1118,6 +1118,11 @@ impl ProfileFilter {
     }
 }
 
+pub struct ArtistCatalogRead {
+    pub generation: u64,
+    pub playback_session: u64,
+}
+
 #[derive(Default)]
 pub struct ArtistPage {
     pub artist: Loadable<Artist>,
@@ -1130,6 +1135,8 @@ pub struct ArtistPage {
     /// Identity of the current request, allocated outside the page.
     pub top_tracks_generation: u64,
     pub albums: HashMap<String, PagedList<Album>>,
+    /// Each filter can finish independently, even after switching tabs.
+    pub catalog_reads: HashMap<&'static str, ArtistCatalogRead>,
     pub related: Loadable<Vec<Artist>>,
     pub filter: DiscographyFilter,
     pub show_all_top: bool,

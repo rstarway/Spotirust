@@ -1245,6 +1245,18 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     });
                 }
             }
+            "artist-editions" => {
+                if let Some(page) = app.artist_pages.get_mut("art0")
+                    && let Some(list) = page.albums.get_mut(DiscographyFilter::All.groups())
+                    && list.items.len() >= 2
+                {
+                    page.view.expanded_releases = true;
+                    list.items[0].name = "Echo".into();
+                    list.items[1].name = "Echo".into();
+                    list.items.insert(2, list.items[0].clone());
+                    list.revision = list.revision.wrapping_add(1);
+                }
+            }
             "artist-limited" => {
                 // Keep the backend offline and exercise the visible retry state.
                 app.offline = false;
@@ -10795,6 +10807,81 @@ mod tests {
                 .iter()
                 .any(|a| matches!(a,Action::RetryArtistHeader(id) if id=="art0"))
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn card_ids_stay_stable_across_hover_and_clipping() {
+        use crate::ui::widgets::{CardCover, card};
+        let (ctx, mut app) = accessible_app("card-id-stability");
+        let draw = |playing, clipped| {
+            let mut id = None;
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                ui.horizontal(|ui| {
+                    let original = ui.clip_rect();
+                    if clipped {
+                        ui.set_clip_rect(egui::Rect::NOTHING);
+                    }
+                    card(ui, &app, None, "A", "", CardCover::square(playing));
+                    ui.set_clip_rect(original);
+                    let next = card(ui, &app, None, "B", "", CardCover::square(false));
+                    id = Some(next.response.id);
+                });
+            });
+            output.textures_delta.clear();
+            id.unwrap()
+        };
+        let id = draw(true, false);
+        assert_eq!(id, draw(false, true));
+        assert_eq!(id, draw(false, false));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn discography_opens_each_same_named_edition_once() {
+        let (ctx, mut app) = accessible_app("discography-same-name");
+        let page = app.artist_pages.get_mut("art0").unwrap();
+        page.view.expanded_releases = true;
+        let albums = &mut page
+            .albums
+            .get_mut(DiscographyFilter::All.groups())
+            .unwrap()
+            .items;
+        albums.truncate(2);
+        for album in albums.iter_mut() {
+            album.name = "Echo".into();
+        }
+        albums.push(albums[0].clone());
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let size = egui::vec2(1024.0, 1700.0);
+        view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let frame = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let cards: Vec<_> = frame.iter().filter(|(s, _)| s == "Echo").collect();
+        assert_eq!(cards.len(), 2);
+        assert!(cards[0].1.right() < cards[1].1.left());
+        for (index, (_, rect)) in cards.into_iter().enumerate() {
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                vec![egui::Event::PointerMoved(rect.center())],
+                view,
+                size,
+            );
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(rect.center(), egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            let opened = app.actions.iter().find_map(|action| match action {
+                Action::Open(Page::Album(id)) => Some(id.as_str()),
+                _ => None,
+            });
+            assert_eq!(opened, Some(album(index).id.as_str()));
+        }
         app.backend.shutdown();
     }
 

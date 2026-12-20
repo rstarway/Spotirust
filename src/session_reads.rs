@@ -136,15 +136,13 @@ pub async fn artist_albums(
         .client_token()
         .await
         .map_err(|e| Failure::Retry(e.into()))?;
-    let query = serde_json::json!({
-        "operationName": "queryArtistOverview",
-        "variables": {"uri": uri, "locale": "", "includePrerelease": false},
-        "extensions": {
-            "persistedQuery": {"version": 1, "sha256Hash": ARTIST_OVERVIEW_HASH}
-        }
-    });
     let body = web
-        .partner_request(&login.access_token, &client_token, &query)
+        .artist_overview(
+            &session.username(),
+            &uri,
+            &login.access_token,
+            &client_token,
+        )
         .await
         .map_err(|e| Failure::Retry(e.into()))?;
 
@@ -584,9 +582,6 @@ fn collection_headers() -> reqwest::header::HeaderMap {
 
 /// Spotify's persisted Pathfinder query for an album page.
 const GET_ALBUM_HASH: &str = "b9bfabef66ed756e5e13f68a942deb60bd4125ec1f1be8cc42769dc0259b4b10";
-/// Spotify's persisted Pathfinder query for an artist page's overview.
-const ARTIST_OVERVIEW_HASH: &str =
-    "4bc52527bb77a5f8bbb9afe491e9aa725698d29ab73bff58d49169ee29800167";
 /// Songs per album page, as Spotify's own album view asks for them.
 const PLAY_COUNT_PAGE: usize = 50;
 /// No album runs longer; a page that never ends stops here.
@@ -690,15 +685,8 @@ pub async fn page_metadata(
             }
         }
         Some("artist") => {
-            let query = serde_json::json!({
-                "operationName": "queryArtistOverview",
-                "variables": {"uri": uri, "locale": "", "includePrerelease": true},
-                "extensions": {
-                    "persistedQuery": {"version": 1, "sha256Hash": ARTIST_OVERVIEW_HASH}
-                }
-            });
             let body = web
-                .partner_request(&login.access_token, &client_token, &query)
+                .artist_overview(&session.username(), uri, &login.access_token, &client_token)
                 .await?;
             anyhow::ensure!(
                 body.get("errors").is_none_or(
@@ -710,12 +698,6 @@ pub async fn page_metadata(
                 .pointer("/data/artistUnion")
                 .filter(|a| a.is_object())
                 .ok_or_else(|| anyhow::anyhow!("missing artist overview"))?;
-            anyhow::ensure!(
-                artist
-                    .get("uri")
-                    .is_none_or(|value| value.as_str() == Some(uri)),
-                "Spotify returned a different artist"
-            );
             profile = artist_profile(artist);
             if let Some(id) = uri.strip_prefix("spotify:artist:") {
                 profile.ranked_releases = ranked_releases(artist, id);
