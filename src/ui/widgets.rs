@@ -1193,6 +1193,17 @@ pub fn item_menu(
     item_menu_at(ui, app, item, context, index, None);
 }
 
+/// Local playback usually carries the podcast name without its Spotify ID.
+/// Reuse the episode link resolver only on an explicit navigation action.
+pub(super) fn episode_destination(show_id: Option<&str>, uri: &str) -> Option<Action> {
+    if let Some(id) = show_id.filter(|id| crate::link::is_id(id)) {
+        return Some(Action::Open(Page::Show(id.to_owned())));
+    }
+    uri.strip_prefix("spotify:episode:")
+        .filter(|id| crate::link::is_id(id))
+        .map(|_| Action::OpenLink(uri.to_owned()))
+}
+
 /// [`item_menu`] for a playlist row at `position`, so removing it removes
 /// that copy of a song the list holds more than once.
 fn item_menu_at(
@@ -1410,15 +1421,16 @@ fn item_menu_at(
             }
         }
         PlayableItem::Episode(episode) => {
-            if let Some(show) = &episode.show
-                && menu_item(
-                    ui,
-                    &palette,
-                    Some(Icon::Mic),
-                    &gettext(locale, "Go to podcast"),
-                )
-            {
-                app.actions.push(Action::Open(Page::Show(show.id.clone())));
+            if let Some(action) = episode_destination(
+                episode.show.as_ref().map(|show| show.id.as_str()),
+                &episode.uri,
+            ) && menu_item(
+                ui,
+                &palette,
+                Some(Icon::Mic),
+                &gettext(locale, "Go to podcast"),
+            ) {
+                app.actions.push(action);
             }
         }
     }

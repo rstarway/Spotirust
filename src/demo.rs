@@ -4095,6 +4095,111 @@ mod tests {
     }
 
     #[test]
+    fn playing_episode_menus_stay_bound_to_the_episode_and_open_its_show() {
+        use crate::model::Action;
+        use egui::accesskit::Role;
+        for bar in [false, true] {
+            let (ctx, mut app) = accessible_app(if bar {
+                "episode-bar-menu"
+            } else {
+                "episode-panel-menu"
+            });
+            app.backend.set_offline(true);
+            app.locale = crate::i18n::Locale::English;
+            let mut ep = episode(0, 1);
+            ep.id = "episode123".into();
+            ep.uri = format!("spotify:episode:{}", ep.id);
+            let state = &mut app.remote.as_mut().unwrap().state;
+            state.is_playing = false;
+            state.item = Some(PlayableItem::from(ep.clone()));
+            app.saved.insert(ep.uri.clone(), false);
+            let draw = |app: &mut App, events| {
+                app.actions.clear();
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, 800.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        if bar {
+                            crate::ui::player_bar::show(app, ui);
+                        } else {
+                            crate::ui::now_playing::side_panel(app, ui);
+                        }
+                    },
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let click = |app: &mut App, label: &str, role, button| {
+                let tree = draw(app, vec![]);
+                let id = accessible_node(&tree, label, role);
+                let b = tree
+                    .nodes
+                    .iter()
+                    .find(|(node_id, _)| node_id == &id)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                let pos = egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32);
+                draw(app, pointer_click(pos, button));
+            };
+            let open = |app: &mut App| {
+                if bar {
+                    click(app, &ep.name, Role::Link, egui::PointerButton::Secondary);
+                } else {
+                    click(
+                        app,
+                        "More · Now playing",
+                        Role::Button,
+                        egui::PointerButton::Primary,
+                    );
+                }
+                let tree = draw(app, vec![]);
+                for label in ["Save episode", "Copy link", "Go to podcast", "Add to queue"] {
+                    accessible_node(&tree, label, Role::Button);
+                }
+                assert!(!tree.nodes.iter().any(|(_, n)| matches!(
+                    n.label(),
+                    Some(
+                        "Credits" | "Show the lyrics" | "Go to song radio" | "Save to Liked Songs"
+                    )
+                )));
+            };
+            draw(&mut app, vec![]);
+            for (saved, label) in [(false, "Save episode"), (true, "Remove from Your Library")] {
+                app.saved.insert(ep.uri.clone(), saved);
+                click(&mut app, label, Role::Button, egui::PointerButton::Primary);
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::ToggleSaved(uri)] if uri == &ep.uri)
+                );
+            }
+            app.saved.insert(ep.uri.clone(), false);
+            open(&mut app);
+            click(
+                &mut app,
+                "Go to podcast",
+                Role::Button,
+                egui::PointerButton::Primary,
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Show(id))] if id == "sh1")
+            );
+            draw(&mut app, vec![]);
+            open(&mut app);
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(0)));
+            let tree = draw(&mut app, vec![]);
+            assert!(!tree.nodes.iter().any(|(_, n)| n.role() == Role::MenuItem));
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn now_playing_buttons_and_artist_links_dispatch_only_their_own_action() {
         use crate::model::Action;
         use crate::ui::now_playing::side_panel;
@@ -4242,9 +4347,10 @@ mod tests {
             app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(ep));
             let tree = draw(&mut app, vec![]);
             assert!(!egui::Popup::is_any_open(&ctx));
+            accessible_node(&tree, "More · Now playing", Role::Button);
             assert!(!tree.nodes.iter().any(|(_, node)| matches!(
                 node.label(),
-                Some("More · Now playing" | "Add to queue")
+                Some("Show the lyrics" | "Credits" | "Add to queue")
             )));
             click(&mut app, "Save episode", Role::Button);
             assert!(

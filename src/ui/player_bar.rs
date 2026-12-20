@@ -657,12 +657,11 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         && super::library_fits(app, ui.ctx())
         && super::sidebar::room_for_art(ui.ctx());
     let over_expand = offer_expand && ui.rect_contains_pointer(expand_rect);
-    if cover_response.clicked() && !over_expand {
-        if let Some(id) = &now.album_id {
-            app.actions.push(Action::Open(Page::Album(id.clone())));
-        } else if let Some(id) = &now.show_id {
-            app.actions.push(Action::Open(Page::Show(id.clone())));
-        }
+    if cover_response.clicked()
+        && !over_expand
+        && let Some(action) = super::now_playing::item_destination(now)
+    {
+        app.actions.push(action);
     }
     if offer_expand && (cover_response.hovered() || over_expand) {
         let expand = ui.interact(
@@ -681,7 +680,8 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             app.actions.push(Action::SettingsChanged);
         }
     }
-    let heart_width = if now.is_episode { 0.0 } else { 42.0 };
+    let can_save = !now.is_episode || super::now_playing::supports_item_actions(&now.uri);
+    let heart_width = if can_save { 42.0 } else { 0.0 };
     let text_width = region.right() - text_left - heart_width;
     let mut responses = vec![cover_response];
     let displayed_text_width = if text_width < 38.0 {
@@ -706,24 +706,23 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             palette.text,
         )
         .interact(drag_sense);
-        if title_response.clicked() {
-            if let Some(id) = &now.album_id {
-                app.actions.push(Action::Open(Page::Album(id.clone())));
-            } else if let Some(id) = &now.show_id {
-                app.actions.push(Action::Open(Page::Show(id.clone())));
-            }
+        if title_response.clicked()
+            && let Some(action) = super::now_playing::item_destination(now)
+        {
+            app.actions.push(action);
         }
         let title_width = title_response.rect.width();
         responses.push(title_response);
         let subtitle = text_ui.horizontal_top(|ui| {
-            if now.artists.is_empty() {
+            if now.is_episode || now.artists.is_empty() {
                 let response =
                     theme::link(ui, &now.subtitle, theme::regular(12.0), palette.secondary)
                         .interact(drag_sense);
                 if response.clicked()
-                    && let Some(id) = &now.show_id
+                    && now.is_episode
+                    && let Some(action) = super::now_playing::item_destination(now)
                 {
-                    app.actions.push(Action::Open(Page::Show(id.clone())));
+                    app.actions.push(action);
                 }
                 responses.push(response);
             } else {
@@ -754,9 +753,10 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
             .max(subtitle.response.rect.width())
             .min(text_width)
     };
-    if responses
-        .iter()
-        .any(|response| response.drag_started_by(egui::PointerButton::Primary))
+    if draggable
+        && responses
+            .iter()
+            .any(|response| response.drag_started_by(egui::PointerButton::Primary))
         && let Some(item) = app.playable_for(now)
     {
         egui::DragAndDrop::set_payload(
@@ -773,18 +773,39 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
 
     // The playing thing answers the same right-click menu as a table row,
     // from the cover or the words.
-    if draggable {
-        for response in &responses {
-            fastframe_ui::Menu::new().show_context(response, |ui| {
-                if let Some(item) = app.playable_for(now) {
-                    let context = app.editable_context_playlist();
-                    super::widgets::item_menu(ui, app, &item, context.as_ref(), None);
-                }
-            });
+    if can_save {
+        let changed = ui.data_mut(|data| {
+            let previous = data.get_temp_mut_or_default::<String>(egui::Id::unique("bar-menu-uri"));
+            if *previous == now.uri {
+                return false;
+            }
+            previous.clone_from(&now.uri);
+            true
+        });
+        if changed {
+            let popup = egui::Id::unique(LIKED_POPUP_ID);
+            egui::Popup::close_id(ui.ctx(), popup);
+            forget_playlist_picker(ui, popup);
         }
-    }
+        for response in &responses {
+            let menu_id = response.id.with("now-playing-menu");
+            if changed {
+                egui::Popup::close_id(ui.ctx(), menu_id);
+            }
+            fastframe_ui::Menu::new()
+                .id(menu_id)
+                .show_context(response, |ui| {
+                    if let Some(item) = app.playable_for(now) {
+                        let context = if item.is_track() {
+                            app.editable_context_playlist()
+                        } else {
+                            None
+                        };
+                        super::widgets::item_menu(ui, app, &item, context.as_ref(), None);
+                    }
+                });
+        }
 
-    if !now.is_episode {
         let saved = app.is_saved(&now.uri).unwrap_or(false);
         // A liked heart stays green under the pointer, like shuffle.
         let (icon, color, hover, tooltip) = if saved {
@@ -792,14 +813,22 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 Icon::CircleCheck,
                 palette.accent,
                 palette.accent_hover,
-                gettext(app.locale, "Add to playlist"),
+                if now.is_episode {
+                    gettext(app.locale, "Remove from Your Library")
+                } else {
+                    gettext(app.locale, "Add to playlist")
+                },
             )
         } else {
             (
                 Icon::CirclePlus,
                 palette.secondary,
                 palette.text,
-                gettext(app.locale, "Save to Liked Songs"),
+                if now.is_episode {
+                    gettext(app.locale, "Save episode")
+                } else {
+                    gettext(app.locale, "Save to Liked Songs")
+                },
             )
         };
         // Sit the heart just past the actual text, not at the region's far
@@ -815,21 +844,14 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         let popup_id = egui::Id::unique(LIKED_POPUP_ID);
         let query_id = popup_id.with("query");
         let checks_id = popup_id.with("checks");
-        // What the menu holds while open, dropped once it closes.
-        let forget = |ui: &mut egui::Ui| {
-            ui.data_mut(|data| {
-                data.remove::<String>(query_id);
-                data.remove::<PlaylistChecks>(checks_id);
-            });
-        };
         // A liked song's heart opens a checklist of Liked Songs and the
         // playlists, as Spotify's phone app does: checks change nothing
         // until Done, and a click outside drops them. The first click on a
         // song not yet liked still likes it at once (#792).
-        match saved {
+        match saved && !now.is_episode {
             false => {
                 egui::Popup::close_id(ui.ctx(), popup_id);
-                forget(ui);
+                forget_playlist_picker(ui, popup_id);
                 if response.clicked() {
                     app.actions.push(Action::ToggleSaved(now.uri.clone()));
                 }
@@ -885,11 +907,18 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                         }
                     });
                 if shown.is_none() {
-                    forget(ui);
+                    forget_playlist_picker(ui, popup_id);
                 }
             }
         }
     }
+}
+
+fn forget_playlist_picker(ui: &egui::Ui, popup: egui::Id) {
+    ui.data_mut(|data| {
+        data.remove::<String>(popup.with("query"));
+        data.remove::<PlaylistChecks>(popup.with("checks"));
+    });
 }
 
 /// The transport's button widths: icon buttons occupy icon size + 12; the

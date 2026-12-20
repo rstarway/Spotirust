@@ -169,24 +169,19 @@ fn entry_offset(ctx: &egui::Context, budget: crate::power::Budget, width: f32) -
     width * (1.0 - t).powi(2) * (1.0 - 1.27 * t + 1.15 * t * t)
 }
 
-fn item_page(now: &NowPlaying) -> Option<Page> {
+pub(super) fn item_destination(now: &NowPlaying) -> Option<Action> {
     if now.is_episode {
-        now.show_id
-            .as_ref()
-            .filter(|id| !id.is_empty())
-            .cloned()
-            .map(Page::Show)
+        widgets::episode_destination(now.show_id.as_deref(), &now.uri)
     } else {
         now.album_id
             .as_ref()
             .filter(|id| !id.is_empty())
-            .cloned()
-            .map(Page::Album)
+            .map(|id| Action::Open(Page::Album(id.clone())))
     }
 }
 
 /// A local file URI can contain the file owner’s private metadata.
-fn supports_item_actions(uri: &str) -> bool {
+pub(super) fn supports_item_actions(uri: &str) -> bool {
     uri.strip_prefix("spotify:track:")
         .or_else(|| uri.strip_prefix("spotify:episode:"))
         .is_some_and(crate::link::is_id)
@@ -210,21 +205,21 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
             ui.set_width(text_w.max(1.0));
             ui.spacing_mut().item_spacing.y = 2.0;
             let font = theme::bold(if width >= 320.0 { 24.0 } else { 20.0 });
-            if now.album_id.is_some() || now.show_id.is_some() {
-                if theme::link(ui, &now.title, font, palette.text).clicked()
-                    && let Some(page) = item_page(now)
-                {
-                    app.actions.push(Action::Open(page));
+            if let Some(destination) = item_destination(now) {
+                if theme::link(ui, &now.title, font, palette.text).clicked() {
+                    app.actions.push(destination);
                 }
             } else {
                 theme::text(ui, &now.title, font, palette.text);
             }
-            if now.artists.is_empty() {
-                if let Some(id) = now.show_id.as_ref().filter(|id| !id.is_empty()) {
+            if now.is_episode || now.artists.is_empty() {
+                if now.is_episode
+                    && let Some(action) = item_destination(now)
+                {
                     if theme::link(ui, &now.subtitle, theme::regular(14.0), palette.secondary)
                         .clicked()
                     {
-                        app.actions.push(Action::Open(Page::Show(id.clone())));
+                        app.actions.push(action);
                     }
                 } else {
                     theme::text(ui, &now.subtitle, theme::regular(14.0), palette.secondary);
@@ -293,22 +288,22 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
     let palette = app.palette;
     let locale = app.locale;
     let context = app.playing_from();
-    let (title, page) = if let Some(from) = context {
-        (from.name, from.page)
+    let (title, destination) = if let Some(from) = context {
+        (from.name, from.page.map(Action::Open))
     } else {
         let title = if now.album_name.is_empty() {
             &now.title
         } else {
             &now.album_name
         };
-        (title.clone(), item_page(now))
+        (title.clone(), item_destination(now))
     };
     let art = now
         .art_url
         .as_deref()
         .or(now.art_small.as_deref())
         .filter(|url| !url.is_empty());
-    let menu = !now.is_episode && supports_item_actions(&now.uri);
+    let menu = supports_item_actions(&now.uri);
     let menu_id = ui.make_persistent_id("now-track-menu");
     // Never apply an already open menu's command to the next song.
     if changed {
@@ -333,9 +328,9 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
             Layout::left_to_right(Align::Center),
             |ui| {
                 ui.set_width(width);
-                if let Some(page) = page {
+                if let Some(destination) = destination {
                     if theme::link(ui, title, theme::bold(15.0), palette.text).clicked() {
-                        app.actions.push(Action::Open(page));
+                        app.actions.push(destination);
                     }
                 } else {
                     theme::text(ui, title, theme::bold(15.0), palette.text);
@@ -346,6 +341,10 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
             let more = button(ui, Icon::Ellipsis, &gettext(locale, "More"));
             fastframe_ui::Menu::new().id(menu_id).show(&more, |menu| {
                 if let Some(item) = app.playable_for(now) {
+                    if now.is_episode {
+                        widgets::item_menu(menu, app, &item, None, None);
+                        return;
+                    }
                     let context = app.editable_context_playlist();
                     widgets::item_menu(menu, app, &item, context.as_ref(), None);
                     widgets::menu_separator(menu, &palette);
@@ -454,8 +453,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                             ui.spacing_mut().item_spacing.y = 16.0;
                             let card_w = ui.available_width().max(180.0);
 
-                            let page = item_page(&now);
-                            let sense = if page.is_some() {
+                            let destination = item_destination(&now);
+                            let sense = if destination.is_some() {
                                 Sense::click()
                             } else {
                                 Sense::hover()
@@ -472,7 +471,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                                 Icon::Music,
                                 Some(app.backend.art()),
                             );
-                            if let Some(page) = page {
+                            if let Some(destination) = destination {
                                 let name = if now.album_name.is_empty() {
                                     &now.title
                                 } else {
@@ -490,7 +489,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                                     .clicked()
                                 {
-                                    app.actions.push(Action::Open(page));
+                                    app.actions.push(destination);
                                 }
                             }
 
@@ -506,7 +505,8 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                                 );
                             }
 
-                            if let Some(artist_ref) = now.artists.first()
+                            if !now.is_episode
+                                && let Some(artist_ref) = now.artists.first()
                                 && let Some(artist_id) =
                                     artist_ref.id.as_deref().filter(|id| !id.is_empty())
                             {
@@ -1183,6 +1183,18 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_episode_with_no_show_id_resolves_only_its_own_link() {
+        for show in [None, Some(""), Some("bad:id")] {
+            assert!(
+                matches!(widgets::episode_destination(show, "spotify:episode:AbC"),
+                Some(Action::OpenLink(uri)) if uri == "spotify:episode:AbC")
+            );
+        }
+        assert!(widgets::episode_destination(None, "spotify:track:AbC").is_none());
+        assert!(widgets::episode_destination(None, "spotify:episode:").is_none());
+    }
 
     #[test]
     fn actions_only_accept_shareable_spotify_items() {

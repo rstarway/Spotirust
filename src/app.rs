@@ -2528,12 +2528,25 @@ impl App {
     }
 
     pub(crate) fn playable_for(&self, now: &NowPlaying) -> Option<PlayableItem> {
-        if now.is_episode {
-            return None;
-        }
-        if let Some(track) = now.id.as_deref().and_then(|id| self.track_cache.get(id)) {
-            return Some(PlayableItem::from(track.clone()));
-        }
+        let episode = if now.is_episode {
+            let id = now
+                .uri
+                .strip_prefix("spotify:episode:")
+                .filter(|id| crate::link::is_id(id))?;
+            if let Some(item @ PlayableItem::Episode(_)) = self
+                .remote_fresh()
+                .and_then(|remote| remote.state.item.as_ref())
+                .filter(|item| item.uri() == now.uri)
+            {
+                return Some(item.clone());
+            }
+            Some(id)
+        } else {
+            if let Some(track) = now.id.as_deref().and_then(|id| self.track_cache.get(id)) {
+                return Some(PlayableItem::from(track.clone()));
+            }
+            None
+        };
         // The album and art go along, so a playlist row added from the
         // player bar shows them before Spotify returns the song.
         let images = [(&now.art_small, 64), (&now.art_url, 640)]
@@ -2546,6 +2559,27 @@ impl App {
                 })
             })
             .collect();
+        if let Some(id) = episode {
+            let show = now
+                .show_id
+                .as_deref()
+                .filter(|id| crate::link::is_id(id))
+                .map(|id| Show {
+                    id: id.to_owned(),
+                    name: now.album_name.clone(),
+                    uri: format!("spotify:show:{id}"),
+                    ..Default::default()
+                });
+            return Some(PlayableItem::from(crate::api::models::Episode {
+                id: id.to_owned(),
+                uri: now.uri.clone(),
+                name: now.title.clone(),
+                duration_ms: now.duration_ms,
+                images,
+                show,
+                ..Default::default()
+            }));
+        }
         Some(PlayableItem::from(Track {
             id: now.id.clone(),
             uri: now.uri.clone(),
@@ -2628,6 +2662,7 @@ impl App {
                 .uri
                 .rsplit(':')
                 .next()
+                .filter(|_| !track.is_episode)
                 .and_then(|id| self.track_cache.get(id));
             // Playback already carries artist IDs. Keep those links available
             // while the Web API is loading (or its cached credits have no IDs).
@@ -2800,6 +2835,9 @@ impl App {
     }
 
     fn cached_track_preview(&self, uri: &str, position_ms: u32) -> Option<NowPlaying> {
+        if uri.starts_with("spotify:episode:") {
+            return None;
+        }
         let track = self.track_cache.get(util::uri_id(uri)?)?;
         Some(NowPlaying {
             local: true,
@@ -14003,11 +14041,13 @@ impl App {
 
     /// Queue row built from cached details or a temporary label.
     fn optimistic_queue_item(&self, uri: &str, label: &str) -> PlayableItem {
-        let cached = util::uri_id(uri)
-            .and_then(|id| self.track_cache.get(id))
-            .cloned();
-        if let Some(track) = cached {
-            return PlayableItem::from(track);
+        // Episode and song IDs are from different namespaces. A cached song
+        // must never replace a newly queued episode with the same ID.
+        let episode = uri.strip_prefix("spotify:episode:");
+        if episode.is_none()
+            && let Some(track) = util::uri_id(uri).and_then(|id| self.track_cache.get(id))
+        {
+            return PlayableItem::from(track.clone());
         }
         if let Some(item) = self.queue.get().and_then(|queue| {
             queue
@@ -14026,6 +14066,21 @@ impl App {
             .find(|item| item.uri() == uri)
         {
             return item.clone();
+        }
+        if let Some(id) = episode {
+            if let Some(now) = self
+                .playback_snapshot()
+                .filter(|now| now.is_episode && now.uri == uri)
+                && let Some(item) = self.playable_for(&now)
+            {
+                return item;
+            }
+            return PlayableItem::from(crate::api::models::Episode {
+                id: id.into(),
+                uri: uri.into(),
+                name: label.into(),
+                ..Default::default()
+            });
         }
         let known = self
             .album_pages
@@ -23737,6 +23792,27 @@ pub(crate) mod tests {
             0,
             "the playing episode is not sent back to an older saved place"
         );
+    }
+
+    #[test]
+    fn queued_episodes_never_borrow_a_song_with_the_same_id() {
+        let mut app = headless_app();
+        app.track_cache.insert(
+            "same".into(),
+            Track {
+                uri: "spotify:track:same".into(),
+                name: "Unrelated".into(),
+                ..Default::default()
+            },
+        );
+        for id in ["same", "unknown"] {
+            let uri = format!("spotify:episode:{id}");
+            assert!(app.cached_track_preview(&uri, 0).is_none());
+            let item = app.optimistic_queue_item(&uri, "Podcast episode");
+            assert!(matches!(item, PlayableItem::Episode(ref ep)
+                if ep.id == id && ep.uri == uri && ep.name == "Podcast episode"));
+        }
+        app.backend.shutdown();
     }
 
     /// A started episode resumes where Spotify left it; a finished or
