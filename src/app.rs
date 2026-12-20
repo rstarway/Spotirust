@@ -449,6 +449,13 @@ struct PodcastGrid {
     indices: std::sync::Arc<[usize]>,
 }
 
+/// Only queued jobs own a sender once the initial snapshots have been handed
+/// over. A later write can supersede a queued job, so it inherits the check.
+struct SignOutWrites {
+    pending: std::sync::Weak<std::sync::mpsc::Sender<()>>,
+    failures: std::sync::mpsc::Receiver<()>,
+}
+
 pub struct App {
     pub dirs: AppDirs,
     #[cfg(windows)]
@@ -692,6 +699,8 @@ pub struct App {
     /// Set only after the verified account's local history has loaded.
     pub(crate) history_path: Option<std::path::PathBuf>,
     pub(crate) clearing_history: Option<std::sync::mpsc::Receiver<bool>>,
+    sign_out_requested: bool,
+    sign_out_writes: Option<SignOutWrites>,
     /// Writes settings, session and history off the UI thread.
     files: std::sync::Arc<fastframe_file::Writer>,
     /// Current track timing used to decide when a play counts.
@@ -1506,6 +1515,8 @@ impl App {
             plays: Default::default(),
             history_path: None,
             clearing_history: None,
+            sign_out_requested: false,
+            sign_out_writes: None,
             files: Default::default(),
             listening: None,
             recents: crate::model::CursorList::default(),
@@ -3997,6 +4008,11 @@ impl App {
             }
             AuthStatus::WaitingForBrowser { url } => self.sign_in_url = Some(url.clone()),
             AuthStatus::SignedOut => {
+                // A fresh start without credentials has no previous listener.
+                let had_session = matches!(self.auth, AuthStatus::Connected { .. })
+                    || self.pending_session.is_some()
+                    || self.session_dirty
+                    || self.user.is_some();
                 self.forget_searches();
                 self.forget_playback_session();
                 self.prime_library = false;
@@ -4027,6 +4043,22 @@ impl App {
                 self.editable_by_grant.clear();
                 self.account_caches_due = false;
                 self.reset_data();
+                let clear_settings =
+                    std::mem::take(&mut self.sign_out_requested) || self.settings_dirty;
+                if !self.offline && (had_session || clear_settings) {
+                    // Enqueue the cleared snapshots before another account can
+                    // connect, even if a normal save just reset the debounce.
+                    let (send, failures) = std::sync::mpsc::channel();
+                    let send = std::sync::Arc::new(send);
+                    self.sign_out_writes = Some(SignOutWrites {
+                        pending: std::sync::Arc::downgrade(&send),
+                        failures,
+                    });
+                    self.save_session();
+                    if clear_settings {
+                        self.save_settings();
+                    }
+                }
             }
             AuthStatus::Failed(message) => {
                 self.sign_in_url = None;
@@ -5238,7 +5270,27 @@ impl App {
         }
     }
 
+    fn poll_sign_out_writes(&mut self, ctx: &egui::Context) {
+        let Some(pending) = &self.sign_out_writes else {
+            return;
+        };
+        match pending.failures.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.sign_out_writes = None,
+            Ok(()) => {
+                self.sign_out_writes = None;
+                self.toast_error(gettext(
+                    self.locale,
+                    "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust.",
+                ));
+            }
+        }
+    }
+
     fn tick(&mut self, ctx: &egui::Context) {
+        self.poll_sign_out_writes(ctx);
         self.poll_history_clear(ctx);
         self.poll_custom_themes(ctx);
         self.retry_soloist_when_due(ctx);
@@ -6300,6 +6352,7 @@ impl App {
 
     fn save_settings(&mut self) {
         if self.settings.proxy_password_legacy {
+            self.write_snapshot(&self.dirs.settings_file(), None);
             self.settings_dirty = false;
             self.last_settings_save = Instant::now();
             // Do not erase the sole surviving legacy password when the native
@@ -6314,13 +6367,7 @@ impl App {
         }
         let mut saved = self.settings.clone();
         self.applied_proxy_preferences.apply_to(&mut saved);
-        if let Some(text) = saved.encode() {
-            self.files.write(
-                &self.dirs.settings_file(),
-                text,
-                fastframe_file::Access::Default,
-            );
-        }
+        self.write_snapshot(&self.dirs.settings_file(), saved.encode());
     }
 
     /// Called at launch or by the local reload command. Construction and window
@@ -15609,6 +15656,9 @@ impl App {
                 }
             }
             Action::SignOut => {
+                // A regular save can consume settings_dirty before SignedOut.
+                // Even an empty list may still have an older copy on disk.
+                self.sign_out_requested = true;
                 self.reset_search();
                 self.forget_searches();
                 self.forget_playback_session();
@@ -17560,13 +17610,27 @@ impl App {
                 }),
                 ..account
             };
-            if let Some(text) = session.encode() {
-                self.files.write(
-                    &self.dirs.session_file(),
-                    text,
-                    fastframe_file::Access::Default,
-                );
+            self.write_snapshot(&self.dirs.session_file(), session.encode());
+        }
+    }
+
+    fn write_snapshot(&self, path: &std::path::Path, text: Option<String>) {
+        let failed = self
+            .sign_out_writes
+            .as_ref()
+            .and_then(|writes| writes.pending.upgrade());
+        let access = fastframe_file::Access::Default;
+        match (text, failed) {
+            (Some(text), None) => self.files.write(path, text, access),
+            (Some(text), Some(failed)) => {
+                self.files.write_or(path, text, access, move || {
+                    let _ = failed.send(());
+                });
             }
+            (None, Some(failed)) => {
+                let _ = failed.send(());
+            }
+            (None, None) => {}
         }
     }
 
@@ -21247,6 +21311,124 @@ pub(crate) mod tests {
         assert_eq!(app.toasts.len(), 1);
         assert_eq!(app.toasts[0].kind, ToastKind::Error);
         assert!(app.toasts[0].message.contains("права на папки"));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn sign_out_hands_clean_snapshots_to_the_writer_before_the_next_tick() {
+        let mut app = test_app("sign-out-snapshots");
+        app.backend.set_offline(true);
+        app.user = Some(User {
+            id: "alice".into(),
+            ..Default::default()
+        });
+        app.settings.search_history_account = Some("alice".into());
+        app.settings.search_history = vec!["private".into()];
+        app.resume_track = Some("spotify:track:previous".into());
+        app.save_state();
+        assert!(app.flush_files());
+        assert_eq!(
+            Settings::load(&app.dirs.settings_file()).search_history,
+            ["private"]
+        );
+        assert!(
+            SessionState::load(&app.dirs.session_file())
+                .last_track
+                .is_some()
+        );
+
+        fastframe_file::mark_ui_thread();
+        app.apply(Action::SignOut, &egui::Context::default());
+        app.handle_auth(AuthStatus::SignedOut);
+        assert!(app.flush_files());
+        app.poll_sign_out_writes(&egui::Context::default());
+        assert!(app.sign_out_writes.is_none());
+        assert!(app.toasts.is_empty());
+        let session = SessionState::load(&app.dirs.session_file());
+        assert!(session.account_id.is_none());
+        assert!(session.last_track.is_none());
+        let settings = Settings::load(&app.dirs.settings_file());
+        assert!(settings.search_history_account.is_none());
+        assert!(settings.search_history.is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn sign_out_tracks_the_replacement_of_a_queued_session_write() {
+        let mut app = test_app("replaced-cleanup");
+        app.backend.set_offline(true);
+        let (entered, start) = std::sync::mpsc::channel();
+        let (resume, wait) = std::sync::mpsc::channel();
+        let wait = std::sync::Mutex::new(wait);
+        app.files = Arc::new(fastframe_file::Writer::with_write(move |path, _, _| {
+            if path.ends_with("hold") {
+                entered.send(()).unwrap();
+                wait.lock()
+                    .unwrap()
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap();
+                Ok(())
+            } else if path.ends_with("session.json") {
+                Err(std::io::ErrorKind::PermissionDenied.into())
+            } else {
+                Ok(())
+            }
+        }));
+        app.files.write(
+            &app.dirs.state.join("hold"),
+            "",
+            fastframe_file::Access::Default,
+        );
+        start.recv_timeout(Duration::from_secs(5)).unwrap();
+        app.session_dirty = true;
+        app.handle_auth(AuthStatus::SignedOut);
+        app.save_session();
+        resume.send(()).unwrap();
+        assert!(app.flush_files());
+        app.poll_sign_out_writes(&egui::Context::default());
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_save_before_sign_out_confirmation_cannot_hide_a_locked_proxy_store() {
+        let mut app = test_app("locked-sign-out");
+        app.backend.set_offline(true);
+        app.settings.proxy_password_legacy = true;
+        app.settings.search_history_account = Some("alice".into());
+        app.settings.search_history = vec!["private".into()];
+        let ctx = egui::Context::default();
+        app.apply(Action::ForgetSearch("private".into()), &ctx);
+        assert!(app.settings.search_history_account.is_none());
+        app.apply(Action::SignOut, &ctx);
+        app.save_settings();
+        assert!(!app.settings_dirty);
+        app.handle_auth(AuthStatus::SignedOut);
+        assert!(app.flush_files());
+        app.poll_sign_out_writes(&ctx);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn sign_out_reports_failed_snapshots_once_without_blocking_the_ui() {
+        let mut app = test_app("failed-sign-out-snapshots");
+        app.backend.set_offline(true);
+        app.settings.search_history_account = Some("alice".into());
+        app.session_dirty = true;
+        app.files = Arc::new(fastframe_file::Writer::with_write(|_, _, _| {
+            Err(std::io::ErrorKind::PermissionDenied.into())
+        }));
+        app.handle_auth(AuthStatus::SignedOut);
+        assert!(app.flush_files());
+        let ctx = egui::Context::default();
+        app.poll_sign_out_writes(&ctx);
+        app.poll_sign_out_writes(&ctx);
+        assert!(app.sign_out_writes.is_none());
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
         app.backend.shutdown();
     }
 

@@ -83,7 +83,9 @@ If Spotirust reports that it could not remove sign-in data, check that your Wind
 
 Avoid redirecting cache folders through Windows junctions or symbolic links. Cleanup skips linked cache directories and can leave files behind if an account folder is locked. The playlist cache also refuses to append to files shared through hard links.
 
-The session and settings files are updated in the background. An interrupted or failed write can leave older values on disk. A successful sign-out can still leave local plays, settings, the network proxy password, installed Soloist builds and diagnostic logs. The main log rotates at 10 MiB to `spotifast.1.log`. Sign-out leaves that log and `panic.log` in place. Check logs for personal information before sharing them.
+When the backend confirms sign-out, Spotirust queues an updated `session.json` immediately. Explicit sign-out also queues `settings.json`, even if the last search was already removed by hand. This skips the usual two-second interval between saves. The window stays responsive while the writer replaces the files. If either cleanup write reports a failure, Spotirust shows a warning. A locked legacy proxy password can also delay saving the settings until the password can be migrated safely. An interruption or a failed write can leave older values on disk.
+
+A successful sign-out can still leave local plays, settings, the network proxy password, installed Soloist builds and diagnostic logs. The settings include the URIs of pinned items and the custom playlist order. These preferences belong to the Windows profile. The main log rotates at 10 MiB to `spotifast.1.log`. Sign-out leaves that log and `panic.log` in place. Check logs for personal information before sharing them.
 
 Spotirust removes recognized Soloist account directories, including their player logs, after stopping the player. It refuses to open or remove a redirected account directory. Unexpected entries can cause a removal warning.
 
