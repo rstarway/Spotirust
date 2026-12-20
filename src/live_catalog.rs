@@ -1,0 +1,135 @@
+//! Opt-in checks of public information. No player or Connect device is started.
+//! Keep credentials, raw responses and account details out of diagnostics.
+use super::*;
+use crate::{
+    api::{ApiClient, ApiSource},
+    credentials::{Grant, Slot, Store},
+    paths::AppDirs,
+};
+
+#[tokio::test]
+#[ignore = "requires an installed, signed-in playback session and network access"]
+async fn live_catalog() {
+    assert_eq!(std::env::var("SPOTIRUST_LIVE_CATALOG").as_deref(), Ok("1"));
+    tokio::time::timeout(std::time::Duration::from_secs(75), compare())
+        .await
+        .expect("catalog check timed out");
+}
+async fn compare() {
+    let store = Store::new(AppDirs::installed());
+    let Ok(data) = store.lease(Slot::Playback).load().await else {
+        panic!("could not open installed playback session")
+    };
+    let Some(Grant::Playback(grant)) = data.grant else {
+        panic!("playback session unavailable")
+    };
+    let session = Session::new(librespot_core::SessionConfig::default(), None);
+    if session.connect(grant, false).await.is_err() {
+        panic!("session connection failed")
+    }
+    let client = ApiClient::new(
+        crate::http::plain_client(),
+        Default::default(),
+        10,
+        50,
+        ApiSource::Personal,
+    );
+    for id in ["4Z8W4fKeB5YxbusRsdQVPb", "00FQb4jTyendYWaN8pK0wa"] {
+        let uri = format!("spotify:artist:{id}");
+        let Ok(login) = session.login5().auth_token().await else {
+            panic!("session authorization failed")
+        };
+        let Ok(token) = session.spclient().client_token().await else {
+            panic!("client authorization failed")
+        };
+        let Ok(body) = client
+            .artist_overview(&session.username(), &uri, &login.access_token, &token)
+            .await
+        else {
+            panic!("artist overview unavailable")
+        };
+        let artist = &body["data"]["artistUnion"];
+        let expected = artist
+            .pointer("/discography/popularReleasesAlbums/items")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v["uri"].as_str())
+            .take(10)
+            .collect::<Vec<_>>();
+        let badge = artist
+            .pointer("/onPlatformReputationTrait/verification/isVerified")
+            .and_then(|v| v.as_bool());
+        let Ok(meta) = page_metadata(&session, &client, &uri).await else {
+            panic!("metadata unavailable")
+        };
+        let ranks = meta
+            .artist_profile
+            .ranked_releases
+            .iter()
+            .map(|r| r.uri.as_str())
+            .collect::<Vec<_>>();
+        let Ok(fallback) =
+            artist_albums(&session, &client, id, "album,single,compilation", 0).await
+        else {
+            panic!("catalog missing")
+        };
+        let list = &fallback.page.items;
+        println!(
+            "artist {id} verification={badge:?} ranked={} fallback={} preview={}",
+            ranks.len(),
+            list.len(),
+            fallback.preview
+        );
+        assert_eq!(meta.artist_profile.verified, badge.unwrap_or(false));
+        assert_eq!(ranks, expected);
+        assert!(!ranks.is_empty() && !list.is_empty());
+        assert!(
+            list.windows(2)
+                .all(|w| w[0].release_date >= w[1].release_date)
+        );
+        assert_eq!(
+            list.len(),
+            list.iter()
+                .map(|r| &r.id)
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        );
+    }
+    let first = public_playlists(&session, "spotify")
+        .await
+        .expect("editorial profile missing");
+    let next = public_playlist_prefix(&session, "spotify", 200)
+        .await
+        .expect("larger public shelf missing");
+    let mut profile = crate::model::ProfilePage::default();
+    let before = first.items.len();
+    profile.playlists.items = first.items;
+    profile.append_catalog(Page::whole(next.items));
+    let rows = &profile.playlists.items;
+    println!(
+        "editorial profile {before} -> {} unique public playlists",
+        rows.len()
+    );
+    assert!(rows.len() > before && rows.len() > 100);
+    assert!(
+        rows.iter()
+            .all(|p| p.owner.id.as_deref() == Some("spotify") && p.public == Some(true))
+    );
+    assert_eq!(
+        rows.len(),
+        rows.iter()
+            .map(|p| &p.id)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+    );
+    for id in ["37i9dQZF1DXcBWIGoYBM5M", "37i9dQZF1DX0XUsuxWHRQd"] {
+        let Ok(p) = playlist(&session, id).await else {
+            panic!("editorial playlist unavailable")
+        };
+        let banner = p.banner_image().expect("expected editorial artwork");
+        assert_ne!(p.cover_image(300), Some(banner.url.as_str()));
+        println!("playlist {id} has a separate desktop banner");
+    }
+    session.shutdown();
+}

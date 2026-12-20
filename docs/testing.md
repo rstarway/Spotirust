@@ -554,6 +554,25 @@ Build `cargo build --locked --no-default-features --example windows_update_probe
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
 
+### Signed-in catalog check
+
+The live test uses the installed playback session and a direct HTTP client. Run it only on a machine where that account and a direct connection may be used. It reads public catalog data without starting a player, advertising a device or modifying a library. The regular test suite skips it.
+
+```powershell
+$env:SPOTIRUST_LIVE_CATALOG = "1"
+try {
+    cargo test --locked --no-default-features --lib session_reads::live_catalog::live_catalog -- --ignored --exact --nocapture
+} finally {
+    Remove-Item Env:SPOTIRUST_LIVE_CATALOG
+}
+```
+
+The check compares popular release URIs with Spotify's signed-in artist overview. It separately checks the fallback catalog for distinct IDs and descending dates. Each of Radiohead and Lana Del Rey returned ten ranked entries and twenty entries in the catalog preview. Neither response supplied the current verification signal. A legacy profile flag alone must not trigger the green badge.
+
+Two editorial playlists supplied an HTTPS desktop header separate from their cover renditions. Both images measured 2660 × 1496 in a separate image check. Keep using the cover if the dedicated URL is missing or invalid and no suitable landscape image exists. These live examples can change by market and date.
+
+The public profile endpoint returns a prefix. Request limits of 100, 200 and 500 returned 84, 147 and 304 owned public playlists for Spotify. All earlier entries were present in each larger response. The reported totals varied, so never use the number of visible cards as a server offset. The client requests larger prefixes on demand up to a limit of 2,000. If the prefix stops growing or reaches that limit, further discovery uses the separate catalog where available.
+
 ### Public profiles
 
 1. Open **Profile** from the avatar menu, then open a different profile through a playlist owner. Compare its name, avatar and public playlist count with Spotify. Check an empty profile and a profile with more than 100 owned public playlists.

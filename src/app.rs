@@ -7994,7 +7994,7 @@ impl App {
             id: profile.owner.clone(),
             generation: profile.generation,
             offset,
-            web_only: profile.catalog_started,
+            shelf_limit: profile.requested_shelf(),
         });
     }
 
@@ -8112,8 +8112,8 @@ impl App {
                     return;
                 };
                 if profile.can_expand() {
-                    // Start at zero, even when the session returned 100 cards.
-                    // Give this new offset-zero request its own reply generation.
+                    // Each larger prefix and the first catalog request start at zero.
+                    // A late reply from the previous request must not replace either.
                     self.load_generation = self.load_generation.wrapping_add(1);
                     profile.generation = self.load_generation;
                     profile.catalog_started = true;
@@ -11331,7 +11331,15 @@ impl App {
                 {
                     let catalog = profile.catalog_started;
                     match result {
+                        Ok(page) if catalog && owner.is_some() => {
+                            let before = profile.playlists.items.len();
+                            profile.public_total = public_total;
+                            profile.shelf_capped = shelf_capped;
+                            profile.append_catalog(page);
+                            profile.finish_shelf(profile.playlists.items.len() > before);
+                        }
                         Ok(page) if catalog || offset > 0 => {
+                            profile.next_shelf_limit = None;
                             if profile.append_catalog(page)
                                 && matches!(self.page(), Page::User(open) if *open == id)
                             {
@@ -11342,6 +11350,9 @@ impl App {
                         Ok(page) => {
                             profile.public_total = public_total;
                             profile.shelf_capped = shelf_capped;
+                            if owner.is_some() {
+                                profile.finish_shelf(true);
+                            }
                             profile.awaiting_session &= owner.is_none()
                                 && page.items.is_empty()
                                 && page.next_offset().is_none();
@@ -33262,6 +33273,57 @@ mod tests {
         assert_eq!(&*filter.matches(&profile.playlists).unwrap(), &[1]);
         filter.query.clear();
         assert!(filter.matches(&profile.playlists).is_none());
+    }
+
+    #[test]
+    fn a_larger_profile_prefix_preserves_filters_order_and_bounded_requests() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("spotify".into());
+        app.open(page.clone());
+        let reply = |generation, count: u32| ApiResponse::ProfilePlaylists {
+            id: "spotify".into(),
+            generation,
+            offset: 0,
+            public_total: Some(count + 1499),
+            shelf_capped: false,
+            owner: Some(Default::default()),
+            result: Ok(crate::api::models::Page::whole(
+                (0..count)
+                    .rev()
+                    .map(|n| Playlist {
+                        id: format!("P{n}"),
+                        name: format!("Playlist {n}"),
+                        ..Default::default()
+                    })
+                    .collect(),
+            )),
+        };
+        let first = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(first, 84));
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.filter.query = "Playlist 146".into();
+        assert_eq!(profile.next_shelf_limit, Some(200));
+        for (limit, count) in [
+            (200, 147),
+            (400, 244),
+            (800, 415),
+            (1600, 823),
+            (2000, 1100),
+        ] {
+            app.load_more(page.clone());
+            let profile = app.profile_page.as_ref().unwrap();
+            assert!(profile.playlists.loading);
+            assert_eq!(profile.requested_shelf(), Some(limit));
+            app.handle_api(reply(profile.generation, count));
+            let profile = app.profile_page.as_mut().unwrap();
+            assert_eq!(profile.playlists.items.len(), count as usize);
+            assert_eq!(profile.playlists.items[0].id, "P83");
+            assert_eq!(profile.filter.matches(&profile.playlists).unwrap().len(), 1);
+            assert!(profile.can_expand());
+        }
+        app.load_more(page);
+        assert_eq!(app.profile_page.as_ref().unwrap().requested_shelf(), None);
     }
 
     #[test]

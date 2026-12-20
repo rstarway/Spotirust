@@ -519,6 +519,9 @@ pub struct Playlist {
     pub description: Option<String>,
     #[serde(default, deserialize_with = "null_default")]
     pub images: Vec<Image>,
+    /// Editorial artwork is separate from the square cover renditions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop_header: Option<Image>,
     #[serde(default)]
     pub owner: Owner,
     #[serde(default)]
@@ -551,10 +554,20 @@ impl Image {
 
 impl Playlist {
     pub(crate) fn banner_image(&self) -> Option<&Image> {
+        if let Some(header) = &self.desktop_header
+            && Self::valid_desktop_header(&header.url)
+        {
+            return Some(header);
+        }
         self.images
             .iter()
             .filter(|image| image.is_banner())
             .max_by_key(|image| image.width)
+    }
+
+    pub(crate) fn valid_desktop_header(url: &str) -> bool {
+        url.strip_prefix("https://i.scdn.co/image/")
+            .is_some_and(|id| id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 
     pub(crate) fn cover_image(&self, target: u32) -> Option<&str> {
@@ -584,6 +597,9 @@ impl Playlist {
         }
         if self.followers.is_none() {
             self.followers.clone_from(&previous.followers);
+        }
+        if self.banner_image().is_none() {
+            self.desktop_header.clone_from(&previous.desktop_header);
         }
         if self.images.is_empty() {
             self.images.clone_from(&previous.images);
@@ -1099,8 +1115,42 @@ mod tests {
         assert_eq!(playlist.followers, None);
     }
 
-    /// The Web API's playlist view reports how many people saved it; a null
-    /// or missing count reads as none.
+    #[test]
+    fn editorial_header_is_separate_from_covers_and_bound_to_the_revision() {
+        let header = "https://i.scdn.co/image/0123456789abcdef0123456789abcdef01234567";
+        let playlist = Playlist {
+            id: "p".into(),
+            snapshot_id: Some("revision".into()),
+            images: vec![Image {
+                url: "https://art/cover".into(),
+                ..Default::default()
+            }],
+            desktop_header: Some(Image {
+                url: header.into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut current = playlist.clone();
+        current.desktop_header = None;
+        current.fill_revision_details(&playlist);
+        assert_eq!(current.banner_image().unwrap().url, header);
+        assert_eq!(current.cover_image(640), Some("https://art/cover"));
+        current.desktop_header = None;
+        current.snapshot_id = Some("new".into());
+        current.fill_revision_details(&playlist);
+        assert!(current.banner_image().is_none());
+        for url in [
+            header.replace("https:", "http:"),
+            header.replace("i.scdn.co", "i.scdn.co.invalid"),
+            header.replace("image/", "image/../"),
+            format!("{header}?q=1"),
+            header.replace('f', "z"),
+        ] {
+            assert!(!Playlist::valid_desktop_header(&url));
+        }
+    }
+
     #[test]
     fn playlist_banner_needs_verified_dimensions_and_keeps_the_square_cover() {
         let image = |url: &str, width, height| Image {

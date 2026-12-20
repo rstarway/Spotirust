@@ -53,7 +53,7 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Pace startup reads and recover from a temporary rate limit without hiding available tracks and releases on an artist page.
 - [x] Keep same-title releases with distinct Spotify IDs, share the artist overview during navigation and recover the first catalog page after a playback session reconnect.
 - [x] Keep adjacent cards clickable when a Play overlay appears or leaves the viewport.
-- [ ] Compare the order of popular releases and the fallback catalog on a signed-in account.
+- [x] Compare popular releases and the fallback catalog on a signed-in account. Radiohead and Lana Del Rey each matched ten ranked entries and returned twenty distinct releases in date order.
 - [ ] Compare verified and unverified artists on a live account. Check the same track before and after the playback session connects and after a sign-out.
 - [x] Limit wrapped preview lyrics to four lines. Retry an unavailable preview after reconnection, including when the panel was hidden.
 - [x] Keep episode progress clear of the menu and show the actual save or remove action. Test both episode views with 5,000 entries.
@@ -64,7 +64,7 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] [Rehearse a signed update locally](docs/testing.md#local-windows-update-rehearsal) with an ephemeral key and a test updater. Verify rejection of altered downloads, in-place replacement and the first frame of the relaunched 0.2.0-alpha.1 player.
 - [ ] Repeat with the publisher signature and two installed builds on a disposable account. Verify a normal tray exit, sign-in persistence and automatic restart.
 - [x] Open your own profile from the avatar menu and find additional public playlists without losing the first page or search.
-- [ ] Verify a real editorial banner and catalog continuation on a signed-in profile with more than 100 owned public playlists.
+- [x] Verify real editorial banners and public playlist continuation. The [live catalog check](docs/testing.md#signed-in-catalog-check) found two separate desktop images and expanded Spotify’s profile from 84 to 147 unique public playlists.
 
 ## End-to-end checks before tagging
 

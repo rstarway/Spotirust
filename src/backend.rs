@@ -382,7 +382,7 @@ pub enum ApiRequest {
         id: String,
         generation: u64,
         offset: u32,
-        web_only: bool,
+        shelf_limit: Option<u32>,
     },
     RelatedArtists {
         id: String,
@@ -5984,12 +5984,12 @@ async fn handle(
         id,
         generation,
         offset: 0,
-        web_only: false,
+        shelf_limit: Some(limit),
     } = &request
         && let Some(engine) = session_engine
         && let Ok(Some(page)) = tokio::time::timeout(
             Duration::from_secs(10),
-            session_reads::public_playlists(engine.session(), id),
+            session_reads::public_playlist_prefix(engine.session(), id, *limit),
         )
         .await
     {

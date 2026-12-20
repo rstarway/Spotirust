@@ -1436,7 +1436,10 @@ fn matching_profile(body: &serde_json::Value, id: &str) -> Option<UserProfile> {
     Some(profile_from_json(body))
 }
 
-const PUBLIC_SHELF_LIMIT: u32 = 100;
+pub(crate) const PUBLIC_SHELF_LIMIT: u32 = 100;
+/// Requests return a prefix rather than a cursor. Bound both transfer size
+/// and how many prefixes a visitor can request before using the catalog.
+pub(crate) const MAX_PUBLIC_SHELF: u32 = 2000;
 
 pub struct PublicShelf {
     pub capped: bool,
@@ -1446,29 +1449,52 @@ pub struct PublicShelf {
 }
 
 /// Only the public shelf, never the owner's private library. This endpoint
-/// accepts a limit but gives no continuation for the same ordering.
+/// accepts a larger limit but may omit rows or change the advertised total.
 pub async fn public_playlists(session: &Session, id: &str) -> Option<PublicShelf> {
-    if !crate::link::user_id(id) {
+    public_playlist_prefix(session, id, PUBLIC_SHELF_LIMIT).await
+}
+
+pub(crate) async fn public_playlist_prefix(
+    session: &Session,
+    id: &str,
+    limit: u32,
+) -> Option<PublicShelf> {
+    if !crate::link::user_id(id) || !(PUBLIC_SHELF_LIMIT..=MAX_PUBLIC_SHELF).contains(&limit) {
         return None;
     }
     let bytes = session
         .spclient()
-        .get_user_profile(
-            &crate::link::encoded_user_id(id),
-            Some(PUBLIC_SHELF_LIMIT),
-            Some(0),
-        )
+        .get_user_profile(&crate::link::encoded_user_id(id), Some(limit), Some(0))
         .await
         .ok()?;
-    parse_public_playlists(&serde_json::from_slice(&bytes).ok()?, id)
+    parse_public_prefix(&serde_json::from_slice(&bytes).ok()?, id, limit)
 }
 
+#[cfg(test)]
 fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicShelf> {
+    parse_public_prefix(body, id, PUBLIC_SHELF_LIMIT)
+}
+
+fn parse_public_prefix(body: &serde_json::Value, id: &str, limit: u32) -> Option<PublicShelf> {
     let profile = matching_profile(body, id)?;
     let rows = body.get("public_playlists")?.as_array()?;
     let mut seen = std::collections::HashSet::new();
     let mut items = Vec::new();
-    for row in rows.iter().take(PUBLIC_SHELF_LIMIT as usize) {
+    for row in rows.iter().take(limit as usize) {
+        if let Some(owner) = row.get("owner_uri")
+            && owner
+                .as_str()
+                .and_then(|uri| uri.strip_prefix("spotify:user:"))
+                .and_then(|value| {
+                    percent_encoding::percent_decode_str(value)
+                        .decode_utf8()
+                        .ok()
+                })
+                .as_deref()
+                != Some(id)
+        {
+            continue;
+        }
         let Some(uri) = row["uri"].as_str().and_then(crate::link::navigation_target) else {
             continue;
         };
@@ -1515,7 +1541,7 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n as usize >= items.len());
     Some(PublicShelf {
-        capped: rows.len() >= PUBLIC_SHELF_LIMIT as usize,
+        capped: rows.len() >= limit as usize,
         profile,
         items,
         total,
@@ -1919,6 +1945,7 @@ fn header(id: &str, list: &SessionPlaylist) -> Playlist {
         uri: format!("spotify:playlist:{id}"),
         description: non_empty(&attributes.description),
         images: playlist_images(attributes),
+        desktop_header: playlist_desktop_header(attributes),
         owner: Owner {
             uri: owner.as_ref().map(|owner| format!("spotify:user:{owner}")),
             id: owner,
@@ -1935,6 +1962,18 @@ fn header(id: &str, list: &SessionPlaylist) -> Playlist {
 /// header read here matches one read there, and the disk cache with both.
 fn snapshot(revision: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(revision)
+}
+
+/// This dedicated field is the desktop hero, even when the session
+/// omits dimensions. Never infer a landscape image from a cover size.
+fn playlist_desktop_header(attributes: &PlaylistAttributes) -> Option<Image> {
+    let url = attributes
+        .format_attributes
+        .get("header_image_url_desktop")?;
+    Playlist::valid_desktop_header(url).then(|| Image {
+        url: url.clone(),
+        ..Default::default()
+    })
 }
 
 /// The cover, from the sized pictures when the list carries them, else the
@@ -3015,7 +3054,9 @@ mod tests {
             {"uri":"spotify:playlist:AbC","name":"Mix"},
             {"uri":"spotify:playlist:AbC","name":"Repeat"},
             {"uri":"spotify:album:Bad","name":"Album"},
-            {"uri":"spotify:playlist:Secret","name":"Secret","public":false}
+            {"uri":"spotify:playlist:Secret","name":"Secret","public":false},
+            {"uri":"spotify:playlist:Other","name":"Other","owner_uri":"spotify:user:other"},
+            {"uri":"spotify:playlist:Invalid","name":"Invalid","owner_uri":42}
         ]});
         let page = super::parse_public_playlists(&body, "spotify").unwrap();
         assert_eq!(page.items.len(), 1);
@@ -4297,3 +4338,7 @@ mod tests {
         assert!(friends_from_json(&serde_json::json!({})).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "live_catalog.rs"]
+mod live_catalog;

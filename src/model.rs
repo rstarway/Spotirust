@@ -1086,6 +1086,8 @@ pub struct ProfilePage {
     pub public_total: Option<u32>,
     /// The overview reached its row limit without a trustworthy total.
     pub shelf_capped: bool,
+    /// Next larger prefix to request. None means to use catalog paging.
+    pub next_shelf_limit: Option<u32>,
     /// The public shelf and the paged catalog have independent orderings.
     pub catalog_started: bool,
     /// Bound the search through duplicates to three pages per explicit click.
@@ -1099,6 +1101,21 @@ impl ProfilePage {
             && self.public_total.map_or(self.shelf_capped, |total| {
                 total as usize > self.playlists.items.len()
             })
+    }
+
+    pub fn requested_shelf(&self) -> Option<u32> {
+        if self.catalog_started {
+            self.next_shelf_limit
+        } else {
+            Some(crate::session_reads::PUBLIC_SHELF_LIMIT)
+        }
+    }
+
+    pub fn finish_shelf(&mut self, grew: bool) {
+        let limit = self.requested_shelf().unwrap_or_default();
+        let max = crate::session_reads::MAX_PUBLIC_SHELF;
+        self.next_shelf_limit = (grew && limit > 0 && limit < max).then(|| (limit * 2).min(max));
+        self.catalog_started = false;
     }
 
     pub fn is_continuation(&self) -> bool {
