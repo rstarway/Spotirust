@@ -1,8 +1,9 @@
-"""Exercise a signed Windows update without publishing or using a release key.
+"""Exercise a Windows update without publishing or accessing the signing key.
 
 Run with a trusted, locally built package. Requires x64 Python, pywin32,
 cryptography, Rust and Inno Setup. The old process is the updater example.
 The new process is the packaged player with a disposable portable profile.
+With --publisher, verify a local signed release and stop before installation.
 """
 import argparse
 import hashlib
@@ -15,7 +16,7 @@ import tempfile
 import time
 import uuid
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 import win32con
 import win32event
 import win32job
@@ -28,7 +29,7 @@ SETUP = runpy.run_path(str(HERE / "test-spotirust-setup.py"))
 PACKAGE = runpy.run_path(str(HERE / "test-spotirust-first-run.py"))
 
 
-def prepare(work, binary, version):
+def fixture(work):
     app = work / "app"
     app.mkdir()
     # A missing data directory would try to adopt installed credentials.
@@ -37,6 +38,44 @@ def prepare(work, binary, version):
         (data / folder).mkdir(parents=True)
     (data / "state/app.ron").write_text("{}", encoding="ascii")
     (data / "config/settings.json").write_text('{"keep_playing_in_background":false}', encoding="ascii")
+    shutil.copyfile(HERE / "spotirust-installer.txt", app / "spotirust-installer.txt")
+    return app
+
+
+def check_publisher(dist, version, checksums):
+    """Check both release assets, then let the real updater stage the installer."""
+    feed = dist / "signed"
+    stem = f"spotirust-v{version}-x86_64-pc-windows-msvc"
+    assets = {stem + "-setup.exe": "Spotirust-Setup.exe", stem + ".zip": "Spotirust-Portable.zip"}
+    if {p.name for p in feed.iterdir()} != {*assets, "checksums.txt", "checksums.txt.sig"}:
+        raise RuntimeError("Unexpected release file set")
+    manifest = (feed / "checksums.txt").read_bytes()
+    key = (ROOT / "assets/spotirust-update-key.hex").read_text(encoding="ascii")
+    Ed25519PublicKey.from_public_bytes(bytes.fromhex(key)).verify(
+        (feed / "checksums.txt.sig").read_bytes(), manifest)
+    expected = "".join(f"{checksums[source]}  {name}\n" for name, source in assets.items())
+    if manifest != expected.encode("ascii"):
+        raise RuntimeError("Signed release differs from the tested build")
+    for name, source in assets.items():
+        if PACKAGE["sha256"](feed / name) != checksums[source]:
+            raise RuntimeError(f"Payload mismatch: {name}")
+    print("PASS publisher signature, setup and portable ZIP", version, flush=True)
+    env = os.environ.copy()
+    env.pop("SPOTIRUST_REHEARSAL_KEY", None)
+    subprocess.run(["cargo", "build", "--locked", "--no-default-features", "--example",
+                    "windows_update_probe", "--target-dir", str(ROOT / "target")],
+                   cwd=ROOT, env=env, check=True)
+    with tempfile.TemporaryDirectory(prefix="SpotirustPublisherQA-") as directory:
+        app = fixture(Path(directory))
+        exe = app / "Spotirust.exe"
+        shutil.copyfile(ROOT / "target/debug/examples/windows_update_probe.exe", exe)
+        subprocess.run([exe, feed], cwd=app, timeout=90, env=env, check=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    print("PASS updater rejected altered data and staged the signed installer without launching it")
+
+
+def prepare(work, binary, version):
+    app = fixture(work)
     feed = work / "feed"
     feed.mkdir()
     pair = Ed25519PrivateKey.generate()
@@ -47,7 +86,6 @@ def prepare(work, binary, version):
                     "--example", "windows_update_probe", "--target-dir", str(ROOT / "target")],
                    cwd=ROOT, env=dict(os.environ, SPOTIRUST_REHEARSAL_KEY=public), check=True)
     shutil.copyfile(ROOT / "target/debug/examples/windows_update_probe.exe", app / "Spotirust.exe")
-    shutil.copyfile(HERE / "spotirust-installer.txt", app / "spotirust-installer.txt")
     setup = SETUP["stage"](work, app, None, payload_only=binary, rehearsal=True)
     name = f"spotirust-v{version}-x86_64-pc-windows-msvc-setup.exe"
     setup = setup.rename(feed / name)
@@ -117,10 +155,13 @@ def exercise(app, feed, version, binary):
         desktop.CloseDesktop()
 
 
-def main(dist):
-    PACKAGE["verify_checksums"](dist)
+def main(dist, publisher):
+    checksums = PACKAGE["verify_checksums"](dist)
     binary = dist / "Spotirust.exe"
     version = PACKAGE["package_version"]()
+    if publisher:
+        check_publisher(dist, version, checksums)
+        return
     PACKAGE["verify_cli"](binary, version)
     with tempfile.TemporaryDirectory(prefix="SpotirustUpdateQA-") as directory:
         app, feed = prepare(Path(directory), binary, version)
@@ -135,4 +176,7 @@ def main(dist):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dist", type=Path, default=ROOT / "dist")
-    main(parser.parse_args().dist.resolve(strict=True))
+    parser.add_argument("--publisher", action="store_true",
+                        help="verify dist/signed and stage the publisher build without installing it")
+    args = parser.parse_args()
+    main(args.dist.resolve(strict=True), args.publisher)

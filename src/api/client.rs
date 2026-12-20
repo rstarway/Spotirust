@@ -573,9 +573,9 @@ impl ApiClient {
         request.response.get_or_init(|| async {
             let query = json!({
                 "operationName": "queryArtistOverview",
-                "variables": {"uri": uri, "locale": "", "includePrerelease": true},
+                "variables": {"uri": uri, "locale": "", "preReleaseV2": false, "includeMusicVideoPreviews": false},
                 "extensions": {
-                    "persistedQuery": {"version": 1, "sha256Hash": "4bc52527bb77a5f8bbb9afe491e9aa725698d29ab73bff58d49169ee29800167"}
+                    "persistedQuery": {"version": 1, "sha256Hash": "eafb1620d783ece118e72fbfede2b0064483e029d3c1aafafa1c2de0e25a89e7"}
                 }
             });
             let result = self.partner_request(bearer, client_token, &query).await.and_then(|body| {

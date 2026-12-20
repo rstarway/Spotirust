@@ -3,6 +3,7 @@ import argparse
 import filecmp
 import hashlib
 import json
+import mmap
 from pathlib import Path
 import runpy
 import shutil
@@ -15,6 +16,7 @@ import zipfile
 import win32api
 import win32con
 import win32event
+import win32file
 import win32job
 import win32process
 import win32service
@@ -24,12 +26,38 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 
 
+def disk_sha256(path):
+    """Read local release files independently of the Windows file cache."""
+    digest = hashlib.sha256()
+    remaining = path.stat().st_size
+    handle = win32file.CreateFile(str(path), win32con.GENERIC_READ, win32con.FILE_SHARE_READ,
+                                  None, win32con.OPEN_EXISTING, win32con.FILE_FLAG_NO_BUFFERING,
+                                  None)
+    try:
+        with mmap.mmap(-1, 1024 * 1024) as block:
+            # Windows aligns the anonymous mapping to its allocation granularity.
+            while remaining:
+                _, chunk = win32file.ReadFile(handle, block)
+                size = len(chunk)
+                if size != min(remaining, len(block)):
+                    raise RuntimeError(f"Short or inconsistent read of {path.name}")
+                digest.update(chunk)
+                del chunk
+                remaining -= size
+    finally:
+        handle.Close()
+    return digest.hexdigest()
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with path.open("rb") as stream:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
-    return digest.hexdigest()
+    result = digest.hexdigest()
+    if result != disk_sha256(path):
+        raise RuntimeError(f"Cached and unbuffered reads differ for {path.name}. Stop packaging.")
+    return result
 
 
 def verify_checksums(dist):

@@ -34,7 +34,12 @@ async fn compare() {
         50,
         ApiSource::Personal,
     );
-    for id in ["4Z8W4fKeB5YxbusRsdQVPb", "00FQb4jTyendYWaN8pK0wa"] {
+    let mut statuses = std::collections::HashSet::new();
+    for id in [
+        "4Z8W4fKeB5YxbusRsdQVPb",
+        "00FQb4jTyendYWaN8pK0wa",
+        "36D5Q9mEMWafac3iuDcpb4",
+    ] {
         let uri = format!("spotify:artist:{id}");
         let Ok(login) = session.login5().auth_token().await else {
             panic!("session authorization failed")
@@ -81,6 +86,15 @@ async fn compare() {
             list.len(),
             fallback.preview
         );
+        println!(
+            "header={} counts={} biography={}",
+            meta.header_image.is_some(),
+            meta.play_counts.len(),
+            meta.artist_profile.biography.is_some()
+        );
+        if let Some(value) = badge {
+            statuses.insert(value);
+        }
         assert_eq!(meta.artist_profile.verified, badge.unwrap_or(false));
         assert_eq!(ranks, expected);
         assert!(!ranks.is_empty() && !list.is_empty());
@@ -95,7 +109,32 @@ async fn compare() {
                 .collect::<std::collections::HashSet<_>>()
                 .len()
         );
+        let song = artist
+            .pointer("/discography/topTracks/items/0/track/uri")
+            .and_then(|v| v.as_str())
+            .and_then(|v| v.strip_prefix("spotify:track:"))
+            .expect("missing top song")
+            .to_owned();
+        assert!(
+            meta.play_counts
+                .contains_key(&format!("spotify:track:{song}"))
+        );
+        if id == "4Z8W4fKeB5YxbusRsdQVPb" {
+            assert!(meta.header_image.is_some());
+        }
+        let expected_badge = badge.expect("verification field missing");
+        tokio::task::spawn_blocking(move || {
+            crate::app::tests::check_artist_badge_lifecycle(id, &song, expected_badge, meta);
+        })
+        .await
+        .expect("badge lifecycle failed");
+        println!("PASS paused track before connection, after metadata and after account reset");
     }
+    assert_eq!(
+        statuses.len(),
+        2,
+        "need both verified and unverified artists"
+    );
     let first = public_playlists(&session, "spotify")
         .await
         .expect("editorial profile missing");

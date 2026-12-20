@@ -539,9 +539,17 @@ The example stands in for a running Beta 2.1 updater. It starts the real helper 
 
 This covers the updater protocol. Repeat with a published signature, two installed players and a disposable Windows account before release. Check sign-in persistence and tray exit separately.
 
+## Packaged window measurements
+
+Use the Windows QA Python environment from `qa_mcp.py`. Run
+`python packaging/windows/test-spotirust-displays.py --dist <build-directory> --require-mixed-dpi`.
+The probe verifies the archive, opens a signed-out window on a private Windows desktop, moves it across the connected monitors and returns it to the first one. It posts pointer messages only to that window. It reports per-window DPI, private resident memory and total working set. The strict mode exits with code 2 if all observed displays have the same DPI. Omit the flag for a same-scale diagnostic. Pass `--visible` on a test desktop to repeat the run with a visible, temporary window. In this mode the probe checks the PID and executable before sending input or closing the window.
+
+Only a test process launched with `SPOTIRUST_QA_TIMINGS=1` collects timings. It keeps at most 4,096 samples per window and logs aggregate microseconds on close. `input_to_output` spans egui input processing through the output hook for a drawn frame. `consecutive_input_frames` measures intervals between consecutive drawn frames that both handled input. Neither metric includes a physical input timestamp or display presentation. Use a visible desktop and presentation measurements for those checks.
+
 ## Windows update releases
 
-Use a fresh build directory for each release. After the packaged first-run test, run
+Use a fresh local build directory for each release. The first-run and publisher probes compare normal SHA-256 reads with unbuffered Windows reads of the packaged binaries. If they disagree, stop distribution and investigate the host. Never regenerate the manifest to match an unexplained change. After the packaged first-run test, run
 `python packaging/windows/test-spotirust-upgrade.py <released-exe> <candidate-exe>`
 for each released Beta 1, Beta 2 and Beta 2.1 executable. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
 
@@ -550,7 +558,7 @@ The test builds isolated installers with a random AppId and temporary shortcuts.
 On the publisher's Windows account, use Python with pywin32 and cryptography.
 Run `python packaging/windows/sign-update.py --dist <build-directory>` after verifying the build. The Ed25519 private key is protected by Windows DPAPI outside the checkout. Never replace the public key without an update signed by the previous key that establishes trust in its successor.
 
-Build `cargo build --locked --no-default-features --example windows_update_probe`. Copy the example to an empty temporary folder as `Spotirust.exe` with `packaging/windows/spotirust-installer.txt` beside it. Run the copy with the absolute path to the `signed` folder. This stages a verified download without launching the installer and checks rejection of altered signatures, manifests and payloads.
+Run `python packaging/windows/test-spotirust-update.py --dist <build-directory> --publisher`. This checks the exact set of four assets and compares each signed digest with the tested package. It builds the updater example with the embedded public key, checks rejection of altered signatures, manifests and installer bytes, and stages the verified installer in a temporary folder. It never launches Setup in this mode. The test needs no private key.
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
 
@@ -567,7 +575,9 @@ try {
 }
 ```
 
-The check compares popular release URIs with Spotify's signed-in artist overview. It separately checks the fallback catalog for distinct IDs and descending dates. Each of Radiohead and Lana Del Rey returned ten ranked entries and twenty entries in the catalog preview. Neither response supplied the current verification signal. A legacy profile flag alone must not trigger the green badge.
+The check compares popular release URIs with Spotify's signed-in artist overview. It separately checks the fallback catalog for distinct IDs and descending dates. Each of Radiohead and Lana Del Rey returned ten ranked entries and twenty entries in the catalog preview. Both returned an explicit positive verification status. Quadrillion returned an explicit negative and three ranked entries. All three overviews supplied a header, biography and play counts. The current header can appear under `headerImage.data.sources`. Fall back to `visuals.headerImage.sources` when needed. A legacy profile flag alone must not trigger the green badge.
+
+For each artist the test passes a real track ID and overview to a separate headless player. It checks the paused track before connection, simulates a ready device, applies the response, resets account state and injects a late response. It neither logs out the listener nor proves that the visible client switches live accounts correctly.
 
 Two editorial playlists supplied an HTTPS desktop header separate from their cover renditions. Both images measured 2660 × 1496 in a separate image check. Keep using the cover if the dedicated URL is missing or invalid and no suitable landscape image exists. These live examples can change by market and date.
 

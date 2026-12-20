@@ -18273,7 +18273,7 @@ fn keep_spotify_playlists(shown: &[Playlist], incoming: &mut Vec<Playlist>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use super::*;
@@ -34856,6 +34856,70 @@ mod tests {
         app.demo_artist_metadata(uri.into(), PageMetadata::default());
         assert!(!app.has_play_counts(uri));
         assert!(!app.play_counts.contains_key(track));
+        app.backend.shutdown();
+    }
+
+    /// Apply a real overview to an isolated paused track without connecting
+    /// the fixture to the listener's player or revoking their saved session.
+    pub(crate) fn check_artist_badge_lifecycle(
+        artist: &str,
+        track: &str,
+        expected: bool,
+        meta: crate::session_reads::PageMetadata,
+    ) {
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        app.auth = AuthStatus::Connected {
+            username: "fixture".into(),
+        };
+        app.local_ready = false;
+        app.network_reachable = true;
+        let uri = format!("spotify:artist:{artist}");
+        let song = format!("spotify:track:{track}");
+        app.resume_track = Some(song.clone());
+        app.track_cache.insert(
+            track.into(),
+            Track {
+                id: Some(track.into()),
+                uri: song.clone(),
+                name: "Paused track".into(),
+                artists: vec![crate::api::models::ArtistRef {
+                    id: Some(artist.into()),
+                    uri: Some(uri.clone()),
+                    name: "Artist".into(),
+                }],
+                ..Default::default()
+            },
+        );
+        let check_song = |app: &App| {
+            let item = app.now_playing().expect("paused song");
+            assert!(!item.playing);
+            assert_eq!(item.uri, song);
+            assert_eq!(item.artists[0].id.as_deref(), Some(artist));
+        };
+        check_song(&app);
+        app.queue_artist_overview(&uri);
+        assert!(app.artist_profile(&uri).is_none());
+        assert!(!app.play_counts_due(&uri));
+        app.handle_playback(LocalPlayback::Ready {
+            device_id: "fixture".into(),
+        });
+        check_song(&app);
+        app.queue_artist_overview(&uri);
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a,Action::RequestPlayCounts(u) if u == &uri))
+        );
+        let generation = app.play_count_generation;
+        app.receive_play_counts(uri.clone(), generation, Ok(meta));
+        check_song(&app);
+        assert_eq!(app.artist_profile(&uri).unwrap().verified, expected);
+        app.reset_data();
+        assert!(app.artist_profile(&uri).is_none());
+        assert!(app.now_playing().is_none());
+        app.receive_play_counts(uri.clone(), generation, Ok(Default::default()));
+        assert!(app.artist_profile(&uri).is_none());
         app.backend.shutdown();
     }
 

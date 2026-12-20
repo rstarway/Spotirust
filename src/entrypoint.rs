@@ -3,6 +3,10 @@ use spotifast::{app, backend, paths, settings, single_instance, util};
 use clap::{CommandFactory, FromArgMatches, Parser};
 use fastframe_shell::window::Geometry;
 
+#[cfg(windows)]
+#[path = "window_timings.rs"]
+mod window_timings;
+
 /// A fast, native Spotify client.
 #[derive(Debug, Parser)]
 #[command(name = env!("CARGO_BIN_NAME"), version, about)]
@@ -948,6 +952,8 @@ pub(crate) fn run() -> eframe::Result<()> {
                 #[cfg(feature = "demo")]
                 drag: demo_drag,
                 stalls: fastframe_shell::StallWatch::default(),
+                #[cfg(windows)]
+                timings: window_timings::Timings::enabled(),
                 screen_rate: ScreenRatePoll::default(),
             }))
         }));
@@ -1681,6 +1687,8 @@ struct Shell {
     drag: Option<DemoDrag>,
     /// Logs a warning when an update freezes the window.
     stalls: fastframe_shell::StallWatch,
+    #[cfg(windows)]
+    timings: Option<Box<window_timings::Timings>>,
     screen_rate: ScreenRatePoll,
 }
 
@@ -1901,12 +1909,17 @@ impl eframe::App for Shell {
         false
     }
 
-    #[cfg(feature = "demo")]
+    #[cfg(any(windows, feature = "demo"))]
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(windows)]
+        if let Some(timings) = &mut self.timings {
+            timings.input(raw_input);
+        }
+        #[cfg(all(windows, feature = "demo"))]
         if let Some(probe) = &mut self.app.runtime_probe {
             probe.input(raw_input);
         }
+        #[cfg(feature = "demo")]
         if let Some(drag) = self.drag.as_mut() {
             // The script owns the pointer: drop whatever the real one did.
             raw_input.events.retain(|event| {
@@ -1921,8 +1934,12 @@ impl eframe::App for Shell {
         }
     }
 
-    #[cfg(all(windows, feature = "demo"))]
+    #[cfg(windows)]
     fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        if let Some(timings) = &mut self.timings {
+            timings.output(!output.shapes.is_empty());
+        }
+        #[cfg(feature = "demo")]
         if let Some(probe) = &mut self.app.runtime_probe {
             probe.frame_done(output);
         }
@@ -1964,6 +1981,9 @@ impl eframe::App for Shell {
 impl Drop for Shell {
     fn drop(&mut self) {
         self.thumbbar.detach();
+        if let Some(timings) = &mut self.timings {
+            timings.report();
+        }
     }
 }
 

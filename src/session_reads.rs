@@ -735,20 +735,29 @@ pub async fn page_metadata(
 
 /// Wide landscape artist banner URL from Pathfinder `queryArtistOverview`.
 fn artist_header_image(body: &serde_json::Value) -> Option<String> {
-    body.pointer("/data/artistUnion/visuals/headerImage/sources")
-        .and_then(serde_json::Value::as_array)?
-        .iter()
-        .filter_map(|source| {
-            let url = source.get("url")?.as_str()?;
-            let width = source
-                .get("maxWidth")
-                .or_else(|| source.get("width"))
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0);
-            Some((width, url))
+    let artist = body.pointer("/data/artistUnion")?;
+    ["/headerImage/data/sources", "/visuals/headerImage/sources"]
+        .into_iter()
+        .find_map(|path| {
+            artist
+                .pointer(path)
+                .and_then(serde_json::Value::as_array)?
+                .iter()
+                .filter_map(|source| {
+                    let url = source.get("url")?.as_str()?.trim();
+                    if !url.starts_with("https://") {
+                        return None;
+                    }
+                    let width = source
+                        .get("maxWidth")
+                        .or_else(|| source.get("width"))
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0);
+                    Some((width, url))
+                })
+                .max_by_key(|(w, _)| *w)
+                .map(|(_, url)| url.to_string())
         })
-        .max_by_key(|(w, _)| *w)
-        .map(|(_, url)| url.to_string())
 }
 
 /// An artist's upcoming release. One this app cannot read is logged and left
@@ -2600,6 +2609,29 @@ mod tests {
         assert!(parsed[0].is_single_release());
         assert_eq!(parsed[0].kind_label(crate::i18n::Locale::English), "EP");
         assert!(parsed[1].album_type.is_none());
+    }
+
+    #[test]
+    fn artist_header_prefers_current_artwork_and_falls_back_to_the_legacy_shape() {
+        let mut body = serde_json::json!({"data":{"artistUnion":{
+            "headerImage":{"data":{"sources":[
+                {"url":"https://art/small","maxWidth":640},
+                {"url":"https://art/wide","maxWidth":1920},
+                {"url":"http://art/untrusted","maxWidth":4000}
+            ]}},
+            "visuals":{"headerImage":{"sources":[{"url":"https://art/old","width":2500}]}}
+        }}});
+        assert_eq!(
+            super::artist_header_image(&body).as_deref(),
+            Some("https://art/wide")
+        );
+        body["data"]["artistUnion"]["headerImage"]["data"] = serde_json::Value::Null;
+        assert_eq!(
+            super::artist_header_image(&body).as_deref(),
+            Some("https://art/old")
+        );
+        body["data"]["artistUnion"]["visuals"] = serde_json::Value::Null;
+        assert!(super::artist_header_image(&body).is_none());
     }
 
     #[test]

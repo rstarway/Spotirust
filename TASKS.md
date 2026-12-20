@@ -15,11 +15,11 @@
 
 ## Road to 0.2.0
 
-The source version is **0.2.0-alpha.1**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+The source version is **0.2.0-alpha.2**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
-| Catalog and profiles | The profile reuses the owner details from the public shelf, retries inconclusive startup reads and drops stale replies. The artist page has a ranked shelf and a full grid. | Compare the release order, badges and profile counts on signed-in accounts. Check a profile with more than 100 public playlists. |
+| Catalog and profiles | The profile reuses the owner details from the public shelf, retries inconclusive startup reads and drops stale replies. The artist page has a ranked shelf and a full grid. | Repeat the signed-in comparison on a second account and compare the resulting cards on screen. The first account returned both badge states and a public shelf that grew from 84 to 147 playlists. |
 | Desktop UI | Narrow and 4K fixtures cover both themes, Home paging, player menus and the artist banner edge. | Switch between Windows displays at 100%, 150% and 200%. Check frame pacing, memory and keyboard focus with the packaged build. |
 | Account and playback | Tests exercise account resets, reconnects and cold launches. | Repeat sign-in, library sync, playback, seek, sleep and sign-out on a disposable Windows profile. Repeat with another account. |
 | Windows links | Local tests cover startup links and forwarding to a running instance. | Repeat in Discord, Edge and Chrome. Check consent, ordinary URLs and restoring the previous handler on removal. |
@@ -54,14 +54,14 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Keep same-title releases with distinct Spotify IDs, share the artist overview during navigation and recover the first catalog page after a playback session reconnect.
 - [x] Keep adjacent cards clickable when a Play overlay appears or leaves the viewport.
 - [x] Compare popular releases and the fallback catalog on a signed-in account. Radiohead and Lana Del Rey each matched ten ranked entries and returned twenty distinct releases in date order.
-- [ ] Compare verified and unverified artists on a live account. Check the same track before and after the playback session connects and after a sign-out.
+- [x] Compare verified and unverified artists on a live account. [Check each track ID and overview](docs/testing.md#signed-in-catalog-check) in an isolated player before connection, after connection and after the sign-out state reset. Test a real account switch separately.
 - [x] Limit wrapped preview lyrics to four lines. Retry an unavailable preview after reconnection, including when the panel was hidden.
 - [x] Keep episode progress clear of the menu and show the actual save or remove action. Test both episode views with 5,000 entries.
 - [x] Reset the search filter when selecting a browse category. Preserve pending library removals across concurrent reads.
 - [x] Apply audiobook filtering to the podcast grid. Leave unresolved shows visible and eligible for a new check on the next shelf read.
-- [ ] Check the same layouts on mixed-DPI displays and measure input latency, frame times and memory with the packaged build.
+- [ ] [Check the same layouts on mixed-DPI displays](docs/testing.md#packaged-window-measurements) and measure input latency, frame times and memory with the packaged build. Both monitors in the first visible and private runs reported 96 DPI.
 - [x] Run isolated in-place upgrades with the released Beta 1, Beta 2 and Beta 2.1 executables. Verify unchanged files on a blocked attempt and a successful retry after unlocking.
-- [x] [Rehearse a signed update locally](docs/testing.md#local-windows-update-rehearsal) with an ephemeral key and a test updater. Verify rejection of altered downloads, in-place replacement and the first frame of the relaunched 0.2.0-alpha.1 player.
+- [x] [Rehearse a signed update locally](docs/testing.md#local-windows-update-rehearsal) with an ephemeral key and a test updater. Verify rejection of altered downloads, in-place replacement and the first frame of the relaunched 0.2.0-alpha.2 player. Separately verify the publisher signature of the installer and portable archive before handoff.
 - [ ] Repeat with the publisher signature and two installed builds on a disposable account. Verify a normal tray exit, sign-in persistence and automatic restart.
 - [x] Open your own profile from the avatar menu and find additional public playlists without losing the first page or search.
 - [x] Verify real editorial banners and public playlist continuation. The [live catalog check](docs/testing.md#signed-in-catalog-check) found two separate desktop images and expanded Spotify’s profile from 84 to 147 unique public playlists.
