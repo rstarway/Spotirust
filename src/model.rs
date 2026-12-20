@@ -23,10 +23,10 @@ pub struct TableCache {
     pub visible: Arc<[usize]>,
     pub view_uris: Option<Arc<[String]>>,
     pub plays_shown_rows: bool,
-    /// Playback positions in `view_uris`, by item index: a finite table's
+    /// One-based playback positions in `view_uris`, by item index: a finite table's
     /// rows are server slots, not view rows. Unplayable and filtered-out
-    /// items have no position.
-    pub view_positions: Arc<[Option<usize>]>,
+    /// items have no position. This keeps one machine word per slot.
+    pub view_positions: Arc<[Option<std::num::NonZeroUsize>]>,
 }
 
 /// Cached track-table rows for one page.

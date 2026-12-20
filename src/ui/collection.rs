@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use egui::{Align, Layout, Rect, Sense, Vec2, pos2, vec2};
@@ -904,31 +905,40 @@ fn prepare_table_view(
         .and_then(|rows| rows.view.as_ref());
     let order = plays_order(app, items, sort);
 
-    let is_valid = cached.is_some_and(|c| {
+    let compatible = cached.filter(|c| {
         c.sort == sort
             && c.plays_shown_rows == plays_shown_rows
-            && c.needle == needle
             && c.items_revision == items_revision
             && c.user_names_revision == app.user_names_revision
             && c.local_files == local_files_scan(app)
             && c.plays_order == order
     });
 
-    if let Some(entry) = cached.filter(|_| is_valid) {
+    if let Some(entry) = compatible.filter(|c| c.needle == needle) {
         Arc::clone(entry)
     } else {
-        let visible = view_indices(items, &app.play_counts, needle, sort);
+        // A longer substring can only remove matches. Stable row keys keep
+        // their order, except album ties depend on the first surviving song.
+        let visible = match compatible {
+            Some(previous)
+                if (sort.is_some() || previous.visible.len() < items.len())
+                    && needle.contains(&previous.needle)
+                    && !sort.is_some_and(|s| s.column == SortColumn::Album) =>
+            {
+                matching_indices(items, needle, previous.visible.iter().copied())
+            }
+            _ => view_indices(items, &app.play_counts, needle, sort),
+        };
         let mut view_positions = Vec::new();
         let view_uris = (sort.is_some() || !needle.is_empty() || plays_shown_rows).then(|| {
             let mut uris = Vec::new();
             view_positions.resize(items.len(), None);
             for &index in &visible {
                 let item = &items[index].0;
-                view_positions[index] = widgets::playable_in(app, item, context_uri).then(|| {
-                    let position = uris.len();
+                if widgets::playable_in(app, item, context_uri) {
                     uris.push(item.uri().to_string());
-                    position
-                });
+                    view_positions[index] = NonZeroUsize::new(uris.len());
+                }
             }
             Arc::<[String]>::from(uris)
         });
@@ -1310,7 +1320,7 @@ struct SongRowsView<'t, 'a> {
     finite: Option<TablePagination<'a>>,
     item_index: &'t dyn Fn(usize) -> Option<usize>,
     context: &'t RowContext,
-    view_positions: Option<&'t [Option<usize>]>,
+    view_positions: Option<&'t [Option<NonZeroUsize>]>,
     picked: &'t std::collections::BTreeSet<usize>,
     picked_songs: &'t [PlayableItem],
     picked_positions: &'t [u32],
@@ -1352,7 +1362,7 @@ impl<'t> SongRowsView<'t, '_> {
             .map_or(index, |positions| positions[index]);
         let actual_index = absolute_row_index(self.table.row_offset, local_index);
         match self.view_positions {
-            Some(positions) => positions[index].unwrap_or(row),
+            Some(positions) => positions[index].map_or(row, |pos| pos.get() - 1),
             None => actual_index,
         }
     }
@@ -2704,41 +2714,7 @@ fn view_indices(
     needle: &str,
     sort: Option<TableSort>,
 ) -> Vec<usize> {
-    let mut haystack = String::new();
-    let mut visible: Vec<usize> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, (item, _, _))| {
-            if item.uri().is_empty() {
-                return false;
-            }
-            if needle.is_empty() {
-                return true;
-            }
-            haystack.clear();
-            haystack.push_str(item.name());
-            if let PlayableItem::Track(track) = item {
-                haystack.push(' ');
-                for (i, artist) in track.artists.iter().enumerate() {
-                    if i > 0 {
-                        haystack.push_str(", ");
-                    }
-                    haystack.push_str(&artist.name);
-                }
-                haystack.push(' ');
-                if let Some(album) = &track.album {
-                    haystack.push_str(&album.name);
-                }
-            }
-            if haystack.is_ascii() {
-                haystack.make_ascii_lowercase();
-                haystack.contains(needle)
-            } else {
-                haystack.to_lowercase().contains(needle)
-            }
-        })
-        .map(|(index, _)| index)
-        .collect();
+    let mut visible = matching_indices(items, needle, 0..items.len());
     if let Some(sort) = sort {
         match sort.column {
             SortColumn::Title => sort_by_text_key(&mut visible, sort.ascending, |index| {
@@ -2795,6 +2771,46 @@ fn view_indices(
         }
     }
     visible
+}
+
+fn matching_indices(
+    items: &[TableItem],
+    needle: &str,
+    candidates: impl Iterator<Item = usize>,
+) -> Vec<usize> {
+    let mut haystack = String::new();
+    candidates
+        .filter(|&index| {
+            let item = &items[index].0;
+            if item.uri().is_empty() {
+                return false;
+            }
+            if needle.is_empty() {
+                return true;
+            }
+            haystack.clear();
+            haystack.push_str(item.name());
+            if let PlayableItem::Track(track) = item {
+                haystack.push(' ');
+                for (i, artist) in track.artists.iter().enumerate() {
+                    if i > 0 {
+                        haystack.push_str(", ");
+                    }
+                    haystack.push_str(&artist.name);
+                }
+                haystack.push(' ');
+                if let Some(album) = &track.album {
+                    haystack.push_str(&album.name);
+                }
+            }
+            if haystack.is_ascii() {
+                haystack.make_ascii_lowercase();
+                haystack.contains(needle)
+            } else {
+                haystack.to_lowercase().contains(needle)
+            }
+        })
+        .collect()
 }
 
 fn known_duration(ms: u32) -> Option<u64> {
@@ -5850,6 +5866,88 @@ mod tests {
     }
 
     #[test]
+    fn editing_a_filter_keeps_the_same_order_and_playback_as_a_fresh_view() {
+        let mut app = test_app();
+        let page = Page::LikedSongs;
+        let items = cached_table_items(&mut app, page.clone(), 1, 0, 0, make_test_tracks);
+        for column in [
+            SortColumn::Title,
+            SortColumn::Artist,
+            SortColumn::Album,
+            SortColumn::AddedBy,
+            SortColumn::Plays,
+            SortColumn::Added,
+            SortColumn::Index,
+            SortColumn::Duration,
+        ] {
+            for ascending in [true, false] {
+                let sort = Some(TableSort { column, ascending });
+                for needle in ["", "e", "ee", "queen", "queen!", "queen!!", "e", "soda", ""] {
+                    let view = prepare_table_view(
+                        &mut app,
+                        &page,
+                        &items,
+                        ViewOptions {
+                            context_uri: None,
+                            needle,
+                            sort,
+                            plays_shown_rows: true,
+                        },
+                        0,
+                    );
+                    let fresh = view_indices(&items, &app.play_counts, needle, sort);
+                    assert_eq!(&*view.visible, fresh);
+                    let uris = view.view_uris.as_ref().unwrap();
+                    assert_eq!(uris.len(), fresh.len());
+                    for (position, &index) in fresh.iter().enumerate() {
+                        assert_eq!(view.view_positions[index], NonZeroUsize::new(position + 1));
+                        assert_eq!(uris[position], items[index].0.uri());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn filtering_recomputes_album_ties_when_the_first_song_disappears() {
+        let mut app = test_app();
+        let page = Page::LikedSongs;
+        let items = cached_table_items(&mut app, page.clone(), 1, 0, 0, || {
+            let mut rows = make_test_tracks();
+            rows.truncate(3);
+            for (index, row) in rows.iter_mut().enumerate() {
+                let PlayableItem::Track(track) = &mut row.0 else {
+                    unreachable!()
+                };
+                let track = Arc::make_mut(track);
+                track.name = if index == 0 { "Other" } else { "Keep" }.into();
+                let album = track.album.as_mut().unwrap();
+                album.name = "Same".into();
+                album.id = (index % 2).to_string();
+            }
+            rows
+        });
+        for (needle, expected) in [("", vec![0, 2, 1]), ("keep", vec![1, 2])] {
+            let view = prepare_table_view(
+                &mut app,
+                &page,
+                &items,
+                ViewOptions {
+                    context_uri: None,
+                    needle,
+                    sort: Some(TableSort {
+                        column: SortColumn::Album,
+                        ascending: true,
+                    }),
+                    plays_shown_rows: false,
+                },
+                0,
+            );
+            assert_eq!(&*view.visible, expected);
+        }
+    }
+
+    #[test]
     fn test_table_cache_validation() {
         let sort = Some(TableSort {
             column: SortColumn::Title,
@@ -5865,7 +5963,7 @@ mod tests {
             visible: Arc::new([2]),
             view_uris: Some(Arc::new(["spotify:track:t_2".to_string()])),
             plays_shown_rows: false,
-            view_positions: Arc::new([Some(0)]),
+            view_positions: Arc::new([NonZeroUsize::new(1)]),
         };
 
         // Cache hit
