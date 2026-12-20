@@ -78,7 +78,8 @@ Repeat these checks on the release candidate.
 - [x] Avoid drawing the page twice when the top-left menu measures its icons. Cover first and repeat opens with single-pass and multi-pass layouts.
 - [x] Share a context menu across browsing cards. Verify keyboard activation, duplicate items, reordering and removal.
 - [x] Reuse artist counts and discography rows across frames. Schedule date redraws at the next visible label change.
-- [ ] Compare first and repeat opening times across renderers, including a cold start. Measure physical input-to-display latency separately.
+- [x] Compare [first and repeat menu opens](docs/performance.md#artist-navigation-and-menu-input) across renderers in fresh demo processes with empty and seeded artwork caches.
+- [ ] Measure physical input-to-display latency on a visible desktop and repeat the comparison in an optimized build.
 - [ ] Investigate the long intervals between menu frames on a private Windows desktop. At 1280×800 the instrumented Direct3D 12 demo reached 79 ms at p95 even with less than 1 ms of UI work at p95. Compare scheduling and presentation on a visible test desktop before changing frame pacing.
 - [ ] Verify continuous resizing, display scale changes, interrupted animations and quick restores on a real desktop.
 - [x] Keep the library toggle focused across both layouts and [match Now Playing entry to the recording](docs/desktop-motion.md#implementation-and-verification). Cover keyboard activation, lost pointer, interrupted slides and reduced motion.

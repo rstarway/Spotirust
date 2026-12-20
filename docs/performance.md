@@ -142,6 +142,25 @@ On 15 December 2026 we ran four cycles of [build 147ab52](https://github.com/rst
 
 The window caches reported zero encoded bytes, texture bytes and row bytes on every close. OpenGL held substantially more background RAM than in the earlier run below. The cause remains open. The two runs differ in build and instrumentation.
 
+## Artist navigation and menu input
+
+This diagnostic run used the Windows **debug demo** with sample data, an RTX 4070 SUPER and a private Windows desktop. A release build was compiling in the background. Use the results to reproduce behavior within this configuration. The optimized memory figures above come from a different build.
+
+Each cycle opens the three-dot menu twice and navigates between pages. Timings in milliseconds run from the injected button release to egui output. They exclude presentation and physical display latency. Each row starts a new process. Empty refers to the demo artwork cache at launch. System and driver caches were left intact.
+
+| Renderer | Artwork | Cycles | First open in cycle 1 | Second open in cycle 1 | Median first open | Median second open | Highest per-cycle p95 frame interval |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct3D 12 | Seeded | 6 | 5.73 | 9.41 | 5.36 | 3.97 | 5.85 |
+| OpenGL | Seeded | 6 | 4.33 | 3.13 | 4.47 | 3.15 | 7.13 |
+| Direct3D 12 | Empty | 2 | 6.05 | 5.26 | 5.75 | 4.54 | 4.90 |
+| OpenGL | Empty | 2 | 6.19 | 5.03 | 6.28 | 4.72 | 8.31 |
+
+With seeded artwork, both renderers recorded zero additional idle draws in the measured part of the four-second pauses. With empty caches, Direct3D 12 recorded four additional draws over two cycles and OpenGL recorded zero. Direct3D 12 private bytes after settling were 32.01 MiB at the first close and 32.20 MiB at the sixth. The active working set rose from 191.08 to 215.23 MiB. Two private regions accounted for 22.94 MiB of that rise and were absent from the final settled sample. The region snapshots cannot identify the allocator.
+
+OpenGL retained 126.36 MiB of private bytes, 3.64 MiB of dedicated GPU memory and 20.64 MiB of shared GPU memory at the sixth settled sample. Both GPU counters returned to zero on Direct3D 12. Check the fallback context lifetime before tuning artwork limits. A separate Direct3D 12 resize test covered 760×520 through 3660×1940 twice. A fixed 3840×2160 capture tests layout separately from native window resizing.
+
+To repeat, use the [Windows runtime probe](testing.md#graphics-and-memory) with `cargo build --locked --no-default-features --features demo --bin spotifast` and `CARGO_PROFILE_DEV_DEBUG=0`. Use 1280×800, `--rest-seconds 4`, `--cycles 6 --warm-from <prior-demo-run>` or `--cycles 2` with a fresh directory. Select `--require-dx12 --require-gpu-release` or `--no-dx12`. For the two resize cycles omit the size, seed the artwork and use `--resize --rest-seconds 3`.
+
 ## Earlier renderer tests
 
 On 14 December 2026 we ran the [0.1.0 development build](https://github.com/rstarway/Spotirust/commit/08463950a85d56255307e0554e0565e131dfd3bc) on Windows x64 with a GeForce RTX 4070 SUPER and NVIDIA driver 621.47. The demo used a paused track, a sample library and 44 cached images. We used the same executable and artwork for every row.
