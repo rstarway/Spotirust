@@ -64,7 +64,16 @@ After building the Windows package into `dist`, run the same process test with t
 cargo test --locked --no-default-features --test windows_handoff -- --ignored --exact packaged_windows_launch
 ```
 
-The packaged first-run check also runs this receiver test against the executable extracted from the ZIP. It checks the exact query and category after forwarding, including escaped slashes, then exercises the sign-in window with ten forwarded links per language. The cold starts include the Settings sample search through the web router. After dismissing a direct playlist link, the same playlist must open again through the router.
+The packaged first-run check also runs this receiver test against the executable extracted from the ZIP. It checks the exact query and category after forwarding, including escaped slashes, then exercises the sign-in window with twelve forwarded links per language. The profile cases cover both the browser bookmark URI and a localized HTTPS address with an encoded name. The cold starts include the Settings sample search through the web router. After dismissing a direct playlist link, the same playlist must open again through the router.
+
+Use Playwright with the installed browsers to check the bookmark in English and Russian. Run each command on a machine with the corresponding browser.
+
+```powershell
+python packaging/windows/test-browser-bookmark.py --browser chrome
+python packaging/windows/test-browser-bookmark.py --browser msedge
+```
+
+These checks evaluate the generated bookmark against local URL fixtures. They verify the outgoing URI, including the 128-byte profile limit and rejection of encoded separators. They do not open external protocols. Check the real browser prompt and Discord handoff separately.
 
 The test copies the client and a receiver into a temporary directory. A portable marker gives the pair its own instance channel. A read-only probe confirms the receiver before the first link launch. Each valid link must enqueue exactly one navigation command. The receiver never starts playback or resolves short links. The test covers the process boundary after Windows passes an argument to the player. Browser prompts, Discord and the Windows protocol association need separate checks.
 

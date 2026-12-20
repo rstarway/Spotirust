@@ -236,6 +236,11 @@ fn isolated_receiver() {
             "https://open.spotify.com/user/alice-id",
             "spotify:user:alice-id",
         ),
+        ("spotify:user:zo%C3%A9~3", "spotify:user:zoé~3"),
+        (
+            "https://open.spotify.com/intl-fr/user/zo%C3%A9~3?si=test",
+            "spotify:user:zoé~3",
+        ),
         (
             "https://open.spotify.com/intl-ru/user/me/playlist/AbC123?si=shared",
             "spotify:playlist:AbC123",
@@ -268,6 +273,8 @@ fn isolated_receiver() {
         assert!(!String::from_utf8_lossy(stream).contains("private-marker"));
     }
     check(&["spotify:playlist:"], 2, &[]);
+    check(&["spotify:user:bad%252Fname"], 2, &[]);
+    check(&["spotify:user:bad%3Aname"], 2, &[]);
     check(
         &["HTTPS://open.spotify.com.example.org/playlist/AbC123"],
         2,

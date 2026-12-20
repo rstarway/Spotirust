@@ -235,6 +235,8 @@ fn signed_out_window() {
                 "spotify:track:AbC123",
                 "https://open.spotify.com/show/AbC123",
                 "spotify:episode:AbC123",
+                "spotify:user:zo%C3%A9~3",
+                "https://open.spotify.com/intl-fr/user/zo%C3%A9~3?si=test",
             ];
             // Keep the measured workload identical to previous release runs.
             let workload = if profile {

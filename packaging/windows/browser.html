@@ -16,7 +16,7 @@ a:focus,a:hover{outline:2px solid white;outline-offset:4px}small{display:block;c
 <ol>
 <li>Show your bookmarks bar with <strong>Ctrl + Shift + B</strong> if hidden.</li>
 <li>Drag the green button below onto the bookmarks bar.</li>
-<li>Visit a track, artist, album, playlist, show or episode on open.spotify.com. Click the saved bookmark and confirm the browser prompt if asked.</li>
+<li>Visit a profile, track, artist, album, playlist, show or episode on open.spotify.com. Click the saved bookmark and confirm the browser prompt if asked.</li>
 </ol>
 <a id="bookmark" draggable="true">Open in Spotirust</a>
 <p id="msg" role="status"></p>
@@ -28,7 +28,7 @@ const button = document.querySelector('#bookmark');
 if (ru) {
   document.documentElement.lang = 'ru';
   document.querySelector('h1').textContent = 'Открывай страницы Spotify в приложении';
-  document.querySelector('ol').innerHTML = '<li>Если панель закладок скрыта, нажми <strong>Ctrl + Shift + B</strong>.</li><li>Перетащи зелёную кнопку на панель закладок.</li><li>Открой трек, исполнителя, альбом, плейлист, подкаст или выпуск на open.spotify.com. Нажми сохранённую закладку и подтверди переход, если браузер спросит.</li>';
+  document.querySelector('ol').innerHTML = '<li>Если панель закладок скрыта, нажми <strong>Ctrl + Shift + B</strong>.</li><li>Перетащи зелёную кнопку на панель закладок.</li><li>Открой профиль, трек, исполнителя, альбом, плейлист, подкаст или выпуск на open.spotify.com. Нажми сохранённую закладку и подтверди переход, если браузер спросит.</li>';
   button.textContent = 'Открыть в Spotirust';
   document.querySelector('small').textContent = 'Сначала выбери Spotirust для протокола SPOTIFY в Windows. Закладка читает только адрес текущей страницы Spotify при нажатии. Без расширения, доступа к буферу обмена и фонового наблюдения.';
 }
@@ -36,9 +36,20 @@ function openSpotifyPage() {
   if (location.origin !== 'https://open.spotify.com') return;
   const path = location.pathname.replace(/^\/(?:intl-[a-zA-Z-]+\/)?(?:embed\/)?/, '').replace(/\/$/, '');
   const match = /^(track|album|artist|playlist|show|episode|prerelease)\/([a-zA-Z0-9]+)$/.exec(path);
-  const user = /^user\/([a-zA-Z0-9._-]{1,128})$/.exec(path);
-  if (user) location.href = 'spotify:user:' + user[1];
-  else if (match) location.href = 'spotify:' + match[1] + ':' + match[2];
+  // Keep the profile ID in a single path segment, as in link::user_id.
+  if (path.startsWith('user/')) {
+    let id;
+    try {
+      id = decodeURIComponent(path.slice(5));
+    } catch {
+      return;
+    }
+    if (id === '.' || id === '..' || !/^[\p{Alphabetic}\p{Number}._~-]+$/u.test(id)
+        || new TextEncoder().encode(id).length > 128) return;
+    location.href = 'spotify:user:' + encodeURIComponent(id);
+    return;
+  }
+  if (match) location.href = 'spotify:' + match[1] + ':' + match[2];
   else if (path === 'collection/tracks') location.href = 'spotify:collection:tracks';
   else alert(navigator.language.startsWith('ru') ? 'Открой страницу трека, альбома или плейлиста.' : 'Open a track, album or playlist page.');
 }
