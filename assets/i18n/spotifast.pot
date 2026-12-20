@@ -20,6 +20,10 @@ msgstr ""
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
 #: src/app.rs
+msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
+msgstr ""
+
+#: src/app.rs
 msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
 msgstr ""
 

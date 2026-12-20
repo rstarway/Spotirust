@@ -8,7 +8,7 @@
 //! length is the strongest signal for distinguishing versions with the same
 //! title.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -115,7 +115,7 @@ pub fn from_spotify(json: &serde_json::Value) -> Option<Lyrics> {
 
 /// The cached answer at `path`, while it is fresh.
 pub fn cached(path: &Path) -> Option<Option<Lyrics>> {
-    let answer = read_cache(&path.to_path_buf())?;
+    let answer = read_cache(path)?;
     if answer.is_none() && older_than(path, NONE_LIFETIME) {
         return None;
     }
@@ -139,6 +139,7 @@ pub fn store(path: &Path, found: &Option<Lyrics>) {
 /// A previously found transcription still helps during an outage. An old
 /// negative answer must never turn a failed request into "no lyrics".
 pub fn previously_found(path: &Path) -> Option<Lyrics> {
+    crate::storage::check_cache_file(path).ok()?;
     read_cache_contents(path).flatten()
 }
 
@@ -728,8 +729,8 @@ fn leading_stamp(text: &str) -> Option<(u32, usize)> {
 // ---- cache ------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize)]
-struct Cached {
-    found: Option<Lyrics>,
+struct Cached<T = Option<Lyrics>> {
+    found: T,
 }
 
 fn cache_key(query: &Query) -> String {
@@ -743,7 +744,8 @@ fn cache_key(query: &Query) -> String {
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn read_cache(path: &PathBuf) -> Option<Option<Lyrics>> {
+fn read_cache(path: &Path) -> Option<Option<Lyrics>> {
+    crate::storage::check_cache_file(path).ok()?;
     let modified = std::fs::metadata(path).ok()?.modified().ok()?;
     if modified.elapsed().unwrap_or(CACHE_LIFETIME) >= CACHE_LIFETIME {
         return None;
@@ -759,13 +761,11 @@ fn read_cache_contents(path: &Path) -> Option<Option<Lyrics>> {
 }
 
 fn write_cache(path: &Path, found: &Option<Lyrics>) {
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+    if crate::storage::check_cache_file(path).is_err() {
+        return;
     }
-    if let Ok(text) = serde_json::to_string(&Cached {
-        found: found.clone(),
-    }) {
-        let _ = std::fs::write(path, text);
+    if let Ok(text) = serde_json::to_vec(&Cached { found }) {
+        let _ = fastframe_file::write(path, text);
     }
 }
 

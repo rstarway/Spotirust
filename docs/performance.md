@@ -1,5 +1,18 @@
 # Windows memory use
 
+## Streaming account snapshots in 0.2.0-alpha.6
+
+On 21 December 2026 a standalone Windows release build compared the account snapshot code at `749cebf` with the streaming version. Each process either saved a prebuilt list or loaded it from disk. Each synthetic row had a URI, title with Cyrillic text, album, artist, three artwork URLs and a duration. Both writers produced byte-identical JSON. The first pair warmed up the filesystem. Each value below is the median of six subsequent processes per case, alternating which version ran first.
+
+| Rows | File, MiB | Operation | Previous peak working set, MiB | Streaming peak working set, MiB | Previous time, ms | Streaming time, ms |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 10,000 | 4.19 | Save | 22.10 | 13.32 | 12.36 | 15.89 |
+| 10,000 | 4.19 | Load | 16.22 | 12.02 | 11.13 | 18.16 |
+| 50,000 | 20.93 | Save | 76.57 | 43.77 | 64.67 | 80.02 |
+| 50,000 | 20.93 | Load | 57.11 | 36.23 | 58.29 | 93.71 |
+
+The streaming path uses a buffered file on a blocking worker, saving the allocation for the whole encoded file. It takes longer to process the same data. The backend still waits for a save to finish before handling the next command. The probe includes the live model and process overhead in peak working set. It excludes the player, artwork textures, graphics driver and any copy of the model retained by the UI. Measure those separately before estimating whole-app savings.
+
 ## Spotirust and Spotifast on the same PC
 
 On 15 December 2026 we compared [Spotirust 0.1.0](https://github.com/rstarway/Spotirust/commit/b9bbf3b) and [Spotifast 0.18.0](https://github.com/crmne/spotifast/commit/7a1ea4083723e237a96d580bd89741eef745c67a) on a GeForce RTX 4070 SUPER. Spotirust used more private RAM with the window open. It used about 70% less after 17 seconds in the background at 1280×800.

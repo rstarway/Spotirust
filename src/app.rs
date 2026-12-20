@@ -3380,6 +3380,10 @@ impl App {
                     result,
                 } => self.handle_proxy_applied(request, config, result),
                 Event::Error(message) => self.toast_error(message),
+                Event::AccountCacheRemovalFailed => self.toast_error(gettext(
+                    self.locale,
+                    "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust.",
+                )),
                 Event::GrantRemovalFailed => self.toast_error(gettext(
                     self.locale,
                     "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account.",
@@ -21200,6 +21204,23 @@ pub(crate) mod tests {
         assert_eq!(app.toasts.len(), 1);
         assert_eq!(app.toasts[0].kind, ToastKind::Error);
         assert!(app.toasts[0].message.contains("Spotify"));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn cache_removal_warning_is_localized_and_deduplicated_after_sign_out() {
+        let mut app = test_app("sign-out-cache-warning");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::Russian;
+        app.toast("Previous listener");
+        app.handle_backend_events(vec![
+            Event::Auth(AuthStatus::SignedOut),
+            Event::AccountCacheRemovalFailed,
+            Event::AccountCacheRemovalFailed,
+        ]);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
+        assert!(app.toasts[0].message.contains("права на папки"));
         app.backend.shutdown();
     }
 

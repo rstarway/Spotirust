@@ -18,6 +18,10 @@ msgstr ""
 ">= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 1 : 2);\n"
 
 #: src/app.rs
+msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
+msgstr "Не удалось очистить часть кэша. Проверь права на папки и закрой другие копии Spotirust."
+
+#: src/app.rs
 msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
 msgstr "Не все данные входа удалось удалить. Проверь права на запись и отзови доступ в аккаунте Spotify."
 

@@ -125,6 +125,15 @@ pub(crate) fn reject_link(path: &Path) -> io::Result<()> {
     }
 }
 
+/// Shared flat caches have exactly two directories below the profile.
+/// Reject redirects at the cache root, the category and the file itself.
+pub(crate) fn check_cache_file(path: &Path) -> io::Result<()> {
+    for component in path.ancestors().take(3) {
+        reject_link(component)?;
+    }
+    Ok(())
+}
+
 /// Sum regular file lengths, without following links or counting directory
 /// metadata. Missing files are empty; an unreadable entry makes the size
 /// unavailable rather than presenting an incomplete sum as a total.

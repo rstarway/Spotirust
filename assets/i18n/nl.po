@@ -17,6 +17,10 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 #: src/app.rs
+msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
+msgstr "Een deel van de cache kon niet worden gewist. Controleer de mapmachtigingen en sluit andere instanties van Spotirust."
+
+#: src/app.rs
 msgid "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account."
 msgstr "Sommige inloggegevens konden niet worden verwijderd. Controleer de schrijfrechten en trek de toegang in via je Spotify-account."
 

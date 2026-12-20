@@ -769,14 +769,17 @@ enum PlaylistCacheJob {
     Write(PlaylistCacheWrite),
     /// Remove every account's cached playlist pages, after the writes
     /// before it and before the ones after it.
-    Purge(std::path::PathBuf),
+    Purge {
+        root: std::path::PathBuf,
+        snapshots_failed: bool,
+    },
 }
 
 impl PlaylistCacheJob {
     fn into_write(self) -> Option<PlaylistCacheWrite> {
         match self {
             Self::Write(write) => Some(write),
-            Self::Purge(_) => None,
+            Self::Purge { .. } => None,
         }
     }
 }
@@ -1198,6 +1201,7 @@ pub enum Event {
     },
     Error(String),
     GrantRemovalFailed,
+    AccountCacheRemovalFailed,
     /// GitHub answered an update check, or the request failed.
     UpdateChecked {
         manual: bool,
@@ -2111,6 +2115,7 @@ struct Worker {
     /// Reopening or refreshing the picker reuses an in-flight browse.
     receiver_discovery: Option<tokio::task::JoinHandle<()>>,
     share_lookup: Option<tokio::task::JoinHandle<()>>,
+    lyrics_lookup: Option<tokio::task::JoinHandle<()>>,
     background_session: Arc<tokio::sync::Semaphore>,
     art: ArtLoader,
     events: std::sync::mpsc::Sender<Event>,
@@ -2245,6 +2250,7 @@ impl Worker {
             connect: Arc::default(),
             receiver_discovery: None,
             share_lookup: None,
+            lyrics_lookup: None,
             background_session: Arc::new(tokio::sync::Semaphore::new(4)),
             http,
             friend_names: Arc::default(),
@@ -2670,6 +2676,7 @@ impl Worker {
                     self.pending_authorization = None;
                 }
                 Command::SignOut => {
+                    self.cancel_lyrics().await;
                     self.stop_soloist().await;
                     self.sign_out();
                     if crate::soloist::forget(&self.dirs).await.is_err() {
@@ -2680,12 +2687,24 @@ impl Worker {
                     // writes the snapshots, so they go now. The playlist
                     // pages queue behind a page still being written and
                     // ahead of the next account's.
-                    for dir in self.dirs.account_snapshot_dirs() {
-                        log_cache_removal(&dir, tokio::fs::remove_dir_all(&dir).await);
-                    }
-                    let purge = PlaylistCacheJob::Purge(self.dirs.playlist_cache_dir());
+                    let dirs = self.dirs.account_snapshot_dirs();
+                    let lyrics = self.dirs.lyrics_cache_dir();
+                    let snapshots_failed = tokio::task::spawn_blocking(move || {
+                        let mut failed = purge_lyrics_cache(&lyrics).is_err();
+                        for dir in dirs {
+                            failed |= purge_snapshot_cache(&dir).is_err();
+                        }
+                        failed
+                    })
+                    .await
+                    .unwrap_or(true);
+                    let purge = PlaylistCacheJob::Purge {
+                        root: self.dirs.playlist_cache_dir(),
+                        snapshots_failed,
+                    };
                     if cache_writes.send(purge).await.is_err() {
                         log::warn!("unable to remove the playlist caches: writer unavailable");
+                        self.emit(Event::AccountCacheRemovalFailed);
                     }
                 }
                 Command::AuthorizePlayback => self.authorize_playback(),
@@ -3023,7 +3042,10 @@ impl Worker {
                         waker.wake();
                     });
                 }
-                Command::Lyrics(request) => self.fetch_lyrics(*request),
+                Command::Lyrics(request) => {
+                    self.cancel_lyrics().await;
+                    self.fetch_lyrics(*request);
+                }
                 Command::Rootlist => self.fetch_rootlist(),
                 Command::RootlistFinished { generation, result } => {
                     self.on_rootlist_finished(generation, result);
@@ -3105,7 +3127,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.liked_songs_cache_file(&cache.account_id);
-                        if let Err(error) = crate::liked::write(&path, &cache).await {
+                        if let Err(error) = crate::liked::write(&path, cache).await {
                             log::warn!("unable to store Liked Songs cache: {error}");
                         }
                     }
@@ -3148,7 +3170,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.library_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, &cache).await {
+                        if let Err(error) = crate::account_cache::write(&path, cache).await {
                             log::warn!("unable to store the playlist list cache: {error}");
                         }
                     }
@@ -3160,7 +3182,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.home_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, &cache).await {
+                        if let Err(error) = crate::account_cache::write(&path, cache).await {
                             log::warn!("unable to store the Home cache: {error}");
                         }
                     }
@@ -3295,6 +3317,7 @@ impl Worker {
         }
         self.stop_kept_player();
         self.stop_soloist().await;
+        self.cancel_lyrics().await;
         drop(cache_writes);
         let _ = cache_writer.await;
     }
@@ -5192,13 +5215,23 @@ impl Worker {
         self.start_album_type_lookup();
     }
 
-    fn fetch_lyrics(&self, request: LyricsRequest) {
+    // Only the active track can consume a result. Wait for cancellation so
+    // an old lookup cannot recreate the cache after sign-out or publish a
+    // late result for the same URI in the next session.
+    async fn cancel_lyrics(&mut self) {
+        if let Some(task) = self.lyrics_lookup.take() {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    fn fetch_lyrics(&mut self, request: LyricsRequest) {
         let http = self.http.client();
         let events = self.events.clone();
         let waker = self.waker.clone();
         let cache_dir = self.dirs.lyrics_cache_dir();
         let engine = self.engine.clone();
-        tokio::spawn(async move {
+        self.lyrics_lookup = Some(tokio::spawn(async move {
             // A local file's own words go first, then Spotify's: they
             // follow the recording exactly. Everything else, a signed-out
             // session included, falls back to LRCLIB.
@@ -5227,7 +5260,7 @@ impl Worker {
                 result,
             });
             waker.wake();
-        });
+        }));
     }
 
     /// Loads cached playlist items. The UI compares the cached snapshot with
@@ -7061,6 +7094,9 @@ async fn spotify_lyrics(
     cache_dir: &std::path::Path,
 ) -> Option<crate::lyrics::Lyrics> {
     let id = uri.strip_prefix("spotify:track:")?;
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return None;
+    }
     // Answers from before the request named the cover are kept only for what
     // they found: nearly all their "none"s were the request's doing.
     let path = cache_dir.join(format!("spotify-v2-{id}.json"));
@@ -7123,17 +7159,12 @@ async fn read_playlist_cache(path: std::path::PathBuf) -> std::io::Result<(Cache
         // A writer may have created a row file that its manifest does not yet
         // reference. Hold the account lock through both reading and recovery.
         check_playlist_directory(&path)?;
-        let lock = playlist_cache_lock(&path);
-        if let Err(error) = &lock {
-            log::warn!("unable to lock playlist cache {}: {error}", path.display());
-        }
+        let _lock = lock_existing_playlist_cache(&path)?;
         let cache = read_incremental_playlist_cache_file(&path)
             .map(|cache| (cache, true))
             // A missing or damaged new cache must not hide an older JSON cache.
             .or_else(|_| read_cached_playlist_file(&path).map(|cache| (cache, false)));
-        if lock.is_ok()
-            && let Err(error) = cleanup_unreferenced_playlist_rows(&path)
-        {
+        if let Err(error) = cleanup_unreferenced_playlist_rows(&path) {
             log::warn!("unable to clean playlist cache {}: {error}", path.display());
         }
         cache.map(|(mut cached, appendable)| {
@@ -7199,104 +7230,189 @@ fn playlist_data_path(path: &std::path::Path, data_file: u64) -> std::path::Path
     path.with_extension(format!("rows.{data_file:016x}"))
 }
 
-fn log_cache_removal(path: &std::path::Path, result: std::io::Result<()>) {
-    if let Err(error) = result
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        log::warn!("unable to remove {}: {error}", path.display());
+/// Visit all siblings even when one entry is locked. Never recurse into
+/// unexpected folders. A missing cache is already clean.
+fn clean_cache_directory(
+    dir: &std::path::Path,
+    mut remove: impl FnMut(std::fs::DirEntry) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    for component in dir.ancestors().take(2) {
+        crate::storage::reject_link(component)?;
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    let mut failure = None;
+    for entry in entries {
+        if let Err(error) = entry.and_then(&mut remove)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            failure.get_or_insert(error);
+        }
+    }
+    failure.map_or(Ok(()), Err)
+}
+
+/// Older versions used .json.tmp. Fastframe creates .name.json.pid.counter.tmp.
+fn cache_json_stem(name: &str) -> Option<&str> {
+    if let Some(temp) = name.strip_prefix('.').and_then(|s| s.strip_suffix(".tmp")) {
+        let (prefix, counter) = temp.rsplit_once('.')?;
+        let (file, pid) = prefix.rsplit_once('.')?;
+        counter.parse::<u64>().ok()?;
+        pid.parse::<u32>().ok()?;
+        file.strip_suffix(".json")
+    } else {
+        name.strip_suffix(".tmp")
+            .unwrap_or(name)
+            .strip_suffix(".json")
     }
 }
 
-/// Remove flat playlist caches under their account locks. Leave links,
-/// unexpected subdirectories and any account that could not be locked alone.
-fn purge_playlist_caches(root: &std::path::Path) {
-    // A linked cache or account can point at an unrelated directory. Never
-    // recursively delete the root after a skipped entry or a failed lock.
-    if let Err(error) = crate::storage::reject_link(root) {
-        log_cache_removal(root, Err(error));
-        return;
+fn remove_cache_file(entry: std::fs::DirEntry, recognized: bool) -> std::io::Result<()> {
+    let meta = entry.metadata()?;
+    if !recognized || !meta.is_file() || crate::storage::is_link(&meta) {
+        return Err(std::io::Error::other("unexpected cache entry"));
     }
-    let accounts = match std::fs::read_dir(root) {
-        Ok(accounts) => accounts,
-        Err(error) => {
-            log_cache_removal(root, Err(error));
-            return;
+    std::fs::remove_file(entry.path())
+}
+
+fn remove_empty_cache(dir: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::remove_dir(dir) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn purge_snapshot_cache(dir: &std::path::Path) -> std::io::Result<()> {
+    clean_cache_directory(dir, |entry| {
+        let recognized = entry
+            .file_name()
+            .to_str()
+            .and_then(cache_json_stem)
+            .is_some_and(|id| {
+                !id.is_empty()
+                    && id.len().is_multiple_of(2)
+                    && id.bytes().all(|b| b.is_ascii_hexdigit())
+            });
+        remove_cache_file(entry, recognized)
+    })?;
+    remove_empty_cache(dir)
+}
+
+fn purge_lyrics_cache(dir: &std::path::Path) -> std::io::Result<()> {
+    clean_cache_directory(dir, |entry| {
+        let recognized = entry
+            .file_name()
+            .to_str()
+            .and_then(cache_json_stem)
+            .is_some_and(|stem| {
+                if let Some(id) = stem
+                    .strip_prefix("spotify-v2-")
+                    .or_else(|| stem.strip_prefix("spotify-"))
+                {
+                    id.len() == 22 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+                } else {
+                    stem.len() == 40 && stem.bytes().all(|b| b.is_ascii_hexdigit())
+                }
+            });
+        remove_cache_file(entry, recognized)
+    })?;
+    remove_empty_cache(dir)
+}
+
+fn purge_playlist_caches(root: &std::path::Path) -> std::io::Result<()> {
+    clean_cache_directory(root, |entry| {
+        let meta = entry.metadata()?;
+        if crate::storage::is_link(&meta) {
+            return Err(std::io::Error::other("playlist account is a link"));
         }
-    };
-    for entry in accounts {
-        let account = match entry {
-            Ok(entry) => entry.path(),
-            Err(error) => {
-                log_cache_removal(root, Err(error));
-                continue;
-            }
-        };
-        log_cache_removal(&account, purge_playlist_account(&account));
-    }
-    log_cache_removal(root, std::fs::remove_dir(root));
+        if meta.is_file() {
+            let recognized = entry
+                .file_name()
+                .to_str()
+                .and_then(cache_json_stem)
+                .is_some();
+            return remove_cache_file(entry, recognized);
+        }
+        if !meta.is_dir() {
+            return Err(std::io::Error::other("unexpected playlist cache entry"));
+        }
+        purge_playlist_account(&entry.path())
+    })?;
+    remove_empty_cache(root)
 }
 
 fn purge_playlist_account(dir: &std::path::Path) -> std::io::Result<()> {
-    let meta = std::fs::symlink_metadata(dir)?;
-    if crate::storage::is_link(&meta) {
-        return Err(std::io::Error::other("playlist account is a link"));
-    }
-    if meta.is_file() {
-        return std::fs::remove_file(dir);
-    }
-    let lock = playlist_cache_lock(&dir.join(".purge"))?;
-    for entry in std::fs::read_dir(dir)? {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => {
-                log_cache_removal(dir, Err(error));
-                continue;
-            }
-        };
-        if entry.file_name() == ".playlist-cache.lock" {
-            continue;
+    // All of this player's queued writes have finished. A different owner
+    // must not hold up sign-out or shutdown indefinitely.
+    let lock = lock_playlist_directory(dir)?;
+    clean_cache_directory(dir, |entry| {
+        let name = entry.file_name();
+        if name == ".playlist-cache.lock" {
+            return Ok(());
         }
-        let path = entry.path();
-        match entry.metadata() {
-            Ok(meta) if meta.is_file() && !crate::storage::is_link(&meta) => {
-                log_cache_removal(&path, std::fs::remove_file(&path));
-            }
-            Err(error) => log_cache_removal(&path, Err(error)),
-            _ => {}
-        }
-    }
+        let recognized = name.to_str().is_some_and(|name| {
+            cache_json_stem(name).is_some()
+                || name.rsplit_once(".rows.").is_some_and(|(_, id)| {
+                    id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit())
+                })
+        });
+        remove_cache_file(entry, recognized)
+    })?;
     drop(lock);
     std::fs::remove_file(dir.join(".playlist-cache.lock"))?;
-    std::fs::remove_dir(dir)
+    remove_empty_cache(dir)
 }
 
 fn check_playlist_directory(path: &std::path::Path) -> std::io::Result<()> {
-    if let Some(account) = path.parent() {
-        if let Some(root) = account.parent() {
-            crate::storage::reject_link(root)?;
-        }
-        crate::storage::reject_link(account)?;
+    for component in path.ancestors().skip(1).take(3) {
+        crate::storage::reject_link(component)?;
     }
     Ok(())
 }
 
-fn playlist_cache_lock(path: &std::path::Path) -> std::io::Result<std::fs::File> {
-    let parent = path.parent().ok_or_else(|| {
+fn playlist_parent(path: &std::path::Path) -> std::io::Result<&std::path::Path> {
+    path.parent().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "playlist cache has no parent",
         )
-    })?;
-    std::fs::create_dir_all(parent)?;
-    crate::storage::reject_link(&parent.join(".playlist-cache.lock"))?;
+    })
+}
+
+fn playlist_cache_lock(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let dir = playlist_parent(path)?;
+    std::fs::create_dir_all(dir)?;
+    lock_playlist_directory(dir)
+}
+
+fn lock_existing_playlist_cache(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    // A read queued before sign-out must not recreate a removed directory.
+    lock_playlist_directory(playlist_parent(path)?)
+}
+
+fn lock_playlist_directory(dir: &std::path::Path) -> std::io::Result<std::fs::File> {
+    // Only called on file workers. Give a concurrent checkpoint a brief
+    // chance to finish, but never block sign-out on another running player.
+    let path = dir.join(".playlist-cache.lock");
+    crate::storage::reject_link(&path)?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(parent.join(".playlist-cache.lock"))?;
-    file.lock()?;
-    Ok(file)
+        .open(path)?;
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// Recover row files from interrupted replacements. Run under the account
@@ -7455,10 +7571,15 @@ async fn store_playlist_caches(
     while let Some(job) = writes.recv().await {
         let write = match job {
             PlaylistCacheJob::Write(write) => write,
-            PlaylistCacheJob::Purge(root) => {
+            PlaylistCacheJob::Purge {
+                root,
+                snapshots_failed,
+            } => {
                 let purged = tokio::task::spawn_blocking(move || purge_playlist_caches(&root));
-                if let Err(error) = purged.await {
-                    log::warn!("unable to remove the playlist caches: {error}");
+                if !matches!(purged.await, Ok(Ok(()))) || snapshots_failed {
+                    log::warn!("account cache cleanup incomplete after sign-out");
+                    let _ = events.send(Event::AccountCacheRemovalFailed);
+                    waker.wake();
                 }
                 continue;
             }
@@ -8447,6 +8568,190 @@ mod authorization_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn sign_out_removes_only_known_snapshots_and_lyrics_and_reports_leftovers() {
+        let (runtime, mut worker, events) = worker("purge-selective");
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        let home = worker.dirs.home_cache_file("alice");
+        let lyrics = worker.dirs.lyrics_cache_dir();
+        let snapshots = home.parent().unwrap();
+        let purge = [
+            home.clone(),
+            snapshots.join(".abcd.json.10.0.tmp"),
+            snapshots.join("abcd.json.tmp"),
+            lyrics.join("spotify-v2-0123456789ABCDEFGHIJKL.json"),
+            lyrics.join("spotify-0123456789ABCDEFGHIJKL.json"),
+            lyrics.join(format!("{}.json", "a".repeat(40))),
+        ];
+        let keep = [
+            snapshots.join("notes.json"),
+            snapshots.join("nested/abcd.json"),
+            lyrics.join("user.lrc"),
+            lyrics.join("spotify-not-a-track.json"),
+            worker.dirs.history_file("alice"),
+        ];
+        for file in purge.iter().chain(&keep) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"sentinel").unwrap();
+        }
+        let (guard, mut cancelled) = tokio::sync::oneshot::channel::<()>();
+        worker.lyrics_lookup = Some(runtime.spawn(async move {
+            let _guard = guard;
+            std::future::pending::<()>().await;
+        }));
+        let (commands, receiver) = mpsc::unbounded_channel();
+        commands.send(Command::SignOut).unwrap();
+        commands.send(Command::Shutdown).unwrap();
+        runtime.block_on(worker.run(receiver));
+        assert!(matches!(
+            cancelled.try_recv(),
+            Err(tokio::sync::oneshot::error::TryRecvError::Closed)
+        ));
+        let notices: Vec<_> = events
+            .try_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    Event::Auth(AuthStatus::SignedOut) | Event::AccountCacheRemovalFailed
+                )
+            })
+            .collect();
+        assert!(matches!(
+            notices.as_slice(),
+            [
+                Event::Auth(AuthStatus::SignedOut),
+                Event::AccountCacheRemovalFailed
+            ]
+        ));
+        for file in purge {
+            assert!(!file.exists(), "{}", file.display());
+        }
+        for file in keep {
+            assert_eq!(std::fs::read(file).unwrap(), b"sentinel");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn late_playlist_cache_read_does_not_recreate_a_signed_out_account() {
+        let (runtime, worker, _events) = worker("purge-late-read");
+        let path = worker.dirs.playlist_cache_file("alice", "mix");
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(runtime.block_on(read_playlist_cache(path)).is_err());
+        assert!(!worker.dirs.playlist_cache_dir().exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn linked_cache_root_rejects_snapshot_and_lyrics_access() {
+        let (runtime, mut worker, _events) = worker("purge-linked-root");
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        worker.dirs.cache = root.join("linked-cache");
+        let other = root.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        if !crate::storage::link_test_directory(&other, &worker.dirs.cache) {
+            std::fs::remove_dir_all(root).unwrap();
+            return;
+        }
+        let snapshot = worker.dirs.home_cache_file("alice");
+        let lyrics = worker
+            .dirs
+            .lyrics_cache_dir()
+            .join(format!("{}.json", "a".repeat(40)));
+        for file in [&snapshot, &lyrics] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, br#"{"found":null}"#).unwrap();
+        }
+        assert!(
+            runtime
+                .block_on(crate::account_cache::read_snapshot::<serde_json::Value>(
+                    &snapshot
+                ))
+                .is_none()
+        );
+        assert!(
+            runtime
+                .block_on(crate::account_cache::write_snapshot(&snapshot, 1))
+                .is_err()
+        );
+        assert!(crate::lyrics::cached(&lyrics).is_none());
+        crate::lyrics::store(&lyrics, &crate::lyrics::from_text("example"));
+        assert!(purge_snapshot_cache(snapshot.parent().unwrap()).is_err());
+        assert!(purge_lyrics_cache(lyrics.parent().unwrap()).is_err());
+        for file in [&snapshot, &lyrics] {
+            assert_eq!(std::fs::read(file).unwrap(), br#"{"found":null}"#);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sign_out_finishes_with_a_queued_write_behind_a_busy_account() {
+        let (runtime, mut worker, events) = worker("purge-locked-write");
+        worker
+            .api
+            .install(ApiSource::Shared, AccountId::new("alice"))
+            .unwrap();
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        let path = worker.dirs.playlist_cache_file("alice", "mix");
+        let lock = playlist_cache_lock(&path).unwrap();
+        std::fs::write(&path, b"sentinel").unwrap();
+        let (commands, receiver) = mpsc::unbounded_channel();
+        commands
+            .send(Command::StorePlaylistCache {
+                id: "mix".into(),
+                generation: 1,
+                snapshot: "new".into(),
+                rows: PlaylistCacheRows::Replace(vec![PlaylistItem::default()]),
+                total: 1,
+                next_offset: None,
+            })
+            .unwrap();
+        commands.send(Command::SignOut).unwrap();
+        commands.send(Command::Shutdown).unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            runtime.block_on(worker.run(receiver));
+            let _ = done.send(());
+        });
+        let result = finished.recv_timeout(Duration::from_secs(5));
+        drop(lock);
+        thread.join().unwrap();
+        result.expect("shutdown waited for an external cache lock");
+        assert_eq!(std::fs::read(path).unwrap(), b"sentinel");
+        assert_eq!(
+            events
+                .try_iter()
+                .filter(|e| matches!(e, Event::AccountCacheRemovalFailed))
+                .count(),
+            1
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sign_out_skips_busy_playlist_cache_but_removes_unlocked_accounts() {
+        let (_runtime, worker, _events) = worker("purge-locked");
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        let alice = worker.dirs.playlist_cache_file("alice", "a");
+        let bob = worker.dirs.playlist_cache_file("bob", "b");
+        for file in [&alice, &bob] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, b"{}").unwrap();
+        }
+        let lock = playlist_cache_lock(&alice).unwrap();
+        let dir = worker.dirs.playlist_cache_dir();
+        assert!(purge_playlist_caches(&dir).is_err());
+        assert!(alice.exists());
+        assert!(!bob.exists());
+        drop(lock);
+        purge_playlist_caches(&dir).unwrap();
+        purge_playlist_caches(&dir).unwrap();
+        assert!(!dir.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[cfg(any(windows, unix))]
     #[test]
     fn linked_cache_never_purges_another_directory_on_sign_out() {
@@ -8463,7 +8768,7 @@ mod authorization_tests {
             std::fs::remove_dir_all(root).unwrap();
             return;
         }
-        purge_playlist_caches(&playlists);
+        assert!(purge_playlist_caches(&playlists).is_err());
         assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
         assert!(check_playlist_directory(&playlists.join("sub/new.json")).is_err());
         #[cfg(windows)]
@@ -8480,7 +8785,7 @@ mod authorization_tests {
             &linked
         ));
         assert!(check_playlist_directory(&linked.join("new.json")).is_err());
-        purge_playlist_caches(&playlists);
+        assert!(purge_playlist_caches(&playlists).is_err());
         assert!(!normal.exists());
         assert_eq!(std::fs::read(&keep).unwrap(), b"keep");
         assert!(!unrelated.join("sub/.playlist-cache.lock").exists());
@@ -8492,7 +8797,7 @@ mod authorization_tests {
     /// written when it happens is removed with the rest, not left behind.
     #[test]
     fn signing_out_removes_the_account_caches_after_pending_writes() {
-        let (runtime, mut worker, _events) = worker("sign-out-purges-caches");
+        let (runtime, mut worker, events) = worker("sign-out-purges-caches");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
@@ -8535,6 +8840,11 @@ mod authorization_tests {
         std::thread::sleep(Duration::from_millis(200));
         drop(lock);
         thread.join().unwrap();
+        assert!(
+            !events
+                .try_iter()
+                .any(|e| matches!(e, Event::AccountCacheRemovalFailed))
+        );
 
         for dir in &dirs {
             assert!(!dir.exists(), "{} was left behind", dir.display());

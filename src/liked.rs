@@ -415,18 +415,12 @@ fn track_timestamp(track: &SavedTrack) -> Option<jiff::Timestamp> {
 }
 
 pub async fn read(path: &std::path::Path, account: &str) -> Option<Cache> {
-    let bytes = tokio::fs::read(path).await.ok()?;
-    let cache: Cache = serde_json::from_slice(&bytes).ok()?;
+    let cache: Cache = crate::account_cache::read_snapshot(path).await?;
     cache.valid_for(account).then_some(cache)
 }
 
-/// Replaces the cache whole, on a file worker: the write waits for the disk.
-pub async fn write(path: &std::path::Path, cache: &Cache) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec(cache).map_err(std::io::Error::other)?;
-    let path = path.to_owned();
-    tokio::task::spawn_blocking(move || fastframe_file::write(&path, bytes))
-        .await
-        .map_err(std::io::Error::other)?
+pub async fn write(path: &std::path::Path, cache: Cache) -> std::io::Result<()> {
+    crate::account_cache::write_snapshot(path, cache).await
 }
 
 #[cfg(test)]
@@ -682,7 +676,7 @@ mod tests {
         let path = root.join("liked.json");
         let mut songs = loaded(50, 100);
         let cache = songs.checkpoint("alice".into(), true).unwrap();
-        write(&path, &cache).await.unwrap();
+        write(&path, cache.clone()).await.unwrap();
         assert!(read(&path, "alice").await.is_some());
         assert!(read(&path, "bob").await.is_none());
         // What an interrupted write leaves behind, under this version's
@@ -698,7 +692,7 @@ mod tests {
             read(&path, "alice").await.is_some(),
             "interrupted replacement preserves previous data"
         );
-        write(&path, &cache).await.unwrap();
+        write(&path, cache).await.unwrap();
         assert!(read(&path, "alice").await.is_some());
         tokio::fs::write(&path, b"broken JSON").await.unwrap();
         assert!(read(&path, "alice").await.is_none());
