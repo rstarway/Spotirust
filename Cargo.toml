@@ -309,7 +309,7 @@ soloist-native-audio = ["dep:cc"]
 # Keep the existing maintainer preview command working.
 soloist-preview = ["soloist-native-audio"]
 # Sample data and screenshot flags; never part of a release build.
-demo = []
+demo = ["windows-sys/Win32_Graphics_OpenGL"]
 # Opt-in allocator accounting for the Windows demo probe only.
 demo-memory = ["demo", "windows-sys/Win32_System_Memory"]
 # MilkDrop, through libprojectM: a C++ library that CMake builds into the

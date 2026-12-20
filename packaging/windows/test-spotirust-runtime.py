@@ -4,6 +4,7 @@ Requires x64 Python 3.10+ and pywin32. Pass the demo EXE and a new output direct
 The demo has its own profile, no account restore, no media keys and no tray icon.
 """
 import argparse
+import base64
 from collections import defaultdict
 import csv
 import ctypes
@@ -300,6 +301,40 @@ def check_gpu_release(records, cycles):
                 raise AssertionError(f"GPU memory after long pause in cycle {cycle} (bytes): {settled}")
 
 
+# One opaque pixel per cache key keeps the same UI and loader path while
+# removing most image decoding, scaling and texture storage costs.
+TINY_ARTWORK = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def check_gl_teardown(log, renderers, required=False):
+    """Distinguish a live application reference from retained driver allocations."""
+    expected = sum(name.startswith("OpenGL renderer:") for name in renderers)
+    matches = re.findall(
+        r"probe gl teardown current_at_open=(true|false) current_at_close=(true|false) glow_refs=(\d+)(?=\s|$)",
+        log,
+    )
+    samples = log.count("probe gl teardown")
+    if len(matches) != samples:
+        raise AssertionError("malformed OpenGL teardown sample")
+    if required and not expected:
+        raise AssertionError("WGL validation needs an OpenGL window")
+    if not samples and not required:
+        # Keep older demo binaries usable for comparisons.
+        return
+    if len(matches) != expected:
+        raise AssertionError(f"expected {expected} OpenGL teardown samples, got {len(matches)}")
+    for index, (opened, closed, references) in enumerate(matches, start=1):
+        if int(references):
+            raise AssertionError(f"OpenGL window {index} retained {references} glow references")
+        if closed == "true":
+            raise AssertionError(f"OpenGL window {index} left a WGL context bound")
+        if required and opened != "true":
+            raise AssertionError(f"no current WGL context observed in OpenGL window {index}")
+    print("OpenGL teardown samples", len(matches), "with WGL", sum(m[0] == "true" for m in matches))
+
+
 def summarize(output, options):
     cycles, headless, resize = options.cycles, options.headless, options.resize
     expect_renderer = ("Direct3D 12" if options.require_dx12 or options.default_pools
@@ -314,6 +349,7 @@ def summarize(output, options):
         renderers = re.findall(r"probe headless renderer", log)
     if f"probe cycle={cycles} phase=complete" not in log or len(renderers) != cycles:
         raise AssertionError("incomplete set of renderer or lifecycle samples")
+    check_gl_teardown(log, renderers, options.require_wgl_release)
     print(renderers[0])
     if options.home or options.playlist:
         workload = "Home" if options.home else f"playlist ({options.playlist})"
@@ -414,7 +450,10 @@ def run(options):
         art.mkdir(parents=True)
         for file in (options.warm_from / "profile/cache/art").iterdir():
             if re.fullmatch("[a-f0-9]{40}", file.name) and not file.is_symlink() and file.is_file():
-                shutil.copyfile(file, art / file.name)
+                if options.tiny_artwork:
+                    (art / file.name).write_bytes(TINY_ARTWORK)
+                else:
+                    shutil.copyfile(file, art / file.name)
         if not any(art.iterdir()):
             raise ValueError("the previous demo run has no cached artwork")
     name = "SpotirustQA-" + uuid.uuid4().hex
@@ -456,6 +495,13 @@ def run(options):
             handle.Close()
     finally:
         desktop.CloseDesktop()
+    if options.tiny_artwork:
+        for file in art.iterdir():
+            if re.fullmatch("[a-f0-9]{40}", file.name) and (
+                file.is_symlink() or file.stat().st_size != len(TINY_ARTWORK)
+                or file.read_bytes() != TINY_ARTWORK
+            ):
+                raise AssertionError("unexpected artwork in control, seed from a complete warm run")
     summarize(output, options)
     if options.no_dx12:
         log = (output / "profile/state/spotifast.log").read_text(encoding="utf-8", errors="replace")
@@ -480,6 +526,8 @@ if __name__ == "__main__":
     mode.add_argument("--headless", action="store_true", help="run egui without creating a native renderer")
     mode.add_argument("--no-dx12", action="store_true", help="simulate unavailable D3D12 and require OpenGL fallback")
     mode.add_argument("--require-dx12", action="store_true", help="fail if any window falls back to OpenGL")
+    parser.add_argument("--require-wgl-release", action="store_true",
+                        help="require a current WGL context at creation, no binding and no glow owners after exit")
     parser.add_argument("--require-gpu-release", action="store_true",
                         help="require measurable GPU usage and zero dedicated and shared bytes after each close")
     parser.add_argument("--default-pools", action="store_true",
@@ -487,7 +535,11 @@ if __name__ == "__main__":
     parser.add_argument("--resize", action="store_true",
                         help="exercise native window sizes up to 4K instead of measuring idle CPU")
     parser.add_argument("--warm-from", type=Path, help="copy only artwork from a prior demo run")
+    parser.add_argument("--tiny-artwork", action="store_true",
+                        help="replace cached covers with one-pixel controls in the new profile only")
     args = parser.parse_args()
+    if args.tiny_artwork and not args.warm_from:
+        parser.error("--tiny-artwork needs --warm-from")
     if (args.home or args.playlist) and args.resize:
         parser.error("--home and --playlist require a fixed window size")
     if args.cycles is None:
@@ -500,6 +552,8 @@ if __name__ == "__main__":
         parser.error("--default-pools needs a native Direct3D 12 window")
     if args.resize and (args.headless or args.size):
         parser.error("--resize needs a native window without a fixed size")
+    if args.require_wgl_release and not args.no_dx12:
+        parser.error("--require-wgl-release needs --no-dx12")
     if args.require_gpu_release and args.headless:
         parser.error("--require-gpu-release needs a native renderer")
     run(args)

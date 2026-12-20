@@ -182,6 +182,7 @@ Repeat these checks on the release candidate.
 - [x] Profile native window creation, adapter enumeration, device initialization and first UI pass on the reference Windows system.
 - [x] Account for aligned texture storage and sampler index buffers on Direct3D 12. Verify eviction with 640 thumbnail uploads on hardware and retain visible artwork across idle pauses.
 - [ ] Reduce adapter and device initialization time without keeping a graphics device alive in the tray. Recheck restore time and CPU cost on other Windows systems.
+- [x] Check OpenGL context ownership across 18 window closures and compare normal and one-pixel artwork in [optimized Windows runs](docs/performance.md#window-lifetime-on-the-opengl-fallback).
 - [ ] Reduce the higher background footprint reproduced on the OpenGL fallback.
 - [ ] Compare idle and interactive memory on Intel and AMD drivers, hybrid laptops and Remote Desktop. Investigate active-window costs separately from the delayed release after graphics teardown.
 - [ ] Compare the headless navigation probe with the packaged app on a real GPU. Record private bytes, working set, handles and GPU allocations before and after repeated tray cycles.

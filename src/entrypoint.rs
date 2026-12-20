@@ -851,6 +851,10 @@ pub(crate) fn run() -> eframe::Result<()> {
         let hide_from_taskbar = options.viewport.taskbar == Some(false);
         // Keep the single-use lease until a renderer has a working surface.
         let mut options = Some(options);
+        #[cfg(all(windows, feature = "demo"))]
+        let gl_probe = std::cell::OnceCell::new();
+        #[cfg(all(windows, feature = "demo"))]
+        let watch_gl = cli.demo_runtime_probe.then_some(&gl_probe);
         let mut creator: Option<eframe::AppCreator<'_>> = Some(Box::new(move |cc| {
             #[cfg(windows)]
             if let Some(state) = &cc.wgpu_render_state {
@@ -863,6 +867,10 @@ pub(crate) fn run() -> eframe::Result<()> {
             }
             if let Some(gl) = &cc.gl {
                 use eframe::glow::HasContext;
+                #[cfg(all(windows, feature = "demo"))]
+                if let Some(probe) = watch_gl {
+                    let _ = probe.set((std::sync::Arc::downgrade(gl), wgl_current()));
+                }
                 // eframe has made this window's GL context current
                 // before calling the app creator. These identify the
                 // renderer actually selected, which may differ from
@@ -978,15 +986,31 @@ pub(crate) fn run() -> eframe::Result<()> {
                 result => return result,
             }
         }
-        fastframe_graphics::Graphics::new("Spotirust")
+        let result = fastframe_graphics::Graphics::new("Spotirust")
             .help(spotifast::window::DOWNLOAD_PAGE)
             .dialog(move |trouble| spotifast::window::no_window_dialog(locale, trouble))
             .run_native(
                 || options.take().expect("one try opens the window"),
                 || creator.take().expect("one try opens the window"),
             )
-            .inspect_err(|error| log::error!("Native window failed: {error}"))
+            .inspect_err(|error| log::error!("Native window failed: {error}"));
+        #[cfg(all(windows, feature = "demo"))]
+        if let Some((gl, current_at_open)) = gl_probe.get() {
+            log::info!(
+                "probe gl teardown current_at_open={current_at_open} current_at_close={} glow_refs={}",
+                wgl_current(),
+                gl.strong_count(),
+            );
+        }
+        result
     })
+}
+
+#[cfg(all(windows, feature = "demo"))]
+fn wgl_current() -> bool {
+    // SAFETY: this reads the calling thread's current binding. No handle
+    // escapes this check and the probe never changes the binding.
+    unsafe { !windows_sys::Win32::Graphics::OpenGL::wglGetCurrentContext().is_null() }
 }
 
 #[cfg(all(windows, not(feature = "milkdrop")))]

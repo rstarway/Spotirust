@@ -398,9 +398,14 @@ python $probe $exe target/probe-rest 1280x800 --cycles 5 --rest-seconds 10 --war
 python $probe $exe target/probe-baseline 1280x800 --cycles 36 --warm-from target/probe-cold --default-pools
 python $probe $exe target/probe-control 1280x800 --headless --warm-from target/probe-cold
 python $probe $exe target/probe-dx12 3840x2160 --require-dx12 --warm-from target/probe-cold
-python $probe $exe target/probe-fallback 1280x800 --cycles 2 --no-dx12 --warm-from target/probe-cold
+python $probe $exe target/probe-fallback 1280x800 --cycles 2 --rest-seconds 3 --no-dx12 --require-wgl-release --warm-from target/probe-cold
+python $probe $exe target/probe-tiny 1280x800 --cycles 2 --rest-seconds 3 --no-dx12 --require-wgl-release --warm-from target/probe-fallback --tiny-artwork
 python $probe $exe target/probe-resize --resize --cycles 4 --require-dx12 --warm-from target/probe-dx12
 ```
+
+On a WGL system, `--require-wgl-release` checks the [current context on the window thread](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-wglgetcurrentcontext) at startup and after closing. It also checks for surviving strong references to the glow context. Omit this flag when comparing older binaries or testing a different OpenGL implementation. Use the GPU counters separately to measure residency.
+
+Use `--tiny-artwork` with a complete warm demo profile. It writes one-pixel images under the original cache keys in a fresh output directory and rejects unexpected full images. Check that the normal and control runs visited the same pages and had no pending artwork. Repeat both in new processes before attributing a difference to cover size.
 
 `--home` opens Home with a paused queue for one window lifetime. It skips menu input and page changes. Use a fresh output directory for each repeat. Read the idle, hidden and settled rows in `cycles.csv`. This control produces no menu timings. It cannot be combined with `--cycles` or `--resize`.
 

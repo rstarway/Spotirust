@@ -161,6 +161,21 @@ OpenGL retained 126.36 MiB of private bytes, 3.64 MiB of dedicated GPU memory an
 
 To repeat, use the [Windows runtime probe](testing.md#graphics-and-memory) with `cargo build --locked --no-default-features --features demo --bin spotifast` and `CARGO_PROFILE_DEV_DEBUG=0`. Use 1280×800, `--rest-seconds 4`, `--cycles 6 --warm-from <prior-demo-run>` or `--cycles 2` with a fresh directory. Select `--require-dx12 --require-gpu-release` or `--no-dx12`. For the two resize cycles omit the size, seed the artwork and use `--resize --rest-seconds 3`.
 
+## Window lifetime on the OpenGL fallback
+
+On 20 December 2026 the optimized Windows `demo-memory` build ran at 1280×800 on an RTX 4070 SUPER. Each process visited the same pages twice, with a three-second pause and an extra 16 seconds after closing each window. The controls reused the same 31 cache keys. In the one-pixel runs only the test profile's image contents changed. The table shows the second cycle in MiB. Ranges cover three separate processes per OpenGL variant. Builds ran in parallel with some measurements.
+
+| Renderer and artwork | Private working set open | Private working set after close | Private commit after close | Dedicated / shared GPU after close |
+| --- | ---: | ---: | ---: | ---: |
+| Direct3D 12, normal | 90.76 | 17.10 | 29.79 | 0 / 0 |
+| OpenGL, normal | 67.97–101.88 | 59.14–93.44 | 86.70–122.76 | 3.64 / 20.64–24.64 |
+| OpenGL, one pixel | 64.53–65.82 | 56.00–57.46 | 81.18–85.85 | 3.64 / 18.64 |
+| No native renderer, normal | 13.66 | 9.35 | 17.82 | 0 / 0 |
+
+All 18 OpenGL windows across the six paired runs and a separate six-cycle run had a current WGL context at creation, no current context on the calling thread after return and zero strong references to the observed glow context. The sixth close settled at 62.83 MiB private working set and 89.70 MiB private commit. Each close cleared encoded artwork, scaled textures and row caches. Tracked Rust allocations after close were about 2.86 MiB in both OpenGL variants.
+
+The first pair differed by 35.98 MiB of private working set after close. The next two pairs differed by 3.14 and 6.83 MiB. Smaller artwork alone cannot explain the high first reading. A standalone WGL test with no application code also retained GPU allocations after deleting the context. These checks do not attribute every remaining allocation to the driver. Keep normal artwork quality and investigate the larger private regions separately.
+
 ## Earlier renderer tests
 
 On 14 December 2026 we ran the [0.1.0 development build](https://github.com/rstarway/Spotirust/commit/08463950a85d56255307e0554e0565e131dfd3bc) on Windows x64 with a GeForce RTX 4070 SUPER and NVIDIA driver 621.47. The demo used a paused track, a sample library and 44 cached images. We used the same executable and artwork for every row.
