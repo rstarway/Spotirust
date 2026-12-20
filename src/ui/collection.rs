@@ -3641,22 +3641,24 @@ fn playlist_banner(
     ui.add_space(18.0);
 }
 
-pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
+pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let page = Page::User(id.into());
-    let ru = app.locale == Locale::Russian;
     let palette = app.palette;
+    let me = app.user.as_ref().filter(|user| user.id == id);
     let title = app
         .user_names
         .get(id)
         .and_then(|n| n.as_deref())
+        .or_else(|| me.map(|user| user.name()))
         .unwrap_or(id)
         .to_owned();
-    let image = app.user_images.get(id).cloned().flatten();
-    let heading = if ru {
-        "Открытые плейлисты"
-    } else {
-        "Public playlists"
-    };
+    let image = app
+        .user_images
+        .get(id)
+        .cloned()
+        .flatten()
+        .or_else(|| pick_image(&me?.images, app.art_px(200.0)).map(str::to_owned));
+    let heading = gettext(app.locale, "Public playlists");
     let public_total = app
         .profile_page
         .as_ref()
@@ -3674,7 +3676,7 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         ui,
         Hero {
             title: &title,
-            kind: Cow::Borrowed(if ru { "Профиль" } else { "Profile" }),
+            kind: gettext(app.locale, "Profile"),
             images: HeroImages {
                 image: image.as_deref(),
                 ..Default::default()
@@ -3698,46 +3700,59 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         app.ensure_loaded(page);
         return;
     };
+    let expand = profile.can_expand();
     let list = &profile.playlists;
+    let retry_page = profile.is_continuation();
     let (count, loading, error, more) = (
         list.items.len(),
         list.loading,
         list.error.clone(),
         list.can_load_more(),
     );
-    if let Some(total) = public_total.filter(|&n| n as usize > count) {
+    let catalog = profile.catalog_started;
+    let progress = public_total.filter(|&n| n as usize > count).map(|total| {
         let loaded = util::format_count_for(app.locale, count as u64);
         let total = util::format_count_for(app.locale, total.into());
-        let note = if ru {
-            format!("Показано {loaded} из {total}")
-        } else {
-            format!("Showing {loaded} of {total}")
-        };
-        theme::subtle(ui, &palette, &note);
+        gettext(app.locale, "Showing {loaded} of {total}")
+            .replace("{loaded}", &loaded)
+            .replace("{total}", &total)
+    });
+    let label = if expand {
+        gettext(app.locale, "Find more playlists")
+    } else {
+        gettext(app.locale, "Load more")
+    };
+    // Listed profiles can be hundreds of cards tall. Keep discovery and
+    // progress next to the count even before the first scroll.
+    if progress.is_some() || expand || catalog {
+        ui.horizontal_wrapped(|ui| {
+            if let Some(note) = progress {
+                theme::subtle(ui, &palette, &note);
+            }
+            if loading {
+                ui.spinner();
+            } else if error.is_none()
+                && (expand || more)
+                && theme::soft_button(ui, &palette, None, &label, false).clicked()
+            {
+                app.actions.push(Action::LoadMore(page.clone()));
+            }
+        });
         ui.add_space(6.0);
     }
     ui.add(
         egui::TextEdit::singleline(&mut profile.filter.query)
             .id_salt(("public-playlist-filter", id, profile.generation))
-            .hint_text(if ru {
-                "Поиск по загруженным плейлистам"
-            } else {
-                "Search loaded playlists"
-            })
-            .desired_width(310.0),
+            .hint_text(gettext(app.locale, "Search loaded playlists").as_ref())
+            .desired_width(310.0_f32.min((ui.available_width() - 12.0).max(0.0))),
     );
     let matches = profile.filter.matches(list);
+    if catalog && let Some(message) = &error {
+        widgets::error_with_retry(ui, app, message, Some(|| Action::LoadMore(page.clone())));
+    }
     ui.add_space(10.0);
     if count > 0 && matches.as_ref().is_some_and(|rows| rows.is_empty()) {
-        theme::subtle(
-            ui,
-            &palette,
-            if ru {
-                "Совпадений нет"
-            } else {
-                "No matches"
-            },
-        );
+        theme::subtle(ui, &palette, &gettext(app.locale, "No matches."));
     }
     let height = widgets::card_row_height(ui);
     widgets::virtual_wrapped_cards(
@@ -3773,24 +3788,27 @@ pub(super) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
             }
         },
     );
+    if (catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12 {
+        return;
+    }
     if loading {
         widgets::loading_row(ui, &palette, app.locale);
     } else if let Some(error) = error {
-        widgets::error_row(ui, app, &error, Some(page));
-    } else if count == 0 && !more {
-        theme::subtle(
+        widgets::error_with_retry(
             ui,
-            &palette,
-            if ru {
-                "Нет открытых плейлистов"
-            } else {
-                "No public playlists"
-            },
+            app,
+            &error,
+            Some(move || {
+                if retry_page {
+                    Action::LoadMore(page)
+                } else {
+                    Action::Reload(page)
+                }
+            }),
         );
-    } else if more
-        && theme::soft_button(ui, &palette, None, &gettext(app.locale, "Load more"), false)
-            .clicked()
-    {
+    } else if count == 0 && !more && !expand {
+        theme::subtle(ui, &palette, &gettext(app.locale, "No public playlists"));
+    } else if (more || expand) && theme::soft_button(ui, &palette, None, &label, false).clicked() {
         app.actions.push(Action::LoadMore(page));
     }
 }

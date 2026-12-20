@@ -698,6 +698,16 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                         });
                         let ui = menu;
                         super::widgets::menu_separator(ui, &palette);
+                        if let Some(id) = app.user_id().filter(|id| crate::link::user_id(id))
+                            && super::widgets::menu_item(
+                                ui,
+                                &palette,
+                                Some(Icon::User),
+                                &gettext(locale, "Profile"),
+                            )
+                        {
+                            app.actions.push(Action::Open(Page::User(id.to_owned())));
+                        }
                         if super::widgets::menu_item(
                             ui,
                             &palette,

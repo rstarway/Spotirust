@@ -1416,7 +1416,7 @@ pub struct UserProfile {
 pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfile> {
     let bytes = session
         .spclient()
-        .get_user_profile(user_id, Some(0), Some(0))
+        .get_user_profile(&crate::link::encoded_user_id(user_id), Some(0), Some(0))
         .await
         .ok()?;
     let json: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
@@ -1426,14 +1426,20 @@ pub async fn user_profile(session: &Session, user_id: &str) -> Option<UserProfil
 fn matching_profile(body: &serde_json::Value, id: &str) -> Option<UserProfile> {
     body.as_object()?;
     if let Some(uri) = body.get("uri")
-        && uri.as_str()?.strip_prefix("spotify:user:") != Some(id)
+        && percent_encoding::percent_decode_str(uri.as_str()?.strip_prefix("spotify:user:")?)
+            .decode_utf8()
+            .ok()?
+            != id
     {
         return None;
     }
     Some(profile_from_json(body))
 }
 
+const PUBLIC_SHELF_LIMIT: u32 = 100;
+
 pub struct PublicShelf {
+    pub capped: bool,
     pub profile: UserProfile,
     pub items: Vec<Playlist>,
     pub total: Option<u32>,
@@ -1447,7 +1453,11 @@ pub async fn public_playlists(session: &Session, id: &str) -> Option<PublicShelf
     }
     let bytes = session
         .spclient()
-        .get_user_profile(id, Some(100), Some(0))
+        .get_user_profile(
+            &crate::link::encoded_user_id(id),
+            Some(PUBLIC_SHELF_LIMIT),
+            Some(0),
+        )
         .await
         .ok()?;
     parse_public_playlists(&serde_json::from_slice(&bytes).ok()?, id)
@@ -1458,7 +1468,7 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
     let rows = body.get("public_playlists")?.as_array()?;
     let mut seen = std::collections::HashSet::new();
     let mut items = Vec::new();
-    for row in rows.iter().take(100) {
+    for row in rows.iter().take(PUBLIC_SHELF_LIMIT as usize) {
         let Some(uri) = row["uri"].as_str().and_then(crate::link::navigation_target) else {
             continue;
         };
@@ -1505,6 +1515,7 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n as usize >= items.len());
     Some(PublicShelf {
+        capped: rows.len() >= PUBLIC_SHELF_LIMIT as usize,
         profile,
         items,
         total,
@@ -2957,6 +2968,7 @@ mod tests {
             .unwrap();
             assert_eq!(shelf.total, Some(total));
             assert_eq!(shelf.items.len(), total.min(100) as usize);
+            assert_eq!(shelf.capped, total >= 100);
         }
         let empty = serde_json::json!({"public_playlists": [], "total_public_playlists_count": 1});
         assert!(super::parse_public_playlists(&empty, "owner").is_none());

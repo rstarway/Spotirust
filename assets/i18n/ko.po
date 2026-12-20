@@ -431,6 +431,30 @@ msgstr "재생한 곡이 여기에 표시됩니다."
 msgid "Load more"
 msgstr "더 불러오기"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "프로필"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "공개 플레이리스트"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "{total}개 중 {loaded}개 표시"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "불러온 플레이리스트 검색"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "공개 플레이리스트가 없습니다"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "플레이리스트 더 찾기"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

@@ -431,6 +431,30 @@ msgstr "播放過的歌曲會顯示在這裡。"
 msgid "Load more"
 msgstr "載入更多"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "個人檔案"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "公開播放清單"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "已顯示 {loaded} 個，共 {total} 個"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "搜尋已載入的播放清單"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "沒有公開播放清單"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "尋找更多播放清單"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

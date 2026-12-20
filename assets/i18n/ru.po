@@ -461,6 +461,30 @@ msgstr "Здесь появятся прослушанные треки."
 msgid "Load more"
 msgstr "Загрузить ещё"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Профиль"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Открытые плейлисты"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "Показано {loaded} из {total}"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Поиск по загруженным плейлистам"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Нет открытых плейлистов"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Найти ещё плейлисты"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

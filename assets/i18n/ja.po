@@ -431,6 +431,30 @@ msgstr "再生した曲がここに表示されます。"
 msgid "Load more"
 msgstr "さらに読み込む"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "プロフィール"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "公開プレイリスト"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "{total}件中{loaded}件を表示"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "読み込んだプレイリストを検索"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "公開プレイリストはありません"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "他のプレイリストを探す"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

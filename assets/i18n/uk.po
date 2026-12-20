@@ -440,6 +440,30 @@ msgstr "Тут з’являться прослухані пісні."
 msgid "Load more"
 msgstr "Завантажити ще"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Профіль"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Відкриті плейлісти"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "Показано {loaded} із {total}"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Пошук у завантажених плейлістах"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Немає відкритих плейлістів"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Знайти ще плейлісти"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

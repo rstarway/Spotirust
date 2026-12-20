@@ -121,13 +121,17 @@ pub fn canonical_context_uri(uri: &str) -> String {
 /// Web API answers 400 `Invalid context uri` and the collection will not play.
 /// Unreserved characters stay as they are, so an alphanumeric id is unchanged.
 pub fn liked_songs_uri(user_id: &str) -> String {
+    let id = encoded_user_id(user_id);
+    format!("spotify:user:{id}:collection")
+}
+
+pub(crate) fn encoded_user_id(user_id: &str) -> std::borrow::Cow<'_, str> {
     const USER_ID: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
         .remove(b'_')
         .remove(b'.')
         .remove(b'~');
-    let id = percent_encoding::utf8_percent_encode(user_id, USER_ID);
-    format!("spotify:user:{id}:collection")
+    percent_encoding::utf8_percent_encode(user_id, USER_ID).into()
 }
 
 // A browser may change the case of the scheme. Keep the payload byte-for-byte.
@@ -199,10 +203,11 @@ pub fn parse(text: &str) -> Option<String> {
     if matches!(segments.as_slice(), ["collection", "tracks"]) {
         return Some("spotify:collection:tracks".into());
     }
-    if let ["user", id] = segments.as_slice()
-        && user_id(id)
-    {
-        return Some(format!("spotify:user:{id}"));
+    if let ["user", id] = segments.as_slice() {
+        let id = percent_encoding::percent_decode_str(id)
+            .decode_utf8()
+            .ok()?;
+        return user_id(&id).then(|| format!("spotify:user:{id}"));
     }
     // A nested web page (for example an artist's discography) is not
     // equivalent to its parent. Leave unsupported pages in the browser.
@@ -300,8 +305,8 @@ pub(crate) fn user_id(id: &str) -> bool {
         && id.len() <= 128
         && !matches!(id, "." | "..")
         && id
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '~'))
 }
 
 /// Spotify ids are base62; anything else on a link is not one, whatever
@@ -313,6 +318,22 @@ pub(crate) fn is_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_profile_links_decode_once_and_stay_in_one_path_segment() {
+        for input in [
+            "spotify:user:zoé~3",
+            "https://open.spotify.com/user/zo%C3%A9~3",
+        ] {
+            assert_eq!(parse(input).as_deref(), Some("spotify:user:zoé~3"));
+        }
+        assert_eq!(encoded_user_id("zoé~3"), "zo%C3%A9~3");
+        for bad in [
+            "%2F", "%2e%2E", "%252F", "%00", "%23", "%5c", "%3F", "a%3Ab", "%FF",
+        ] {
+            assert_eq!(parse(&format!("https://open.spotify.com/user/{bad}")), None);
+        }
+    }
 
     #[test]
     fn liked_songs_uri_percent_encodes_a_non_ascii_user_id() {

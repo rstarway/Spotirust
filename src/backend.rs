@@ -382,6 +382,7 @@ pub enum ApiRequest {
         id: String,
         generation: u64,
         offset: u32,
+        web_only: bool,
     },
     RelatedArtists {
         id: String,
@@ -687,6 +688,7 @@ pub enum ApiResponse {
         generation: u64,
         offset: u32,
         public_total: Option<u32>,
+        shelf_capped: bool,
         owner: Option<session_reads::UserProfile>,
         result: ApiResult<Page<Playlist>>,
     },
@@ -5982,6 +5984,7 @@ async fn handle(
         id,
         generation,
         offset: 0,
+        web_only: false,
     } = &request
         && let Some(engine) = session_engine
         && let Ok(Some(page)) = tokio::time::timeout(
@@ -5997,6 +6000,7 @@ async fn handle(
                 generation: *generation,
                 offset: 0,
                 public_total: page.total,
+                shelf_capped: page.capped,
                 owner: Some(page.profile),
                 result: Ok(Page::whole(page.items)),
             },
@@ -6467,9 +6471,11 @@ async fn handle(
             id,
             generation,
             offset,
+            ..
         } => ApiResponse::ProfilePlaylists {
             // The Web API total can include rows filtered out by owner or visibility.
             public_total: None,
+            shelf_capped: false,
             owner: None,
             generation,
             result: routed!(profile_playlists(&id, offset)),

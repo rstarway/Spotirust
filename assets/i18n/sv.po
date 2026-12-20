@@ -435,6 +435,30 @@ msgstr "Spelade låtar visas här."
 msgid "Load more"
 msgstr "Läs in fler"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Offentliga spellistor"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "Visar {loaded} av {total}"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Sök i inlästa spellistor"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Inga offentliga spellistor"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Hitta fler spellistor"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

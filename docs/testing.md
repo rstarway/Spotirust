@@ -545,6 +545,12 @@ Build `cargo build --locked --no-default-features --example windows_update_probe
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
 
+### Public profiles
+
+1. Open **Profile** from the avatar menu, then open a different profile through a playlist owner. Compare its name, avatar and public playlist count with Spotify. Check an empty profile and a profile with more than 100 owned public playlists.
+2. On the larger profile, filter by a title. Select **Find more playlists** above the filter and check that the query survives. Clear the query and verify that the original cards keep their order. The [playlist catalog](https://developer.spotify.com/documentation/web-api/reference/get-list-users-playlists) can start in a different order. Check that additional cards belong to this user, are explicitly public and appear only once.
+3. Interrupt a catalog request, retry, then leave and reopen the profile. Check that the first page stays visible during a retry and that a late response cannot replace the new page. Repeat at 1024 × 700 and at 200% zoom on a 4K screen.
+
 ### Playlist controls and artwork
 
 Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner` for the editorial fixture. Omit the show flag for the same playlist with a square cover. The preview tool also accepts `playlist-banner`. The landscape artwork is a test image. Its presence does not establish that Spotify supplies a photo for a particular playlist. Compare image dimensions from the same playlist and snapshot. A named size by itself is insufficient. In one library sample the 60-pixel hint referred to a 64 × 64 file and an unsized image measured 640 × 640.

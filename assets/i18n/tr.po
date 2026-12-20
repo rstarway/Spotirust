@@ -435,6 +435,30 @@ msgstr "Çalınan şarkılar burada görünür."
 msgid "Load more"
 msgstr "Daha fazla yükle"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Herkese açık çalma listeleri"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "{total} listeden {loaded} tanesi gösteriliyor"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Yüklenen çalma listelerinde ara"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Herkese açık çalma listesi yok"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Daha fazla çalma listesi bul"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

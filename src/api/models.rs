@@ -585,11 +585,17 @@ impl Playlist {
         if self.followers.is_none() {
             self.followers.clone_from(&previous.followers);
         }
-        if !self.images.is_empty()
-            && self.banner_image().is_none()
+        if self.images.is_empty() {
+            self.images.clone_from(&previous.images);
+        } else if self.banner_image().is_none()
             && let Some(banner) = previous.banner_image()
         {
-            self.images.push(banner.clone());
+            // The session sometimes returns the banner URL without dimensions.
+            if let Some(image) = self.images.iter_mut().find(|image| image.url == banner.url) {
+                image.clone_from(banner);
+            } else {
+                self.images.push(banner.clone());
+            }
         }
     }
 
@@ -606,7 +612,15 @@ impl Playlist {
             self.owner.display_name = listed.owner.display_name.clone();
         }
         if self.images.is_empty() {
-            self.images = listed.images.clone();
+            // An unversioned mosaic is still a usable thumbnail. A previous
+            // revision's banner must not take over a new playlist header.
+            self.images.extend(
+                listed
+                    .images
+                    .iter()
+                    .filter(|image| !image.is_banner())
+                    .cloned(),
+            );
         }
     }
 
@@ -1125,6 +1139,21 @@ mod tests {
         assert_eq!(current.images.len(), 2);
         assert_eq!(current.banner_image().unwrap().url, "https://art/landscape");
         assert_eq!(current.cover_image(u32::MAX), Some("https://art/cover"));
+        let mut bare = Playlist {
+            id: "p".into(),
+            snapshot_id: Some("other".into()),
+            ..Default::default()
+        };
+        bare.fill_from(&current);
+        assert!(bare.banner_image().is_none());
+        assert_eq!(bare.cover_image(128), Some("https://art/cover"));
+        bare.images.clear();
+        bare.snapshot_id.clone_from(&current.snapshot_id);
+        bare.fill_revision_details(&current);
+        assert_eq!(bare.images, current.images);
+        bare.images[1].height = None;
+        bare.fill_revision_details(&current);
+        assert_eq!(bare.images, current.images);
     }
 
     #[test]

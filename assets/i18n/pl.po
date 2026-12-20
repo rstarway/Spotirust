@@ -440,6 +440,30 @@ msgstr "Tutaj pojawią się odtworzone utwory."
 msgid "Load more"
 msgstr "Wczytaj więcej"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Publiczne playlisty"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "Wyświetlono {loaded} z {total}"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Szukaj we wczytanych playlistach"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Brak publicznych playlist"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Znajdź więcej playlist"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

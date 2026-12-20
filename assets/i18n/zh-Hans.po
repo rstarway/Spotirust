@@ -431,6 +431,30 @@ msgstr "播放过的歌曲会显示在这里。"
 msgid "Load more"
 msgstr "加载更多"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "个人资料"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "公开歌单"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "已显示 {loaded} 个，共 {total} 个"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "搜索已加载的歌单"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "没有公开歌单"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "查找更多歌单"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

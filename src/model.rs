@@ -1084,6 +1084,60 @@ pub struct ProfilePage {
     pub filter: ProfileFilter,
     /// Only a count explicitly scoped to public playlists belongs in the header.
     pub public_total: Option<u32>,
+    /// The overview reached its row limit without a trustworthy total.
+    pub shelf_capped: bool,
+    /// The public shelf and the paged catalog have independent orderings.
+    pub catalog_started: bool,
+    /// Bound the search through duplicates to three pages per explicit click.
+    pub empty_pages_left: u8,
+}
+
+impl ProfilePage {
+    pub fn can_expand(&self) -> bool {
+        !self.catalog_started
+            && !self.playlists.loading
+            && self.public_total.map_or(self.shelf_capped, |total| {
+                total as usize > self.playlists.items.len()
+            })
+    }
+
+    pub fn is_continuation(&self) -> bool {
+        self.catalog_started || self.playlists.next_offset.is_some_and(|offset| offset > 0)
+    }
+
+    /// Keep the shelf order. Server offsets refer to unfiltered catalog rows,
+    /// never to the shorter list of cards visible on the profile.
+    pub fn append_catalog(&mut self, page: Page_<Playlist>) -> bool {
+        let list = &mut self.playlists;
+        let next = page.next_offset();
+        let before = list.items.len();
+        let known: std::collections::HashSet<_> =
+            list.items.iter().map(|p| p.id.as_str()).collect();
+        let additions: Vec<_> = page
+            .items
+            .into_iter()
+            .filter(|item| !known.contains(item.id.as_str()))
+            .collect();
+        list.items.extend(additions);
+        list.revision = list.revision.wrapping_add(1);
+        list.loading = false;
+        list.error = None;
+        if self
+            .public_total
+            .is_some_and(|n| (n as usize) < list.items.len())
+        {
+            // A stale overview must never show more loaded cards than the total.
+            self.public_total = None;
+        }
+        list.total = self.public_total;
+        // An older public total must not cut off a newer continuation.
+        list.next_offset = next;
+        if before == list.items.len() && list.next_offset.is_some() && self.empty_pages_left > 0 {
+            self.empty_pages_left -= 1;
+            return true;
+        }
+        false
+    }
 }
 
 /// Drop the query and matched rows with the profile that owns them.

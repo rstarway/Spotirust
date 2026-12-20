@@ -1079,7 +1079,7 @@ impl ApiClient {
         }
         let mut page: Page<Playlist> = self
             .get(
-                &format!("/users/{id}/playlists"),
+                &format!("/users/{}/playlists", crate::link::encoded_user_id(id)),
                 &[("limit", "50".to_string()), ("offset", offset.to_string())],
             )
             .await?;
@@ -1534,12 +1534,18 @@ fn retain_public_playlists(page: &mut Page<Playlist>, id: &str) {
     // Advance by the original response window even if every row is hidden.
     page.limit = page.limit.max(page.items.len() as u32);
     let mut seen = HashSet::new();
-    page.items.retain(|p| {
-        p.public == Some(true)
-            && p.owner.id.as_deref() == Some(id)
-            && crate::link::is_id(&p.id)
-            && !p.name.trim().is_empty()
-            && seen.insert(p.id.clone())
+    page.items.retain_mut(|p| {
+        if p.public != Some(true)
+            || p.owner.id.as_deref() != Some(id)
+            || !crate::link::is_id(&p.id)
+            || p.name.trim().is_empty()
+            || !seen.insert(p.id.clone())
+        {
+            return false;
+        }
+        // Opening and playing a card must address the same verified playlist.
+        p.uri = format!("spotify:playlist:{}", p.id);
+        true
     });
 }
 
@@ -1575,7 +1581,62 @@ mod tests {
         retain_public_playlists(&mut page, "alice");
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].id, "visible");
+        assert_eq!(page.items[0].uri, "spotify:playlist:visible");
         assert_eq!(page.next_offset(), Some(56));
+    }
+
+    #[tokio::test]
+    async fn profile_catalog_checks_offsets_owner_and_visibility_before_playing() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = client_with_token(
+            Some(format!("http://{}", listener.local_addr().unwrap())),
+            "test-only",
+        );
+        let server = tokio::spawn(async move {
+            for offset in [0, 50, 100] {
+                let (socket, _) = listener.accept().await.unwrap();
+                let mut stream = BufReader::new(socket);
+                let mut line = String::new();
+                stream.read_line(&mut line).await.unwrap();
+                assert!(
+                    line.starts_with(&format!(
+                        "GET /users/zo%C3%A9/playlists?limit=50&offset={offset} "
+                    )),
+                    "{line}"
+                );
+                loop {
+                    line.clear();
+                    assert_ne!(stream.read_line(&mut line).await.unwrap(), 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let body = json!({
+                    "offset": offset.min(50), "limit": 50, "next":"ignored", "total": 112,
+                    "items":[
+                        null,
+                        {"id":"hidden","owner":{"id":"zoé"},"name":"Private","public":false},
+                        {"id":"unknown","owner":{"id":"zoé"},"name":"Unknown","public":null},
+                        {"id":"followed","owner":{"id":"other"},"name":"Followed","public":true},
+                        {"id":"visible","owner":{"id":"zoé"},"name":"Visible","uri":"spotify:playlist:wrong","public":offset > 0}
+                    ]
+                }).to_string();
+                stream.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+            }
+        });
+        let first = client.profile_playlists("zoé", 0).await.unwrap();
+        assert!(first.items.is_empty());
+        assert_eq!(first.next_offset(), Some(50));
+        let next = client.profile_playlists("zoé", 50).await.unwrap();
+        assert_eq!(next.items.len(), 1);
+        assert_eq!(next.items[0].uri, "spotify:playlist:visible");
+        assert_eq!(next.next_offset(), Some(100));
+        assert!(matches!(
+            client.profile_playlists("zoé", 100).await,
+            Err(ApiError::Decode(_))
+        ));
+        server.await.unwrap();
     }
 
     /// An unrelated Pathfinder request can finish while another reply is slow.

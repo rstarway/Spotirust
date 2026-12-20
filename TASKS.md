@@ -63,7 +63,8 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Run isolated in-place upgrades with the released Beta 1, Beta 2 and Beta 2.1 executables. Verify unchanged files on a blocked attempt and a successful retry after unlocking.
 - [x] [Rehearse a signed update locally](docs/testing.md#local-windows-update-rehearsal) with an ephemeral key and a test updater. Verify rejection of altered downloads, in-place replacement and the first frame of the relaunched 0.2.0-alpha.1 player.
 - [ ] Repeat with the publisher signature and two installed builds on a disposable account. Verify a normal tray exit, sign-in persistence and automatic restart.
-- [ ] Validate an editorial playlist banner source and a reliable continuation for large public profiles. Keep square covers and partial counts where data is missing.
+- [x] Open your own profile from the avatar menu and find additional public playlists without losing the first page or search.
+- [ ] Verify a real editorial banner and catalog continuation on a signed-in profile with more than 100 owned public playlists.
 
 ## End-to-end checks before tagging
 

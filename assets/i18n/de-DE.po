@@ -435,6 +435,30 @@ msgstr "Hier erscheinen gespielte Songs."
 msgid "Load more"
 msgstr "Weitere laden"
 
+#: src/ui/collection.rs src/ui/topbar.rs
+msgid "Profile"
+msgstr "Profil"
+
+#: src/ui/collection.rs
+msgid "Public playlists"
+msgstr "Öffentliche Playlists"
+
+#: src/ui/collection.rs
+msgid "Showing {loaded} of {total}"
+msgstr "{loaded} von {total} angezeigt"
+
+#: src/ui/collection.rs
+msgid "Search loaded playlists"
+msgstr "Geladene Playlists durchsuchen"
+
+#: src/ui/collection.rs
+msgid "No public playlists"
+msgstr "Keine öffentlichen Playlists"
+
+#: src/ui/collection.rs
+msgid "Find more playlists"
+msgstr "Weitere Playlists suchen"
+
 #: src/ui/lyrics.rs:146 src/ui/lyrics.rs:842
 msgctxt "lyrics"
 msgid "Follow"

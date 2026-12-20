@@ -1220,7 +1220,9 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     crate::demo::page(
                         (0..PLAYLISTS.len())
                             .map(playlist)
-                            .filter(|p| p.owner.id.as_deref() == Some(&owner))
+                            .filter(|p| {
+                                p.owner.id.as_deref() == Some(&owner) && p.public == Some(true)
+                            })
                             .collect(),
                     ),
                 );
@@ -3118,6 +3120,72 @@ mod tests {
             app.now_playing().map(|n| (n.uri.clone(), n.playing))
         );
         assert_eq!(app.page(), &Page::Artist("art0".into()));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn account_menu_opens_the_signed_in_profile_without_changing_playback() {
+        use egui::accesskit::{Action, Role};
+        let (ctx, mut app) = accessible_app("profile-account");
+        let before = app.playing_context_uri();
+        accessible_frame(&ctx, &mut app, vec![]);
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let avatar = accessible_node(&tree, "Carmine", Role::Button);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![accessible_action(avatar, Action::Click, None)],
+        );
+        accessible_frame(&ctx, &mut app, vec![]);
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let profile = accessible_node(&tree, "Profile", Role::Button);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![accessible_action(profile, Action::Click, None)],
+        );
+        assert_eq!(app.page(), &Page::User("demo".into()));
+        assert_eq!(app.playing_context_uri(), before);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn public_profile_expansion_button_works_with_a_filter_and_unknown_total() {
+        use crate::i18n::{Locale, gettext};
+        let (ctx, mut app) = accessible_app("profile-expand");
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "demo");
+        for locale in [Locale::Russian, Locale::English] {
+            app.locale = locale;
+            let mut profile = ProfilePage {
+                owner: "demo".into(),
+                shelf_capped: true,
+                ..Default::default()
+            };
+            profile
+                .playlists
+                .absorb(0, crate::api::models::Page::whole(vec![playlist(0)]));
+            profile.filter.query = "nomatch".into();
+            app.profile_page = Some(profile);
+            let size = egui::vec2(360.0, 900.0);
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let labels = view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let rect = sidebar_text(&labels, &gettext(locale, "Find more playlists"));
+            assert!(rect.left() >= 0.0 && rect.right() <= size.x);
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(rect.center(), egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|a| matches!(a,Action::LoadMore(Page::User(id)) if id=="demo"))
+            );
+        }
         app.backend.shutdown();
     }
 
