@@ -46,6 +46,7 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Start the artist color wash below the photo and retain the playlist fade. Check both themes and scroll positions.
 - [x] Page through artist releases and expand the full catalog without losing access to compilations and appearances.
 - [x] Open lyrics and credits from Now Playing and show available label and rights information.
+- [x] Pace startup reads and recover from a temporary rate limit without hiding available tracks and releases on an artist page.
 - [ ] Compare the order of popular releases and the fallback catalog on a signed-in account.
 - [ ] Compare verified and unverified artists on a live account. Check the same track before and after the playback session connects and after a sign-out.
 - [x] Limit wrapped preview lyrics to four lines. Retry an unavailable preview after reconnection, including when the panel was hidden.

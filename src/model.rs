@@ -1121,6 +1121,9 @@ impl ProfileFilter {
 #[derive(Default)]
 pub struct ArtistPage {
     pub artist: Loadable<Artist>,
+    pub header_generation: u64,
+    pub header_retry_at: Option<Instant>,
+    pub header_retried: bool,
     pub top_tracks: Loadable<ArtistTopTracks>,
     /// The pending or failed read can be retried once the session is ready.
     pub top_tracks_without_session: bool,
@@ -1553,6 +1556,8 @@ pub enum Action {
     LoadMoreRecents,
     ReloadRecents,
     SetQueueTab(QueueTab),
+    RetryArtistHeader(String),
+    RetryArtistTopTracks(String),
     LoadMoreArtistAlbums(String),
     SetDiscographyFilter {
         artist_id: String,

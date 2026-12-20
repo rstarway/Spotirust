@@ -35,6 +35,9 @@ pub enum ApiError {
     Status { status: u16, message: String },
     #[error("Spotify is rate limiting requests; try again in a moment")]
     RateLimited,
+    /// The local gate deferred this operation before sending any request.
+    #[error("Spotify is rate limiting requests; try again in a moment")]
+    CoolingDown(Instant),
     #[error("Spotify's Development Mode quota is exhausted; try again after the quota resets")]
     QuotaExhausted,
     #[error("your Spotify sign-in expired; please sign in again")]
@@ -377,15 +380,63 @@ impl Drop for ActivityGuard<'_> {
     }
 }
 
+/// Per authorization. Space read starts during initial sync and after a 429.
+/// Requests can still overlap on the wire. Player commands skip read pacing.
+struct RequestSchedule {
+    cooldown_until: Instant,
+    next_read: Instant,
+    startup_until: Instant,
+    recovery_until: Instant,
+}
+
+impl RequestSchedule {
+    fn new(now: Instant) -> Self {
+        Self {
+            cooldown_until: now,
+            next_read: now,
+            startup_until: now + Duration::from_secs(12),
+            recovery_until: now,
+        }
+    }
+
+    fn throttle(&mut self, now: Instant, wait: Duration) {
+        self.cooldown_until = self.cooldown_until.max(now + wait);
+        self.recovery_until = self.cooldown_until + Duration::from_secs(8);
+    }
+
+    fn admit(&mut self, now: Instant, read: bool) -> Option<Instant> {
+        let due = if read {
+            self.cooldown_until.max(self.next_read)
+        } else {
+            self.cooldown_until
+        };
+        if now < due {
+            return Some(due);
+        }
+        if read {
+            let gap = if now < self.recovery_until {
+                Duration::from_millis(200)
+            } else if now < self.startup_until {
+                Duration::from_millis(80)
+            } else {
+                Duration::ZERO
+            };
+            self.next_read = now + gap;
+        }
+        None
+    }
+}
+
 pub struct ApiClient {
     #[cfg(test)]
     base_url: Option<String>,
     http: Http,
     tokens: Mutex<Option<TokenProvider>>,
     limiter: Semaphore,
+    read_admission: tokio::sync::Mutex<()>,
     background_limiter: Semaphore,
     queue_writes: tokio::sync::Mutex<()>,
-    cooldown_until: tokio::sync::Mutex<Instant>,
+    schedule: tokio::sync::Mutex<RequestSchedule>,
     partner_cooldown_until: tokio::sync::Mutex<Instant>,
     search_limit: u32,
     artist_albums_limit: u32,
@@ -408,9 +459,10 @@ impl ApiClient {
             http: http.into(),
             tokens: Mutex::new(None),
             limiter: Semaphore::new(MAX_IN_FLIGHT),
+            read_admission: tokio::sync::Mutex::new(()),
             background_limiter: Semaphore::new(MAX_BACKGROUND_IN_FLIGHT),
             queue_writes: tokio::sync::Mutex::new(()),
-            cooldown_until: tokio::sync::Mutex::new(Instant::now()),
+            schedule: tokio::sync::Mutex::new(RequestSchedule::new(Instant::now())),
             partner_cooldown_until: tokio::sync::Mutex::new(Instant::now()),
             search_limit,
             artist_albums_limit,
@@ -510,22 +562,54 @@ impl ApiClient {
 
     /// Whether requests are waiting out a `Retry-After` from Spotify.
     pub async fn cooling_down(&self) -> bool {
-        *self.cooldown_until.lock().await > Instant::now()
+        self.cooldown_until().await > Instant::now()
     }
 
-    async fn wait_for_cooldown(&self) {
+    pub(crate) async fn cooldown_until(&self) -> Instant {
+        self.schedule.lock().await.cooldown_until
+    }
+
+    async fn acquire_request(
+        &self,
+        provider: &TokenProvider,
+        read: bool,
+        queue_write: bool,
+        first: bool,
+    ) -> Result<(tokio::sync::SemaphorePermit<'_>, String)> {
+        // Queue only readers behind the pacing timer. A sleeping reader
+        // never occupies a network permit needed by a player command.
+        let _turn = if read {
+            Some(self.read_admission.lock().await)
+        } else {
+            None
+        };
         loop {
-            let until = *self.cooldown_until.lock().await;
-            let Some(wait) = until.checked_duration_since(Instant::now()) else {
-                return;
+            let token = provider.access_token().await?;
+            let permit = self
+                .limiter
+                .acquire()
+                .await
+                .map_err(|_| ApiError::NotSignedIn)?;
+            // Recheck after token refresh and permit acquisition. Either wait
+            // may have overlapped a new 429 from another request.
+            let due = self.schedule.lock().await.admit(Instant::now(), read);
+            let Some(due) = due else {
+                return Ok((permit, token));
             };
-            tokio::time::sleep(wait).await;
+            drop(permit);
+            if !queue_write && due.saturating_duration_since(Instant::now()) > MAX_RETRY_AFTER {
+                return Err(if first {
+                    ApiError::CoolingDown(due)
+                } else {
+                    ApiError::RateLimited
+                });
+            }
+            tokio::time::sleep_until(due.into()).await;
         }
     }
 
     pub(super) async fn extend_cooldown(&self, wait: Duration) {
-        let mut until = self.cooldown_until.lock().await;
-        *until = (*until).max(Instant::now() + wait);
+        self.schedule.lock().await.throttle(Instant::now(), wait);
     }
 
     // ---- transport -------------------------------------------------------
@@ -568,15 +652,9 @@ impl ApiClient {
         let queue_write = method == Method::POST && path == "/me/player/queue";
         loop {
             attempt = u32::saturating_add(attempt, 1);
-            let permit = self
-                .limiter
-                .acquire()
-                .await
-                .map_err(|_| ApiError::NotSignedIn)?;
-            // After the permit: a 429 answered while this request queued has
-            // extended the cooldown, and sending now would only earn another.
-            self.wait_for_cooldown().await;
-            let token = provider.access_token().await?;
+            let (permit, token) = self
+                .acquire_request(&provider, method == Method::GET, queue_write, attempt == 1)
+                .await?;
             let mut request = self
                 .http
                 .client()
@@ -612,14 +690,10 @@ impl ApiClient {
                 if is_quota_exhausted(&text) {
                     return Err(ApiError::QuotaExhausted);
                 }
-                // A rejected queue append is safe to retry. Keep its place
-                // in the write lock and honor the full server-requested wait.
-                // Other requests retain their existing bounded retry policy.
-                let wait = if queue_write {
-                    wait
-                } else {
-                    wait.min(MAX_RETRY_AFTER)
-                };
+                // Keep the full server deadline even if a foreground read
+                // cannot wait that long. Reject absurd values before adding
+                // them to Instant, and avoid a hot loop on Retry-After: 0.
+                let wait = wait.clamp(Duration::from_millis(200), Duration::from_secs(86400 * 365));
                 log::warn!("Spotify rate limit source={} wait={wait:?}", self.source);
                 self.activity.note_rate_limit(self.source);
                 log::info!(
@@ -627,9 +701,9 @@ impl ApiClient {
                     self.source,
                     wait.as_millis()
                 );
-                drop(permit);
                 self.extend_cooldown(wait).await;
-                if !queue_write && attempt > RATE_LIMIT_RETRIES {
+                drop(permit);
+                if !queue_write && (attempt > RATE_LIMIT_RETRIES || wait > MAX_RETRY_AFTER) {
                     return Err(ApiError::RateLimited);
                 }
                 continue;
@@ -1849,6 +1923,136 @@ mod tests {
         client
     }
 
+    #[test]
+    fn read_pacing_expires_and_never_delays_writes_outside_a_cooldown() {
+        let start = Instant::now();
+        let mut schedule = RequestSchedule::new(start);
+        assert_eq!(schedule.admit(start, true), None);
+        let next = schedule.admit(start, true).unwrap();
+        assert!(next > start);
+        assert_eq!(schedule.admit(start, false), None);
+        assert_eq!(schedule.admit(next, true), None);
+        let idle = start + Duration::from_secs(60);
+        assert_eq!(schedule.admit(idle, true), None);
+        assert_eq!(schedule.admit(idle, true), None);
+        schedule.throttle(idle, Duration::from_secs(10));
+        schedule.throttle(idle, Duration::from_secs(1));
+        let end = idle + Duration::from_secs(10);
+        assert_eq!(schedule.admit(idle, false), Some(end));
+        assert_eq!(schedule.admit(end, true), None);
+        assert!(schedule.admit(end, true).unwrap() > end);
+        assert_eq!(schedule.admit(end, false), None);
+    }
+
+    #[tokio::test]
+    async fn artist_reads_resume_separately_after_a_real_429() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = client_with_token(
+            Some(format!("http://{}", listener.local_addr().unwrap())),
+            "test-only",
+        );
+        let server = tokio::spawn(async move {
+            let mut times = Vec::new();
+            for index in 0..4 {
+                let (mut socket, _) =
+                    tokio::time::timeout(Duration::from_secs(5), listener.accept())
+                        .await
+                        .unwrap()
+                        .unwrap();
+                times.push(Instant::now());
+                let mut request = Vec::new();
+                while !request.ends_with(b"\r\n\r\n") {
+                    request.push(socket.read_u8().await.unwrap());
+                }
+                let reply = if index == 0 {
+                    "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"
+                };
+                socket.write_all(reply.as_bytes()).await.unwrap();
+            }
+            times
+        });
+        let (a, b, c) = tokio::join!(
+            client.artist("first"),
+            client.artist("second"),
+            client.artist("third")
+        );
+        a.unwrap();
+        b.unwrap();
+        c.unwrap();
+        let times = server.await.unwrap();
+        assert!(times[1] - times[0] >= Duration::from_millis(950));
+        for pair in times[1..].windows(2) {
+            assert!(pair[1] - pair[0] >= Duration::from_millis(130));
+        }
+    }
+
+    #[tokio::test]
+    async fn delayed_reads_leave_network_capacity_for_player_commands() {
+        let client = client_with_token(None, "test-only");
+        let provider = client.provider().unwrap();
+        client.schedule.lock().await.next_read = Instant::now() + Duration::from_secs(10);
+        let mut reads = Vec::new();
+        for _ in 0..MAX_IN_FLIGHT {
+            let mut read = Box::pin(client.acquire_request(&provider, true, false, true));
+            assert!(
+                tokio::time::timeout(Duration::from_millis(5), &mut read)
+                    .await
+                    .is_err()
+            );
+            reads.push(read);
+        }
+        assert_eq!(client.limiter.available_permits(), MAX_IN_FLIGHT);
+        let (_permit, _token) = tokio::time::timeout(
+            Duration::from_secs(1),
+            client.acquire_request(&provider, false, false, true),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        drop(reads);
+    }
+
+    #[tokio::test]
+    async fn a_long_retry_after_fails_promptly_without_an_early_second_request() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = client_with_token(
+            Some(format!("http://{}", listener.local_addr().unwrap())),
+            "test-only",
+        );
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0; 4096];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket.write_all(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 180\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await.unwrap();
+            listener
+        });
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), client.artist("test"))
+                .await
+                .unwrap(),
+            Err(ApiError::RateLimited)
+        ));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(2), client.artist("test"))
+                .await
+                .unwrap(),
+            Err(ApiError::CoolingDown(_))
+        ));
+        let listener = server.await.unwrap();
+        assert!(
+            client.schedule.lock().await.cooldown_until > Instant::now() + Duration::from_secs(170)
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), listener.accept())
+                .await
+                .is_err()
+        );
+    }
+
     #[tokio::test]
     async fn a_request_queued_for_a_permit_waits_out_a_cooldown_set_meanwhile() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -2207,7 +2411,7 @@ mod tests {
             ApiSource::Personal,
         );
         shared.extend_cooldown(Duration::from_secs(10)).await;
-        assert!(*shared.cooldown_until.lock().await > Instant::now());
-        assert!(*personal.cooldown_until.lock().await <= Instant::now());
+        assert!(shared.cooling_down().await);
+        assert!(!personal.cooling_down().await);
     }
 }

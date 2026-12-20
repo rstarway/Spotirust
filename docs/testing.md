@@ -188,6 +188,22 @@ Three more cases cover the wait after autofill. Updating the URL and page conten
 
 The runner supplies a test window handle and simulates focus loss. Verify live sign-in, tab switching and the current Spotify form separately. Try **Saved, sign in** immediately after saving. Only one authorization page should open, even if the automatic check finishes at the same time.
 
+## Artist pages under rate limits
+
+Run these checks without a Spotify account. The transport tests use a local HTTP server. The demo keeps the network backend offline and simulates a delayed profile in the UI.
+
+```powershell
+cargo test --locked --no-default-features --lib -- artist_ popular_tracks api::client::tests:: failed_collections
+cargo run --locked --no-default-features --features demo --bin spotifast -- --demo --demo-page artist:art0 --demo-show artist-limited --demo-size 1160x800 --demo-language ru
+```
+
+- A 429 pauses requests on the affected authorization. Check that the first reads after the deadline start separately and that waiting readers leave network capacity for playback controls. Writes still respect the server deadline.
+- With a missing profile, check that available tracks and albums open. A direct artist link can use a matching credit when the library has no preview. Resizing the window must keep the retry control in view.
+- The visible page gets one automatic profile retry after the pause. Navigate away before the deadline and check that the hidden page sends no retry. A later deadline can defer an unsent attempt. An exhausted quota has no automatic retry.
+- Disconnect and reconnect after a failed first album page. A failed continuation must keep the releases already on screen.
+
+Use a signed-in session to check real catalog availability separately. Do not generate traffic to trigger a live rate limit.
+
 ## Panel layout and animation
 
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.

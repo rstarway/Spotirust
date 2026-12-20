@@ -1245,6 +1245,16 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     });
                 }
             }
+            "artist-limited" => {
+                // Keep the backend offline and exercise the visible retry state.
+                app.offline = false;
+                app.network_reachable = true;
+                if let Some(page) = app.artist_pages.get_mut("art0") {
+                    page.artist = Loadable::Failed(String::new());
+                    page.header_retry_at =
+                        Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+                }
+            }
             "artist-banner" => {
                 let uri = artist(0).uri;
                 let mut play_counts = app.play_counts.clone();
@@ -9818,6 +9828,9 @@ mod tests {
         }
 
         let (ctx, mut app) = accessible_app("failed-collections");
+        // Exercise the online retry affordance while the demo transport stays offline.
+        app.offline = false;
+        app.network_reachable = true;
         app.playlist_pages.get_mut("pl1").unwrap().playlist =
             Loadable::Failed("Connection interrupted".into());
         app.album_pages.get_mut("alb0").unwrap().album =
@@ -9851,6 +9864,11 @@ mod tests {
             let retry = painted.iter().find(|(text, _)| text == "Retry").unwrap().1;
             assert!(retry.top() > title.bottom());
         }
+        app.offline = true;
+        let offline = view_frame(&ctx, &mut app, vec![], artist);
+        assert!(offline.iter().any(|(text, _)| text == "Bonobo"));
+        assert!(offline.iter().any(|(text, _)| text == "You're offline"));
+        assert!(!offline.iter().any(|(text, _)| text == "Retry"));
         app.backend.shutdown();
     }
 
@@ -10695,6 +10713,89 @@ mod tests {
         app.actions
             .retain(|action| !matches!(action, Action::RequestPlayCounts(_)));
         assert!(matches!(app.actions.as_slice(), [Action::CopyLink(link)] if link == uri));
+    }
+
+    #[test]
+    fn artist_direct_link_uses_only_matching_album_credits_when_the_profile_fails() {
+        let (ctx, mut app) = accessible_app("artist-direct-link");
+        app.offline = false;
+        app.network_reachable = true;
+        app.library.artists.items.clear();
+        app.search.results = Loadable::NotLoaded;
+        app.home.top_artists = Loadable::NotLoaded;
+        assert!(app.known_artist("art0").is_none());
+        let page = app.artist_pages.get_mut("art0").unwrap();
+        page.artist = Loadable::Failed("Try again later.".into());
+        page.top_tracks = Loadable::Loaded(Vec::<Track>::new().into());
+        let list = page
+            .albums
+            .get_mut(DiscographyFilter::All.groups())
+            .unwrap();
+        list.items[0].artists = vec![artist_ref(1), artist_ref(0)];
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let size = egui::vec2(460.0, 1700.0);
+        view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let frame = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        assert!(
+            frame
+                .iter()
+                .any(|(s, rect)| s == &artist(0).name && rect.top() < 300.0)
+        );
+        assert!(frame.iter().any(|(s, _)| s == &album(0).name));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_header_failure_keeps_available_songs_and_releases_interactive() {
+        let (ctx, mut app) = accessible_app("artist-header-failure");
+        app.offline = false;
+        app.network_reachable = true;
+        app.locale = crate::i18n::Locale::English;
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let size = egui::vec2(460.0, 1700.0);
+        for state in [
+            Loadable::Loading,
+            Loadable::Failed("Spotify has temporarily limited requests. Try again later.".into()),
+        ] {
+            app.artist_pages.get_mut("art0").unwrap().artist = state;
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let frame = view_frame_sized(&ctx, &mut app, vec![], view, size);
+            assert!(frame.iter().any(|(s, _)| s == &artist(0).name));
+            assert!(frame.iter().any(|(s, _)| s == &track(0).name));
+            let card = sidebar_text(&frame, &album(0).name);
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(card.center(), egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|a| matches!(a,Action::Open(Page::Album(id)) if id=="alb0"))
+            );
+        }
+        let frame = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let button = sidebar_text(&frame, "Retry");
+        assert!(button.right() <= size.x);
+        app.actions.clear();
+        view_frame_sized(
+            &ctx,
+            &mut app,
+            pointer_click(button.center(), egui::PointerButton::Primary),
+            view,
+            size,
+        );
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a,Action::RetryArtistHeader(id) if id=="art0"))
+        );
+        app.backend.shutdown();
     }
 
     #[test]

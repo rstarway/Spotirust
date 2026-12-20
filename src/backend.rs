@@ -361,6 +361,7 @@ pub enum ApiRequest {
     },
     Artist {
         id: String,
+        generation: u64,
     },
     ArtistTopTracks {
         id: String,
@@ -644,6 +645,8 @@ pub enum ApiResponse {
     },
     Artist {
         id: String,
+        generation: u64,
+        retry_at: Option<Instant>,
         result: ApiResult<Artist>,
     },
     ArtistTopTracks {
@@ -6317,10 +6320,19 @@ async fn handle(
             query,
             serial,
         },
-        ApiRequest::Artist { id } => ApiResponse::Artist {
-            result: routed!(artist(&id)),
-            id,
-        },
+        ApiRequest::Artist { id, generation } => {
+            let result = routed!(artist(&id));
+            let retry_at = match (&result, &selected) {
+                (Err(ApiError::RateLimited), Ok(client)) => Some(client.cooldown_until().await),
+                _ => None,
+            };
+            ApiResponse::Artist {
+                id,
+                generation,
+                retry_at,
+                result,
+            }
+        }
         ApiRequest::ArtistTopTracks { id, generation } => ApiResponse::ArtistTopTracks {
             generation,
             result: routed!(artist_top_tracks(&id)),

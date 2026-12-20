@@ -4288,14 +4288,23 @@ impl App {
                             .albums
                             .get(filter.groups())
                             .is_none_or(|list| !list.loaded_once || list.error.is_some());
-                        page.artist.needs_load() || albums_need || page.related.needs_load()
+                        page.artist.needs_load()
+                            || page.top_tracks.needs_load()
+                            || albums_need
+                            || page.related.needs_load()
                     }
                 };
                 if incomplete {
                     if let Some(page) = self.artist_pages.get_mut(&id) {
                         let filter = page.filter;
-                        if let Some(list) = page.albums.get_mut(filter.groups()) {
-                            list.error = None;
+                        if let Some(list) = page.albums.get_mut(filter.groups())
+                            && list.error.is_some()
+                            && !list.loading
+                            && list.items.is_empty()
+                        {
+                            // fail() marks the first page loaded. Reset that flag too,
+                            // but preserve a partial catalog and its continuation.
+                            list.reset();
                         }
                     }
                     self.ensure_loaded(Page::Artist(id));
@@ -5321,6 +5330,7 @@ impl App {
             ctx.request_repaint_after(remaining);
         }
 
+        self.retry_visible_artist_header(ctx, Instant::now());
         if let Some(at) = self.library.playlists_retry_at {
             if !self.is_connected() || self.offline {
                 self.library.playlists_retry_at = None;
@@ -7376,11 +7386,17 @@ impl App {
             Page::Artist(id) => {
                 let page = self.artist_pages.entry(id.clone()).or_default();
                 if self.network_reachable {
-                    if page.artist.needs_load() {
-                        page.artist = Loadable::Loading;
-                        self.backend.api(ApiRequest::Artist { id: id.clone() });
-                    }
                     let filter = page.filter;
+                    let need_header = page.artist.needs_load() && page.header_retry_at.is_none();
+                    let need_tracks = page.top_tracks.needs_load();
+                    if need_header {
+                        self.request_artist_header(&id, false);
+                    }
+                    // Session-backed tracks and releases can succeed while the
+                    // Web API header is still waiting for its rate limit.
+                    if need_tracks {
+                        self.request_artist_top_tracks(&id);
+                    }
                     self.load_artist_albums(&id, filter);
                     if page_related_needs_load(&self.artist_pages, &id) {
                         if let Some(page) = self.artist_pages.get_mut(&id) {
@@ -7448,6 +7464,41 @@ impl App {
                 }
             }
             Page::Settings => self.refresh_autostart(),
+        }
+    }
+
+    fn request_artist_header(&mut self, id: &str, automatic: bool) {
+        let Some(page) = self.artist_pages.get_mut(id) else {
+            return;
+        };
+        if !page.artist.needs_load() {
+            return;
+        }
+        self.load_generation = self.load_generation.wrapping_add(1);
+        page.header_generation = self.load_generation;
+        page.header_retry_at = None;
+        page.header_retried = automatic;
+        page.artist = Loadable::Loading;
+        self.backend.api(ApiRequest::Artist {
+            id: id.to_owned(),
+            generation: page.header_generation,
+        });
+    }
+
+    fn retry_visible_artist_header(&mut self, ctx: &egui::Context, now: Instant) {
+        let Page::Artist(id) = self.page() else {
+            return;
+        };
+        let Some(due) = self.artist_pages.get(id).and_then(|p| p.header_retry_at) else {
+            return;
+        };
+        if !self.network_reachable || self.offline || !self.is_connected() {
+            return;
+        }
+        if due > now {
+            ctx.request_repaint_after(due - now);
+        } else {
+            self.request_artist_header(&id.clone(), true);
         }
     }
 
@@ -10033,7 +10084,9 @@ impl App {
                     let refreshing = library.playlists_incoming.take().is_some();
                     if matches!(
                         error,
-                        crate::api::ApiError::RateLimited | crate::api::ApiError::Network(_)
+                        crate::api::ApiError::RateLimited
+                            | crate::api::ApiError::CoolingDown(_)
+                            | crate::api::ApiError::Network(_)
                     ) || error.status().is_some_and(|status| status >= 500)
                     {
                         library.playlists_retry_at = Some(Instant::now() + PLAYLISTS_RETRY);
@@ -10938,26 +10991,40 @@ impl App {
                     Err(error) => self.search_failed(&gettext(self.locale, "Search"), error),
                 }
             }
-            ApiResponse::Artist { id, result } => {
-                if let Ok(artist) = &result {
-                    if let Some(image) = pick_image(&artist.images, 64) {
-                        self.tint_for(Some(image));
-                    }
-                    if self
-                        .artist_pages
-                        .get(&id)
-                        .is_some_and(|page| page.top_tracks.needs_load())
-                    {
-                        self.request_artist_top_tracks(&id);
-                    }
+            ApiResponse::Artist {
+                id,
+                generation,
+                retry_at,
+                result,
+            } => {
+                let Some(page) = self.artist_pages.get_mut(&id) else {
+                    return;
+                };
+                if page.header_generation != generation || !page.artist.is_loading() {
+                    return;
                 }
-                if let Some(page) = self.artist_pages.get_mut(&id) {
-                    // Credits without an ID use the artist's current display name.
-                    page.view = Default::default();
-                    page.artist = match result {
-                        Ok(artist) => Loadable::Loaded(artist),
-                        Err(error) => Loadable::Failed(friendly_api_error(self.locale, &error)),
-                    };
+                match result {
+                    Ok(artist) => {
+                        let image = pick_image(&artist.images, 64).map(str::to_owned);
+                        page.artist = Loadable::Loaded(artist);
+                        if let Some(image) = image {
+                            self.tint_for(Some(&image));
+                        }
+                    }
+                    Err(error) => {
+                        // One visible-page recovery after transport retries.
+                        // A depleted quota has no known deadline.
+                        page.header_retry_at = match &error {
+                            // A later 429 extended the deadline. No request was
+                            // sent, so the one automatic attempt is still due.
+                            crate::api::ApiError::CoolingDown(until) => Some(*until),
+                            crate::api::ApiError::RateLimited if !page.header_retried => {
+                                retry_at.map(|at| at.max(Instant::now() + Duration::from_secs(5)))
+                            }
+                            _ => None,
+                        };
+                        page.artist = Loadable::Failed(friendly_api_error(self.locale, &error));
+                    }
                 }
             }
             ApiResponse::ArtistTopTracks {
@@ -15160,6 +15227,23 @@ impl App {
                     self.load_recents(false);
                 }
             }
+            Action::RetryArtistHeader(id) => {
+                if self.network_reachable && self.is_connected() && !self.offline {
+                    self.request_artist_header(&id, false);
+                }
+            }
+            Action::RetryArtistTopTracks(id) => {
+                if self.network_reachable
+                    && self.is_connected()
+                    && !self.offline
+                    && self
+                        .artist_pages
+                        .get(&id)
+                        .is_some_and(|p| p.top_tracks.needs_load())
+                {
+                    self.request_artist_top_tracks(&id);
+                }
+            }
             Action::LoadMoreArtistAlbums(id) => {
                 let Some(page) = self.artist_pages.get_mut(&id) else {
                     return;
@@ -17618,9 +17702,9 @@ enum DeviceReadFailure {
 impl DeviceReadFailure {
     fn from_error(error: &crate::api::ApiError) -> Self {
         match error {
-            crate::api::ApiError::RateLimited | crate::api::ApiError::QuotaExhausted => {
-                Self::RateLimited
-            }
+            crate::api::ApiError::RateLimited
+            | crate::api::ApiError::CoolingDown(_)
+            | crate::api::ApiError::QuotaExhausted => Self::RateLimited,
             crate::api::ApiError::Status { status, .. } => Self::Status(*status),
             crate::api::ApiError::Network(_) => Self::Network,
             _ => Self::Other,
@@ -17726,9 +17810,15 @@ fn friendly_page_error(locale: Locale, error: &crate::api::ApiError) -> String {
 }
 
 fn friendly_api_error(locale: Locale, error: &crate::api::ApiError) -> String {
-    if matches!(
+    if matches!(error, crate::api::ApiError::QuotaExhausted) {
+        if locale == Locale::Russian {
+            "Исчерпан лимит запросов Spotify. Попробуй позже.".into()
+        } else {
+            "Spotify’s request quota is exhausted. Try again later.".into()
+        }
+    } else if matches!(
         error,
-        crate::api::ApiError::QuotaExhausted | crate::api::ApiError::RateLimited
+        crate::api::ApiError::RateLimited | crate::api::ApiError::CoolingDown(_)
     ) {
         if locale == Locale::Russian {
             "Spotify временно ограничил запросы. Попробуй позже.".into()
@@ -18094,16 +18184,132 @@ mod tests {
     }
 
     #[test]
+    fn artist_header_retries_only_the_visible_page_once_after_the_deadline() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        let id = "artist";
+        app.open(Page::Artist(id.into()));
+        let page = &app.artist_pages[id];
+        assert!(page.artist.is_loading() && page.top_tracks.is_loading());
+        assert!(page.albums[page.filter.groups()].loading && page.related.is_loading());
+        let header = page.header_generation;
+        let tracks = page.top_tracks_generation;
+        let due = Instant::now() + Duration::from_secs(90);
+        let limited = |generation| ApiResponse::Artist {
+            id: id.into(),
+            generation,
+            retry_at: Some(due),
+            result: Err(crate::api::ApiError::RateLimited),
+        };
+        app.handle_api(limited(header));
+        app.handle_api(ApiResponse::ArtistTopTracks {
+            id: id.into(),
+            generation: tracks,
+            result: Ok(vec![Track::default()]),
+        });
+        app.retry_visible_artist_header(&ctx, due - Duration::from_secs(1));
+        assert_eq!(app.artist_pages[id].header_retry_at, Some(due));
+        app.open(Page::Settings);
+        app.retry_visible_artist_header(&ctx, due);
+        assert_eq!(app.artist_pages[id].header_generation, header);
+        app.open(Page::Artist(id.into()));
+        app.network_reachable = false;
+        app.retry_visible_artist_header(&ctx, due);
+        assert_eq!(app.artist_pages[id].header_generation, header);
+        app.network_reachable = true;
+        app.retry_visible_artist_header(&ctx, due);
+        let retry = app.artist_pages[id].header_generation;
+        assert_ne!(retry, header);
+        app.handle_api(limited(header));
+        assert!(app.artist_pages[id].artist.is_loading());
+        let extended = due + Duration::from_secs(60);
+        app.handle_api(ApiResponse::Artist {
+            id: id.into(),
+            generation: retry,
+            retry_at: None,
+            result: Err(crate::api::ApiError::CoolingDown(extended)),
+        });
+        app.retry_visible_artist_header(&ctx, due);
+        assert_eq!(app.artist_pages[id].header_retry_at, Some(extended));
+        app.retry_visible_artist_header(&ctx, extended);
+        let retry = app.artist_pages[id].header_generation;
+        assert!(app.artist_pages[id].artist.is_loading());
+        app.handle_api(limited(retry));
+        app.retry_visible_artist_header(&ctx, due + Duration::from_secs(100));
+        assert!(app.artist_pages[id].header_retry_at.is_none());
+        assert_eq!(app.artist_pages[id].header_generation, retry);
+        app.apply(Action::RetryArtistHeader(id.into()), &ctx);
+        let manual = app.artist_pages[id].header_generation;
+        app.apply(Action::RetryArtistHeader(id.into()), &ctx);
+        assert_eq!(app.artist_pages[id].header_generation, manual);
+        assert_ne!(manual, retry);
+        app.handle_api(ApiResponse::Artist {
+            id: id.into(),
+            generation: manual,
+            retry_at: None,
+            result: Ok(Artist::default()),
+        });
+        let page = &app.artist_pages[id];
+        assert!(page.artist.get().is_some());
+        assert_eq!(page.top_tracks_generation, tracks);
+        assert_eq!(page.top_tracks.get().unwrap().items.len(), 1);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_reconnect_retries_a_failed_first_album_page() {
+        let mut app = connected_listener();
+        let id = "artist";
+        app.open(Page::Artist(id.into()));
+        let groups = app.artist_pages[id].filter.groups();
+        app.artist_pages
+            .get_mut(id)
+            .unwrap()
+            .albums
+            .get_mut(groups)
+            .unwrap()
+            .fail("offline".into());
+        app.handle_backend_events(vec![
+            Event::NetworkStatus(false),
+            Event::NetworkStatus(true),
+        ]);
+        let albums = &app.artist_pages[id].albums[groups];
+        assert!(albums.loading && albums.error.is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_quota_does_not_schedule_a_retry_or_erase_other_sections() {
+        let mut app = connected_listener();
+        let id = "artist";
+        app.open(Page::Artist(id.into()));
+        let page = &app.artist_pages[id];
+        app.handle_api(ApiResponse::Artist {
+            id: id.into(),
+            generation: page.header_generation,
+            retry_at: None,
+            result: Err(crate::api::ApiError::QuotaExhausted),
+        });
+        let page = &app.artist_pages[id];
+        assert!(page.header_retry_at.is_none());
+        assert!(page.top_tracks.is_loading());
+        assert!(page.albums[page.filter.groups()].loading);
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn popular_tracks_retry_once_when_the_session_becomes_ready_in_either_order() {
         for soloist in [false, true] {
             for error_after_ready in [false, true] {
-                let mut app = headless_app();
+                let mut app = connected_listener();
                 app.settings.soloist_enabled = soloist;
                 app.local_ready = false;
-                app.artist_pages
-                    .insert("artist".into(), ArtistPage::default());
+                app.ensure_loaded(Page::Artist("artist".into()));
+                assert!(app.artist_pages["artist"].top_tracks.is_loading());
                 app.handle_api(ApiResponse::Artist {
                     id: "artist".into(),
+                    generation: app.artist_pages["artist"].header_generation,
+                    retry_at: None,
                     result: Ok(Artist {
                         id: "artist".into(),
                         ..Default::default()

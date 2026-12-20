@@ -22,248 +22,292 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
         super::loading_preview(ui.ctx(), id, &page.artist, || app.known_artist(id).cloned());
     let palette = app.palette;
     let locale = app.locale;
-    match &page.artist {
-        Loadable::Loaded(artist) => {
-            artist_hero(app, ui, artist, preview.as_deref(), wash);
+    // A profile request can fail independently of the session-backed
+    // shelves. A direct link might not have a library preview either.
+    let details = page.artist.get();
+    let fallback;
+    let artist = if let Some(known) = details.or(preview.as_deref()) {
+        known
+    } else {
+        let uri = format!("spotify:artist:{id}");
+        let releases = page.albums.values().flat_map(|list| &list.items).chain(
+            app.artist_profile(&uri)
+                .into_iter()
+                .flat_map(|p| p.ranked_releases.iter()),
+        );
+        let name = page
+            .top_tracks
+            .get()
+            .into_iter()
+            .flat_map(|popular| &popular.items)
+            .filter_map(|item| match item {
+                crate::api::models::PlayableItem::Track(track) => Some(track.artists.iter()),
+                crate::api::models::PlayableItem::Episode(_) => None,
+            })
+            .flatten()
+            .chain(releases.flat_map(|album| &album.artists))
+            .find(|credit| credit.id.as_deref() == Some(id) && !credit.name.trim().is_empty())
+            .map(|credit| credit.name.clone())
+            .unwrap_or_default();
+        fallback = Artist {
+            id: id.to_owned(),
+            uri,
+            name,
+            ..Default::default()
+        };
+        &fallback
+    };
+    let offline = !app.network_reachable || app.offline;
+    if !artist.name.is_empty() {
+        artist_hero(
+            app,
+            ui,
+            artist,
+            preview.as_deref().filter(|_| details.is_some()),
+            wash,
+        );
+        if offline && details.is_none() {
+            ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
+        } else {
             artist_actions(app, ui, artist);
-            // A single overview supplies the profile, play counts and upcoming release.
-            app.queue_artist_overview(&artist.uri);
-            let liked_by_artist = {
-                let liked = &app.library.liked;
-                page.view.liked_count(
-                    liked.revision,
-                    &liked.items,
-                    |revision| app.liked_view_extends(revision),
-                    |item| super::collection::liked_artist_credit(&item.track, id).is_some(),
+        }
+    } else {
+        ui.add_space(16.0);
+    }
+    if offline && details.is_none() {
+        theme::subtle(ui, &palette, &gettext(locale, "You're offline"));
+    } else if let Loadable::Failed(error) = &page.artist {
+        if page.header_retry_at.is_some() {
+            let note = if locale == Locale::Russian {
+                "Spotify ограничил запросы. Повторим загрузку профиля автоматически."
+            } else {
+                "Spotify limited requests. We’ll retry loading this profile automatically."
+            };
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(note)
+                        .size(13.0)
+                        .color(palette.secondary),
                 )
-            };
-            let render_popular_tracks = |app: &mut App, ui: &mut egui::Ui| {
-                widgets::shelf_heading(ui, &palette, &gettext(locale, "Popular"));
-                ui.add_space(4.0);
-                match &page.top_tracks {
-                    Loadable::Loaded(popular) if !popular.items.is_empty() => {
-                        let tracks = &popular.items;
-                        let limit = if page.show_all_top { tracks.len() } else { 5 };
-                        let show_plays = app.has_play_counts(&artist.uri);
-                        let render_top = |ui: &mut egui::Ui, app: &mut App| {
-                            for (index, item) in tracks.iter().take(limit).enumerate() {
-                                widgets::track_row(
-                                    ui,
-                                    app,
-                                    TrackRow {
-                                        index,
-                                        number: Some(index + 1),
-                                        item,
-                                        context: &popular.context,
-                                        show_cover: !app.settings.tracklist_compact,
-                                        show_album: false,
-                                        added_at: None,
-                                        added_by: None,
-                                        show_added_by: false,
-                                        show_plays,
-                                        compact: false,
-                                        thin: app.settings.tracklist_compact,
-                                        shift: 0.0,
-                                        picked: false,
-                                        picked_songs: &[],
-                                        picked_positions: &[],
-                                        position: None,
-                                    },
-                                );
-                            }
-                        };
-                        if !app.network_reachable {
-                            ui.add_enabled_ui(false, |ui| {
-                                ui.multiply_opacity(0.55);
-                                render_top(ui, app);
-                            });
-                        } else {
-                            render_top(ui, app);
-                        }
-                        if tracks.len() > 5 {
-                            ui.add_space(6.0);
-                            if theme::soft_button(
-                                ui,
-                                &palette,
-                                None,
-                                &if page.show_all_top {
-                                    gettext(locale, "Show less")
-                                } else {
-                                    gettext(locale, "See more")
-                                },
-                                false,
-                            )
-                            .clicked()
-                            {
-                                app.actions.push(Action::ToggleShowAllTop(id.to_string()));
-                            }
-                        }
-                    }
-                    Loadable::Loaded(_) => {
-                        theme::subtle(ui, &palette, &gettext(locale, "No popular songs to show."));
-                    }
-                    Loadable::Loading | Loadable::NotLoaded => {
-                        widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 5)
-                    }
-                    Loadable::Failed(error) => {
-                        let error = error.clone();
-                        widgets::error_row(ui, app, &error, None);
-                    }
-                }
-            };
-
-            if liked_by_artist > 0 && ui.available_width() >= 900.0 {
-                let total_w = ui.available_width();
-                // At a 1690-point viewport the second column starts 1065 points in.
-                let left_w = (total_w * 0.617).round();
-                let right_w = total_w - left_w - 28.0;
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 28.0;
-                    ui.vertical(|ui| {
-                        ui.set_width(left_w);
-                        render_popular_tracks(app, ui);
-                    });
-                    ui.vertical(|ui| {
-                        ui.set_width(right_w);
-                        artist_liked_card(app, ui, id, artist, liked_by_artist);
-                    });
-                });
-            } else {
-                render_popular_tracks(app, ui);
-                if liked_by_artist > 0 {
-                    ui.add_space(16.0);
-                    artist_liked_card(app, ui, id, artist, liked_by_artist);
-                }
-            }
-            ui.add_space(20.0);
-
-            if let Some(upcoming) = app.artist_prereleases.get(&artist.uri).cloned()
-                && upcoming.is_upcoming(jiff::Timestamp::now().as_second())
-            {
-                upcoming_release(app, ui, &upcoming);
-                ui.add_space(32.0);
-            }
-
-            let playing_context = app.playing_context_uri();
-            let card_art = app.art_px(widgets::CARD_ART);
-            discography(
-                app,
-                ui,
-                artist,
-                playing_context.as_deref(),
-                page.filter,
-                &page.albums,
-                &mut page.view,
+                .wrap(),
             );
-            ui.add_space(20.0);
-
-            // Related.
-            if let Loadable::Loaded(related) = &page.related
-                && !related.is_empty()
-            {
-                let artist_label = gettext(locale, "Artist");
-                let title = gettext(locale, "Fans also like");
-                widgets::shelf(ui, &palette, app.locale, "related", &title, |ui| {
-                    for artist in related {
-                        let context_here = playing_context.as_deref() == Some(artist.uri.as_str());
-                        let playing_here = context_here && app.believed_playing();
-                        let card = widgets::card(
-                            ui,
-                            app,
-                            pick_image(&artist.images, card_art),
-                            &artist.name,
-                            &artist_label,
-                            widgets::CardCover::portrait(playing_here),
-                        );
-                        if card.play {
-                            if context_here {
-                                app.actions.push(Action::TogglePlay);
-                            } else {
-                                app.actions.push(Action::PlayContext {
-                                    uri: artist.uri.clone(),
-                                    offset_uri: None,
-                                    offset_index: None,
-                                });
-                            }
+        } else {
+            section_error(ui, app, error, || Action::RetryArtistHeader(id.to_owned()));
+        }
+        ui.add_space(12.0);
+    }
+    if !offline || details.is_some() || page.top_tracks.get().is_some() || !page.albums.is_empty() {
+        // A single overview supplies the profile, play counts and upcoming release.
+        app.queue_artist_overview(&artist.uri);
+        let liked_by_artist = if artist.name.is_empty() {
+            0
+        } else {
+            let liked = &app.library.liked;
+            page.view.liked_count(
+                liked.revision,
+                &liked.items,
+                |revision| app.liked_view_extends(revision),
+                |item| super::collection::liked_artist_credit(&item.track, id).is_some(),
+            )
+        };
+        let render_popular_tracks = |app: &mut App, ui: &mut egui::Ui| {
+            widgets::shelf_heading(ui, &palette, &gettext(locale, "Popular"));
+            ui.add_space(4.0);
+            match &page.top_tracks {
+                Loadable::Loaded(popular) if !popular.items.is_empty() => {
+                    let tracks = &popular.items;
+                    let limit = if page.show_all_top { tracks.len() } else { 5 };
+                    let show_plays = app.has_play_counts(&artist.uri);
+                    let render_top = |ui: &mut egui::Ui, app: &mut App| {
+                        for (index, item) in tracks.iter().take(limit).enumerate() {
+                            widgets::track_row(
+                                ui,
+                                app,
+                                TrackRow {
+                                    index,
+                                    number: Some(index + 1),
+                                    item,
+                                    context: &popular.context,
+                                    show_cover: !app.settings.tracklist_compact,
+                                    show_album: false,
+                                    added_at: None,
+                                    added_by: None,
+                                    show_added_by: false,
+                                    show_plays,
+                                    compact: false,
+                                    thin: app.settings.tracklist_compact,
+                                    shift: 0.0,
+                                    picked: false,
+                                    picked_songs: &[],
+                                    picked_positions: &[],
+                                    position: None,
+                                },
+                            );
                         }
-                        if card.clicked {
-                            app.actions
-                                .push(Action::Open(Page::Artist(artist.id.clone())));
-                        }
-                        super::card_menu::show(
-                            ui,
-                            &card.response,
-                            ("related-artist-menu", &artist.uri),
-                            |ui| {
-                                widgets::context_menu_items(
-                                    ui,
-                                    app,
-                                    &artist.uri,
-                                    &artist.name,
-                                    None,
-                                )
-                            },
-                        );
+                    };
+                    if !app.network_reachable {
+                        ui.add_enabled_ui(false, |ui| {
+                            ui.multiply_opacity(0.55);
+                            render_top(ui, app);
+                        });
+                    } else {
+                        render_top(ui, app);
                     }
+                    if tracks.len() > 5 {
+                        ui.add_space(6.0);
+                        if theme::soft_button(
+                            ui,
+                            &palette,
+                            None,
+                            &if page.show_all_top {
+                                gettext(locale, "Show less")
+                            } else {
+                                gettext(locale, "See more")
+                            },
+                            false,
+                        )
+                        .clicked()
+                        {
+                            app.actions.push(Action::ToggleShowAllTop(id.to_string()));
+                        }
+                    }
+                }
+                Loadable::Loaded(_) => {
+                    theme::subtle(ui, &palette, &gettext(locale, "No popular songs to show."));
+                }
+                Loadable::Loading | Loadable::NotLoaded => {
+                    widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 5)
+                }
+                Loadable::Failed(error) => {
+                    section_error(ui, app, error, || {
+                        Action::RetryArtistTopTracks(id.to_owned())
+                    });
+                }
+            }
+        };
+
+        if liked_by_artist > 0 && ui.available_width() >= 900.0 {
+            let total_w = ui.available_width();
+            // At a 1690-point viewport the second column starts 1065 points in.
+            let left_w = (total_w * 0.617).round();
+            let right_w = total_w - left_w - 28.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 28.0;
+                ui.vertical(|ui| {
+                    ui.set_width(left_w);
+                    render_popular_tracks(app, ui);
                 });
+                ui.vertical(|ui| {
+                    ui.set_width(right_w);
+                    artist_liked_card(app, ui, id, artist, liked_by_artist);
+                });
+            });
+        } else {
+            render_popular_tracks(app, ui);
+            if liked_by_artist > 0 {
+                ui.add_space(16.0);
+                artist_liked_card(app, ui, id, artist, liked_by_artist);
             }
-            ui.add_space(24.0);
+        }
+        ui.add_space(20.0);
+
+        if let Some(upcoming) = app.artist_prereleases.get(&artist.uri).cloned()
+            && upcoming.is_upcoming(jiff::Timestamp::now().as_second())
+        {
+            upcoming_release(app, ui, &upcoming);
+            ui.add_space(32.0);
+        }
+
+        let playing_context = app.playing_context_uri();
+        let card_art = app.art_px(widgets::CARD_ART);
+        discography(
+            app,
+            ui,
+            artist,
+            playing_context.as_deref(),
+            page.filter,
+            &page.albums,
+            &mut page.view,
+        );
+        ui.add_space(20.0);
+
+        // Related.
+        if let Loadable::Loaded(related) = &page.related
+            && !related.is_empty()
+        {
+            let artist_label = gettext(locale, "Artist");
+            let title = gettext(locale, "Fans also like");
+            widgets::shelf(ui, &palette, app.locale, "related", &title, |ui| {
+                for artist in related {
+                    let context_here = playing_context.as_deref() == Some(artist.uri.as_str());
+                    let playing_here = context_here && app.believed_playing();
+                    let card = widgets::card(
+                        ui,
+                        app,
+                        pick_image(&artist.images, card_art),
+                        &artist.name,
+                        &artist_label,
+                        widgets::CardCover::portrait(playing_here),
+                    );
+                    if card.play {
+                        if context_here {
+                            app.actions.push(Action::TogglePlay);
+                        } else {
+                            app.actions.push(Action::PlayContext {
+                                uri: artist.uri.clone(),
+                                offset_uri: None,
+                                offset_index: None,
+                            });
+                        }
+                    }
+                    if card.clicked {
+                        app.actions
+                            .push(Action::Open(Page::Artist(artist.id.clone())));
+                    }
+                    super::card_menu::show(
+                        ui,
+                        &card.response,
+                        ("related-artist-menu", &artist.uri),
+                        |ui| widgets::context_menu_items(ui, app, &artist.uri, &artist.name, None),
+                    );
+                }
+            });
+        }
+        ui.add_space(24.0);
+        if !artist.name.is_empty() {
             artist_about_section(app, ui, artist);
-        }
-        Loadable::Loading | Loadable::NotLoaded => {
-            if let Some(artist) = &preview {
-                artist_hero(app, ui, artist, None, wash);
-            } else {
-                ui.add_space(40.0);
-            }
-            if !app.network_reachable {
-                widgets::empty_state(
-                    ui,
-                    &palette,
-                    Icon::WifiOff,
-                    &gettext(app.locale, "You're offline"),
-                    &gettext(
-                        app.locale,
-                        "Spotifast will reconnect automatically when your connection returns.",
-                    ),
-                );
-            } else {
-                if let Some(artist) = &preview {
-                    ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
-                }
-                widgets::skeleton_rows(ui, &palette, app.locale, app.budget, 5);
-            }
-        }
-        Loadable::Failed(error) => {
-            let error = error.clone();
-            if let Some(artist) = &preview {
-                artist_hero(app, ui, artist, None, wash);
-            } else {
-                ui.add_space(40.0);
-            }
-            if !app.network_reachable
-                || error.contains("network error")
-                || error.contains("Network connection error")
-            {
-                widgets::empty_state(
-                    ui,
-                    &palette,
-                    Icon::WifiOff,
-                    &gettext(app.locale, "You're offline"),
-                    &gettext(
-                        app.locale,
-                        "Spotifast will reconnect automatically when your connection returns.",
-                    ),
-                );
-            } else {
-                if let Some(artist) = &preview {
-                    ui.add_enabled_ui(false, |ui| artist_actions(app, ui, artist));
-                }
-                widgets::error_row(ui, app, &error, Some(Page::Artist(id.to_string())));
-            }
         }
     }
     app.artist_pages.insert(id.to_string(), page);
+}
+
+/// Keep long messages and the retry target inside a narrow center column.
+fn section_error(ui: &mut egui::Ui, app: &mut App, error: &str, retry: impl FnOnce() -> Action) {
+    let palette = app.palette;
+    let message = widgets::sanitize_error_message(error, app.locale);
+    ui.horizontal_wrapped(|ui| {
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(message.as_ref())
+                    .size(13.0)
+                    .color(palette.secondary),
+            )
+            .wrap(),
+        );
+        if app.network_reachable
+            && !app.offline
+            && theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Refresh),
+                &gettext(app.locale, "Retry"),
+                false,
+            )
+            .clicked()
+        {
+            app.actions.push(retry());
+        }
+    });
 }
 
 fn release_card(
