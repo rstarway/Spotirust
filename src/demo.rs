@@ -12787,6 +12787,50 @@ mod tests {
         let _ = std::fs::remove_dir_all(root);
     }
 
+    #[test]
+    fn queue_tabs_fit_beside_save_and_close_at_minimum_width() {
+        use crate::i18n::{Locale, gettext};
+        let (ctx, mut app) = accessible_app("queue-tabs-fit");
+        assert!(app.can_save_queue());
+        for locale in [Locale::English, Locale::Russian] {
+            app.locale = locale;
+            for width in [crate::ui::queue::FULLSCREEN_COLUMN_MIN, 280.0, 380.0] {
+                let size = egui::vec2(width, 600.0);
+                let view = crate::ui::queue::fullscreen_column;
+                let frame = view_frame_sized(&ctx, &mut app, vec![], view, size);
+                let label = gettext(locale, "Recent");
+                let recent = frame.iter().find(|(s, _)| s == &label).unwrap().1;
+                let queue = frame
+                    .iter()
+                    .find(|(s, _)| s == &gettext(locale, "Queue"))
+                    .unwrap()
+                    .1;
+                let controls = 2.0 * crate::theme::icon_button_side(&ctx, 18.0) + 4.0;
+                assert!(queue.left() >= 12.0 && queue.right() < recent.left());
+                assert!(
+                    recent.right() + 4.0 <= width - controls,
+                    "{locale:?} {width} {recent:?}"
+                );
+                app.actions.clear();
+                let edge = egui::pos2(recent.right() - 1.0, recent.center().y);
+                view_frame_sized(
+                    &ctx,
+                    &mut app,
+                    pointer_click(edge, egui::PointerButton::Primary),
+                    view,
+                    size,
+                );
+                assert!(
+                    app.actions
+                        .iter()
+                        .any(|a| matches!(a, Action::SetQueueTab(QueueTab::Recents))),
+                    "{locale:?} {width} {recent:?}"
+                );
+            }
+        }
+        app.backend.shutdown();
+    }
+
     /// Rule: side-panel headers stay on one line at their narrowest width.
     #[test]
     fn the_narrowest_panels_keep_their_headers_on_one_row() {

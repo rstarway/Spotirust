@@ -8681,22 +8681,31 @@ impl App {
         self.toast(gettext(self.locale, "Queue cleared"));
     }
 
+    /// The queue header asks every frame. Only saving needs the full list.
+    pub(crate) fn can_save_queue(&self) -> bool {
+        self.queue
+            .get()
+            .is_some_and(|queue| !queue.queue.is_empty())
+            || self.frame_now.is_some()
+            || self.read_playback().is_some()
+    }
+
     /// Current and upcoming track URIs, deduplicated in playback order.
     pub fn queue_playlist_uris(&self) -> Vec<String> {
+        let now = self.playback_snapshot();
+        let current = now.as_ref().map(|track| track.uri.as_str());
+        let upcoming = self
+            .queue
+            .get()
+            .into_iter()
+            .flat_map(|queue| queue.queue.iter().map(|item| item.uri()));
         let mut seen = std::collections::HashSet::new();
-        let mut uris = Vec::new();
-        let queued = self.queue.get();
-        let rows = self.now_playing().map(|now| now.uri).into_iter().chain(
-            queued
-                .iter()
-                .flat_map(|queue| queue.queue.iter().map(|item| item.uri().to_string())),
-        );
-        for uri in rows {
-            if seen.insert(uri.clone()) {
-                uris.push(uri);
-            }
-        }
-        uris
+        current
+            .into_iter()
+            .chain(upcoming)
+            .filter(|&uri| seen.insert(uri))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// Name for a playlist created from the queue.
@@ -30928,6 +30937,29 @@ mod tests {
             1,
             "the remembered hand-queued song keeps its own section"
         );
+    }
+
+    #[test]
+    fn queue_save_availability_matches_the_payload_when_playback_changes() {
+        let mut app = headless_app();
+        assert!(!app.can_save_queue());
+        app.queue = loaded_queue("spotify:track:a", &["spotify:track:b"]);
+        assert!(app.can_save_queue());
+        assert_eq!(app.queue_playlist_uris(), ["spotify:track:b"]);
+        app.queue = Loadable::Loading;
+        assert!(!app.can_save_queue());
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: "spotify:track:a".into(),
+            ..Default::default()
+        });
+        app.local.playback = Playback::Playing;
+        assert!(app.can_save_queue());
+        app.refresh_frame_now();
+        app.local.track = None;
+        assert!(app.can_save_queue());
+        assert_eq!(app.queue_playlist_uris(), ["spotify:track:a"]);
+        app.frame_now = None;
+        assert!(!app.can_save_queue());
     }
 
     /// Saving the queue writes the playing song and every row after it,

@@ -16,7 +16,7 @@ pub fn page(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     ui.add_space(8.0);
     // The queue refreshes on track changes, additions, and while visible.
-    let offer_save = !app.queue_playlist_uris().is_empty();
+    let offer_save = app.can_save_queue();
     ui.horizontal(|ui| {
         theme::text(
             ui,
@@ -62,77 +62,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             .show(ui, |ui| {
                 super::transition::panel(ui, "queue", app.budget);
                 ui.set_min_size(ui.available_size());
-                // Measure buttons first and give the remaining width to the chips.
-                // Without `shrink_left`, wrapped chips can overlap the close button.
-                let tab = app.queue_tab;
-                let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
-                let mut picked = None;
-                let mut close = false;
-                let mut save = false;
-                egui::Sides::new().shrink_left().show(
-                    ui,
-                    |ui| {
-                        ui.add_space(4.0);
-                        picked = widgets::chips(
-                            ui,
-                            &palette,
-                            &[
-                                (QueueTab::Queue, &gettext(app.locale, "Queue")),
-                                (QueueTab::Recents, &gettext(app.locale, "Recent")),
-                            ],
-                            tab,
-                        );
-                    },
-                    |ui| {
-                        close = theme::icon_button(
-                            ui,
-                            Icon::X,
-                            18.0,
-                            palette.secondary,
-                            palette.text,
-                            &gettext(app.locale, "Close"),
-                        )
-                        .clicked();
-                        save = save_button(ui, &palette, offer_save, app.locale);
-                    },
-                );
-                if let Some(tab) = picked {
-                    app.actions.push(Action::SetQueueTab(tab));
-                }
-                if close {
-                    app.actions.push(Action::ToggleQueuePanel);
-                }
-                if save {
-                    app.actions.push(Action::SaveQueueAsPlaylist);
-                }
-                ui.add_space(8.0);
-                // Lazy load recents when tab becomes visible.
-                if app.queue_tab == QueueTab::Recents
-                    && !app.recents.loading
-                    && !app.recents.complete
-                    && app.recents.items.is_empty()
-                    && app.recents.error.is_none()
-                {
-                    app.actions.push(Action::LoadMoreRecents);
-                }
-                crate::autoscroll::show(
-                    ui,
-                    "queue-panel-scroll",
-                    egui::ScrollArea::vertical()
-                        .auto_shrink([false, false])
-                        // Keep rows and headings clear of the scroll bar.
-                        .content_margin(egui::Margin {
-                            left: 0,
-                            right: 12,
-                            top: 0,
-                            bottom: 0,
-                        }),
-                    egui::Vec2b::new(false, true),
-                    |ui| match app.queue_tab {
-                        QueueTab::Queue => contents(app, ui, true),
-                        QueueTab::Recents => recents_contents(app, ui),
-                    },
-                );
+                column(app, ui, "queue-panel-scroll");
             });
     });
     let width = response.response.rect.width();
@@ -212,27 +142,46 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(Action::SettingsChanged);
         }
     }
+    column(app, ui, "queue-fullscreen-scroll");
+}
+
+/// Both queue columns reserve room for actions before sizing the tabs.
+fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
+    let palette = app.palette;
     let tab = app.queue_tab;
-    let offer_save = tab == QueueTab::Queue && !app.queue_playlist_uris().is_empty();
-    let mut picked = None;
-    let mut close = false;
-    let mut save = false;
-    egui::Sides::new().shrink_left().show(
+    let offer_save = tab == QueueTab::Queue && app.can_save_queue();
+    let (picked, (close, save)) = egui::Sides::new().shrink_left().spacing(4.0).show(
         ui,
         |ui| {
-            ui.add_space(4.0);
-            picked = widgets::chips(
-                ui,
-                &palette,
-                &[
-                    (QueueTab::Queue, &gettext(app.locale, "Queue")),
-                    (QueueTab::Recents, &gettext(app.locale, "Recent")),
-                ],
-                tab,
-            );
+            let queue = gettext(app.locale, "Queue");
+            let recent = gettext(app.locale, "Recent");
+            let needed =
+                theme::soft_button_width(ui, &queue) + theme::soft_button_width(ui, &recent);
+            let room = ui.available_width() - needed;
+            let gap = room.clamp(4.0, 8.0);
+            let size = if room < 4.0 {
+                fastframe_ui::Size::XSmall
+            } else {
+                fastframe_ui::Size::Small
+            };
+            let mut picked = None;
+            // Keep horizontal scrolling available for longer translations.
+            widgets::chip_row(ui, ui.next_auto_id(), palette.panel, |ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (value, label) in [(QueueTab::Queue, &queue), (QueueTab::Recents, &recent)] {
+                    let button = theme::soft_button_widget(None, label, value == tab).size(size);
+                    let response = ui.add(button);
+                    if response.clicked() {
+                        response.scroll_to_me(None);
+                        picked = Some(value);
+                    }
+                }
+            });
+            picked
         },
         |ui| {
-            close = theme::icon_button(
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let close = theme::icon_button(
                 ui,
                 Icon::X,
                 18.0,
@@ -241,7 +190,7 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
                 &gettext(app.locale, "Close"),
             )
             .clicked();
-            save = save_button(ui, &palette, offer_save, app.locale);
+            (close, save_button(ui, &palette, offer_save, app.locale))
         },
     );
     if let Some(tab) = picked {
@@ -265,7 +214,7 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
     }
     crate::autoscroll::show(
         ui,
-        "queue-fullscreen-scroll",
+        scroll_id,
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
             // Keep rows and headings clear of the scroll bar.

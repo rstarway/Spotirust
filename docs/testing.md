@@ -361,6 +361,12 @@ cargo test --locked --no-default-features --lib playlist_cover_preview_survives
 - Alternate two pages 40 times. Both textures should keep their IDs until eviction. On return, a retired cover should reload from disk.
 - Replace a playlist draft and close the editor. Its JPEG should remain registered only while another draft or pending upload uses it. Clearing the artwork cache should restore a current selection.
 
+## Page errors and queue tabs
+
+Use a demo build with `--demo-page artist:art0 --demo-show playing-next,artist-error --demo-language ru --demo-size 980x720`. The fixture simulates a failed connection. Retry should fit below the full message, leaving the known artist, songs and albums accessible. At 1180×800 the same button should fit beside the message. Switch to `artist-limited` to see the automatic retry notice. These fixtures do not make a rate-limited Spotify request.
+
+Confirm that the trailing edge of Recent stays readable next to Save and Close. Click the last letter in the sidebar and in the fullscreen lyrics column, then switch back to Queue. Test both languages and both themes. Save should include the current item followed by each unique queue URI in playback order. Drawing the header should never construct the playlist.
+
 ## Graphics and memory
 
 On Windows, builds without MilkDrop first try a hardware Direct3D 12 adapter that supports the window. If initialization returns an error before the app takes ownership of the window, Spotirust retries with OpenGL and remembers that fallback until exit. A renderer failure after startup does not launch a second copy of the app. MilkDrop builds use OpenGL.
