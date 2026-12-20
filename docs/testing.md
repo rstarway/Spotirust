@@ -203,6 +203,10 @@ Run `python packaging/windows/test-spotirust-browser.py` with Playwright for Pyt
 
 In both browsers the runner checks empty and prefilled fields, conflicting redirects, ambiguous fields, a saved registration URL and an unrelated origin. The required-field case uses the dashboard's `(required)` labels and **Add redirect URI** button without a product picker. The agreement and Save controls must remain untouched.
 
+Edge can report a successful edit while the accessibility value is still empty. Keep the 15-second attempt deadline across discovery, editing and readback. Only poll the selected controls while the same document remains active. A different redirect, a failed read or a cancelled attempt must stop the check without repeating a write.
+
+Run `cargo test --locked --no-default-features --lib ui::login::autofill` for deterministic tests of late confirmation, timeout, cancellation and conflicting values. The timed tests use a simulated clock.
+
 Three more cases cover the wait after autofill. Updating the URL and page content together must import the fixture ID. Navigating away must end the wait with an empty draft. For an address-only change, Chromium may delay the accessibility update. The assistant must either import the exact ID or stop with an empty draft when focus leaves the test window.
 
 The runner supplies a test window handle and simulates focus loss. Verify live sign-in, tab switching and the current Spotify form separately. Try **Saved, sign in** immediately after saving. Only one authorization page should open, even if the automatic check finishes at the same time.

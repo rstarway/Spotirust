@@ -501,10 +501,18 @@ fn unique_control(
 // No handles from a partial scan are retained between attempts.
 fn wait_for_render<T>(
     active: impl Fn() -> bool,
+    scan: impl FnMut() -> Result<Option<T>, ()>,
+    pause: impl FnMut(Duration),
+) -> Option<T> {
+    poll_form(active, scan, Duration::from_millis(150), pause)
+}
+
+fn poll_form<T>(
+    active: impl Fn() -> bool,
     mut scan: impl FnMut() -> Result<Option<T>, ()>,
+    mut delay: Duration,
     mut pause: impl FnMut(Duration),
 ) -> Option<T> {
-    let mut delay = Duration::from_millis(150);
     while active() {
         if let Some(fields) = scan().ok()? {
             return active().then_some(fields);
@@ -808,24 +816,32 @@ fn fill(
             new_redirect |= i == 2;
         }
     }
-    // Chromium can acknowledge SetValue before its accessibility tree
-    // reflects the edit. Poll only the same controls. Never repeat a write.
-    for delay in [0, 40, 80, 160, 320, 400] {
-        if delay != 0 {
-            std::thread::sleep(Duration::from_millis(delay));
-        }
-        if !ready() {
-            return None;
-        }
-        let uri = read(2)?;
-        if !uri.is_empty() && uri != redirect {
-            return None;
-        }
-        if uri == redirect && !read(0)?.is_empty() && !read(1)?.is_empty() {
-            return ready().then_some(new_redirect);
-        }
-    }
-    None
+    // Edge can apply the change before UI Automation reports it. Use the
+    // remaining attempt time, with the original window and document guards.
+    // Only read these same controls again. Never repeat a write.
+    confirm_form(ready, read, &redirect, std::thread::sleep).map(|()| new_redirect)
+}
+
+fn confirm_form(
+    ready: impl Fn() -> bool,
+    read: impl Fn(usize) -> Option<String>,
+    redirect: &str,
+    pause: impl FnMut(Duration),
+) -> Option<()> {
+    poll_form(
+        ready,
+        || {
+            let uri = read(2).ok_or(())?;
+            if !uri.is_empty() && uri != redirect {
+                return Err(());
+            }
+            let complete =
+                uri == redirect && !read(0).ok_or(())?.is_empty() && !read(1).ok_or(())?.is_empty();
+            Ok(complete.then_some(()))
+        },
+        Duration::from_millis(40),
+        pause,
+    )
 }
 
 #[cfg(test)]
@@ -1272,6 +1288,57 @@ mod tests {
         assert_eq!(fill(|| true, read, write), Some(true));
         assert_eq!(fill(|| true, read, write), Some(false));
         assert_eq!(writes.get(), 1);
+    }
+
+    #[test]
+    fn delayed_edge_readback_uses_the_remaining_attempt_time() {
+        let elapsed = std::cell::Cell::new(Duration::from_secs(8));
+        let confirm = |lag| {
+            elapsed.set(Duration::from_secs(8));
+            confirm_form(
+                || elapsed.get() < LIMIT,
+                |index| {
+                    Some(match index {
+                        2 if elapsed.get() < Duration::from_secs(8) + lag => String::new(),
+                        2 => "expected".into(),
+                        _ => "filled".into(),
+                    })
+                },
+                "expected",
+                |delay| elapsed.set(elapsed.get() + delay),
+            )
+        };
+        assert_eq!(confirm(Duration::from_secs(2)), Some(()));
+        assert_eq!(confirm(Duration::from_secs(8)), None);
+        assert!(elapsed.get() < LIMIT + Duration::from_secs(1));
+    }
+
+    #[test]
+    fn redirect_confirmation_stops_on_focus_loss_conflict_or_read_failure() {
+        for value in [None, Some("other".to_owned())] {
+            assert_eq!(
+                confirm_form(
+                    || true,
+                    |_| value.clone(),
+                    "expected",
+                    |_| panic!("unexpected retry"),
+                ),
+                None
+            );
+        }
+        let active = std::cell::Cell::new(true);
+        assert_eq!(
+            confirm_form(
+                || active.get(),
+                |_| {
+                    assert!(active.get());
+                    Some(String::new())
+                },
+                "expected",
+                |_| active.set(false),
+            ),
+            None
+        );
     }
 
     #[test]
