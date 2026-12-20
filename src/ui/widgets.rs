@@ -3761,13 +3761,14 @@ pub fn thin_slider_at(
         .map(|pos| ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0));
     let mut event = SliderEvent::None;
     // Preview on press, before egui's click-or-drag movement threshold.
-    if (response.is_pointer_button_down_on() || response.drag_started() || response.dragged())
+    if response.is_pointer_button_down_on()
+        && ui.input(|input| input.pointer.primary_down())
         && let Some(v) = pointer_value
     {
         ui.data_mut(|data| data.insert_temp(id, v));
         event = SliderEvent::Dragging(v);
     }
-    if response.drag_stopped() {
+    if response.drag_stopped_by(egui::PointerButton::Primary) {
         let v = dragging_value.or(pointer_value).unwrap_or(value);
         ui.data_mut(|data| data.remove::<f32>(id));
         event = SliderEvent::Committed(v);
@@ -5079,6 +5080,18 @@ mod tests {
                 pressed,
                 modifiers: egui::Modifiers::NONE,
             };
+            let right = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            assert!(matches!(
+                frame(vec![egui::Event::PointerMoved(pos), right(true)]),
+                SliderEvent::None
+            ));
+            assert!(matches!(frame(vec![right(false)]), SliderEvent::None));
+            assert!(ctx.data(|data| data.get_temp::<f32>(id)).is_none());
             let pressed = frame(vec![egui::Event::PointerMoved(pos), button(true)]);
             if enabled {
                 assert!(

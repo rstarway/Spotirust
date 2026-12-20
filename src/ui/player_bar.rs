@@ -50,9 +50,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let snapshot = app.playback_snapshot();
     let now = snapshot.as_deref();
-    // Official Spotify Desktop green Connect strip at the very bottom when
-    // playing on another device (matches Spotify's 24px #1ED760 footer).
-    if let Some(now) = now.filter(|now| !now.local && !app.targets_own_soloist()) {
+    let remote = now.filter(|now| !now.local && !app.targets_own_soloist());
+    if let Some(now) = remote {
         let label = match now.device_name.as_deref() {
             Some(device) => gettext(app.locale, "Playing on {device}").replace("{device}", device),
             None => gettext(app.locale, "Playing on another device").into_owned(),
@@ -116,6 +115,30 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     app.actions.push(Action::ToggleDevicesPopup);
                 }
             });
+    }
+
+    // A seek belongs to a song on one device. Volume belongs to the
+    // device and should keep working when the next song starts.
+    let target_key = match app.target() {
+        crate::app::Target::Local => egui::util::hash("local"),
+        crate::app::Target::Remote(Some(id)) => egui::util::hash(("remote", id)),
+        // A remote playback snapshot may omit the device id.
+        crate::app::Target::Remote(None) => {
+            egui::util::hash(("unnamed", now.and_then(|item| item.device_name.as_deref())))
+        }
+    };
+    let seek_id = egui::Id::unique("seek-slider").with(egui::util::hash((
+        target_key,
+        now.map(|item| item.uri.as_str()),
+    )));
+    let adjustable = !app.soloist_waiting() && now.is_none_or(|now| now.can_set_volume);
+    let volume_id = egui::Id::unique("volume-slider").with((target_key, adjustable));
+    let changed = reset_slider(ui, "seek", seek_id, &mut app.seek_preview);
+    reset_slider(ui, "volume", volume_id, &mut app.volume_preview);
+    if changed {
+        let popup = egui::Id::unique(LIKED_POPUP_ID);
+        egui::Popup::close_id(ui.ctx(), popup);
+        forget_playlist_picker(ui, popup);
     }
 
     let base_fill = if palette.dark {
@@ -191,21 +214,58 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             }
             if transport_only {
                 let (track, buttons) = compact_controls(rect, rect.center().y);
-                now_playing_block(app, ui, track, now);
+                if app.seek_preview.take().is_some() {
+                    ui.data_mut(|data| data.remove::<f32>(seek_id));
+                }
+                if app.volume_preview.take().is_some() {
+                    ui.data_mut(|data| data.remove::<f32>(volume_id));
+                }
+                now_playing_block(app, ui, track, now, changed);
                 transport(app, ui, now, buttons);
                 return;
             }
             let layout = PlayerLayout::new(rect, compact);
-            now_playing_block(app, ui, layout.track, now);
+            now_playing_block(app, ui, layout.track, now, changed);
             transport(app, ui, now, layout.buttons);
-            progress(app, ui, now, layout.progress);
+            progress(app, ui, now, layout.progress, seek_id);
             let mut right_ui = ui.new_child(
                 UiBuilder::new()
                     .max_rect(layout.extras)
                     .layout(Layout::right_to_left(Align::Center)),
             );
-            extras(app, &mut right_ui, now, layout.gap);
+            extras(
+                app,
+                &mut right_ui,
+                now,
+                layout.gap,
+                volume_id,
+                adjustable,
+                remote.is_some(),
+            );
         });
+}
+
+/// Drop an obsolete drag before drawing the control for a different
+/// destination. The scoped widget id also rejects late AccessKit requests.
+fn reset_slider(
+    ui: &egui::Ui,
+    name: &'static str,
+    id: egui::Id,
+    preview: &mut Option<f32>,
+) -> bool {
+    ui.data_mut(|data| {
+        let current = egui::Id::unique(("player-bar-slider", name));
+        let previous = data.get_temp::<egui::Id>(current);
+        if previous == Some(id) {
+            return false;
+        }
+        if let Some(previous) = previous {
+            data.remove::<f32>(previous);
+        }
+        *preview = None;
+        data.insert_temp(current, id);
+        true
+    })
 }
 
 struct PlayerLayout {
@@ -576,7 +636,13 @@ fn eased_fill(ctx: &egui::Context, panel: Color32, tint: Option<Color32>) -> Col
     }
 }
 
-fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option<&NowPlaying>) {
+fn now_playing_block(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    region: Rect,
+    now: Option<&NowPlaying>,
+    changed: bool,
+) {
     let palette = app.palette;
     let cy = region.center().y;
     let compact = region.height() < 56.0;
@@ -586,24 +652,6 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
         Vec2::splat(size),
     );
     let text_left = cover_rect.right() + if compact { 8.0 } else { 12.0 };
-
-    // A stop is a boundary too. If the same track resumes later, an
-    // unconfirmed playlist change must not reappear with it.
-    let uri = now.map_or("", |item| item.uri.as_str());
-    let changed = ui.data_mut(|data| {
-        let previous = data.get_temp_mut_or_default::<String>(egui::Id::unique("bar-menu-uri"));
-        if previous == uri {
-            return false;
-        }
-        previous.clear();
-        previous.push_str(uri);
-        true
-    });
-    let popup_id = egui::Id::unique(LIKED_POPUP_ID);
-    if changed {
-        egui::Popup::close_id(ui.ctx(), popup_id);
-        forget_playlist_picker(ui, popup_id);
-    }
 
     let Some(now) = now else {
         super::widgets::paint_cover(ui, &palette, None, cover_rect, 6.0, Icon::Music, None);
@@ -846,6 +894,7 @@ fn now_playing_block(app: &mut App, ui: &mut egui::Ui, region: Rect, now: Option
                 .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
         );
         let response = theme::icon_button(&mut heart_ui, icon, 17.0, color, hover, &tooltip);
+        let popup_id = egui::Id::unique(LIKED_POPUP_ID);
         let query_id = popup_id.with("query");
         let checks_id = popup_id.with("checks");
         // A liked song's heart opens a checklist of Liked Songs and the
@@ -1113,7 +1162,13 @@ fn transport(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, center:
     }
 }
 
-fn progress(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: Rect) {
+fn progress(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: Option<&NowPlaying>,
+    region: Rect,
+    seek_id: egui::Id,
+) {
     let palette = app.palette;
     let row_cy = region.center().y;
     let show_times = region.width() >= 184.0;
@@ -1157,7 +1212,7 @@ fn progress(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: 
     match thin_slider_at(
         ui,
         &palette,
-        egui::Id::unique("seek-slider"),
+        seek_id,
         &gettext(app.locale, "Playback position (%)"),
         fraction,
         slider_rect.round_ui(),
@@ -1174,7 +1229,7 @@ fn progress(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, region: 
         SliderEvent::None => {}
     }
     if !show_times {
-        if ui.rect_contains_pointer(slider_rect) {
+        if ui.rect_contains_pointer(slider_rect) || ui.memory(|memory| memory.has_focus(seek_id)) {
             egui::Tooltip::always_open(
                 ui.ctx().clone(),
                 ui.layer_id(),
@@ -1245,7 +1300,15 @@ fn full_screen_button_fits(room: f32) -> bool {
     room >= EXTRAS_WIDTH + 18.0 + theme::ICON_BUTTON_PAD + 6.0 + TRANSPORT_GAP
 }
 
-fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, gap: f32) {
+fn extras(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: Option<&NowPlaying>,
+    gap: f32,
+    volume_id: egui::Id,
+    adjustable: bool,
+    remote: bool,
+) {
     let palette = app.palette;
     ui.spacing_mut().item_spacing.x = gap;
     let volume = now
@@ -1255,10 +1318,6 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, gap: f32) 
         Some(fraction) => (fraction * 100.0).round() as u8,
         None => volume,
     };
-    // Some remote devices, such as a phone playing over Bluetooth, refuse
-    // volume changes from other apps: show their volume but don't offer to
-    // change it.
-    let adjustable = !app.soloist_waiting() && now.is_none_or(|now| now.can_set_volume);
     // The bar's last control, right of the volume, like Spotify's. It gives
     // way on narrow windows. **F** stays available.
     let room = ui.max_rect().width() + TRANSPORT_GAP;
@@ -1309,7 +1368,7 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, gap: f32) 
         match thin_slider(
             ui,
             &palette,
-            egui::Id::unique("volume-slider"),
+            volume_id,
             &gettext(app.locale, "Volume (%)"),
             shown as f32 / 100.0,
             (room - extras_buttons(gap) - TRANSPORT_GAP).clamp(VOLUME_MIN, VOLUME_MAX),
@@ -1362,7 +1421,6 @@ fn extras(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>, gap: f32) 
         ));
     }
     ui.add_space(4.0);
-    let remote = now.is_some_and(|now| !now.local) && !app.targets_own_soloist();
     // Playing elsewhere, the button shows that device's own icon.
     let icon = now
         .filter(|_| remote)

@@ -3585,6 +3585,163 @@ mod tests {
     }
 
     #[test]
+    fn player_bar_drops_stale_slider_gestures_after_skips_and_device_changes() {
+        use egui::accesskit::{Action as Access, Role};
+        for label in ["Volume (%)", "Playback position (%)"] {
+            let (ctx, mut app) = accessible_app(label);
+            app.backend.set_offline(true);
+            app.locale = crate::i18n::Locale::English;
+            app.remote.as_mut().unwrap().state.is_playing = false;
+
+            let frame = |app: &mut App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(304.0, 208.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| crate::ui::player_bar::show(app, ui),
+                );
+                out.textures_delta.clear();
+                out
+            };
+            let slider = |out: &egui::FullOutput| {
+                let tree = out.platform_output.accesskit_update.as_ref().unwrap();
+                let id = accessible_node(tree, label, Role::Slider);
+                let b = tree
+                    .nodes
+                    .iter()
+                    .find(|(node_id, _)| node_id == &id)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                (
+                    id,
+                    egui::pos2(((b.x0 + b.x1) * 0.5) as f32, ((b.y0 + b.y1) * 0.5) as f32),
+                )
+            };
+            frame(&mut app, vec![]);
+            let (old, center) = slider(&frame(&mut app, vec![]));
+            let press = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(center), press(center, true)],
+            );
+            let end = center + egui::vec2(16.0, 0.0);
+            frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+            if label == "Volume (%)" {
+                assert!(app.volume_preview.is_some_and(|value| value > 0.5));
+                assert!(matches!(
+                    app.actions.last(),
+                    Some(crate::model::Action::PreviewVolume(_))
+                ));
+                app.actions.clear();
+                // Keep the display name and the playing item identical. Only the
+                // destination of playback commands changes.
+                app.selected_device = Some("different-output".into());
+                frame(&mut app, vec![press(end, false)]);
+                assert!(
+                    app.actions.is_empty(),
+                    "a stale release must not change the new device's volume"
+                );
+                assert_eq!(app.volume_preview, None);
+                frame(
+                    &mut app,
+                    vec![accessible_action(old, Access::Increment, None)],
+                );
+                assert!(app.actions.is_empty());
+                let (current, pos) = slider(&frame(&mut app, vec![]));
+                // A normal track change on the same device keeps the volume
+                // control alive and the current gesture intact.
+                frame(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(pos), press(pos, true)],
+                );
+                app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(42)));
+                let (after_skip, _) =
+                    slider(&frame(&mut app, vec![egui::Event::PointerMoved(end)]));
+                assert_eq!(current, after_skip);
+                app.actions.clear();
+                frame(&mut app, vec![press(end, false)]);
+                assert!(
+                    matches!(app.actions.as_slice(), [crate::model::Action::SetVolume(percent)] if *percent>50)
+                );
+                app.actions.clear();
+                assert_ne!(old, current);
+                frame(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+                assert!(matches!(
+                    app.actions.as_slice(),
+                    [crate::model::Action::SetVolume(50)]
+                ));
+            } else {
+                assert!(app.seek_preview.is_some());
+                assert!(app.actions.is_empty());
+                let next = track(42);
+                let duration = next.duration_ms;
+                app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(next));
+                frame(&mut app, vec![press(end, false)]);
+                assert!(
+                    app.actions.is_empty(),
+                    "a stale release must not seek the new song"
+                );
+                assert_eq!(app.seek_preview, None);
+                frame(
+                    &mut app,
+                    vec![accessible_action(old, Access::Increment, None)],
+                );
+                assert!(
+                    app.actions.is_empty(),
+                    "a delayed assistive action targets the old song"
+                );
+                let (current, pos) = slider(&frame(&mut app, vec![]));
+                frame(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+                assert!(
+                    matches!(app.actions.as_slice(), [crate::model::Action::Seek(ms)] if ms.abs_diff(duration/2)<20)
+                );
+                app.actions.clear();
+                frame(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerGone,
+                        accessible_action(current, Access::Focus, None),
+                    ],
+                );
+                let out = frame(&mut app, vec![]);
+                let now = app.now_playing().unwrap();
+                let times = format!(
+                    "{} / {}",
+                    crate::util::format_duration_ms(now.position_ms),
+                    crate::util::format_duration_ms(duration)
+                );
+                assert!(
+                    out.shapes
+                        .iter()
+                        .any(|s| painted_label(&s.shape, &times).is_some()),
+                    "focused compact slider exposes the time without a pointer"
+                );
+                frame(
+                    &mut app,
+                    vec![keyboard(egui::Key::ArrowRight, egui::Modifiers::NONE)],
+                );
+                assert!(matches!(
+                    app.actions.as_slice(),
+                    [crate::model::Action::Seek(_)]
+                ));
+            }
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn player_bar_picker_keeps_done_reachable_and_drops_stale_edits() {
         use crate::i18n::{Locale, gettext};
         use egui::accesskit::{Action as Access, Role};
