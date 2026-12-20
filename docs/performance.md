@@ -1,5 +1,13 @@
 # Windows memory use
 
+## Background saves in 0.2.0-alpha.7
+
+Home, the playlist list and Liked Songs now share a single background writer. It serializes one file at a time and keeps only the newest waiting snapshot per file, with at most three waiting files. Partial playlist pages still use their own ordered queue. Reads wait for previously accepted snapshots in the background. Normal shutdown drains the queue. Explicit sign-out discards waiting snapshots and joins the active write before removing the account caches.
+
+A Windows debug probe queued a 10,000-playlist save followed by a command with an immediate local reply. The median time to the reply across seven fresh processes fell from 84.238 ms to 3.643 ms with the initial background writer. Both wrote 4,510,043 bytes. Median time through shutdown, which includes finishing the save, rose from 84.655 ms to 95.450 ms. The probe measured command scheduling without playback. It did not measure audio latency or the cost of constructing the snapshot on the UI thread.
+
+The regression test `snapshot_writes_and_ordered_reads_do_not_block_other_commands` occupies the only blocking thread, submits five library versions and a dependent cache read, and requires the next unrelated command to reply before releasing the disk worker. The test then reopens the saved file and checks that the fifth version survived shutdown.
+
 ## Streaming account snapshots in 0.2.0-alpha.6
 
 On 21 December 2026 a standalone Windows release build compared the account snapshot code at `749cebf` with the streaming version. Each process either saved a prebuilt list or loaded it from disk. Each synthetic row had a URI, title with Cyrillic text, album, artist, three artwork URLs and a duration. Both writers produced byte-identical JSON. The first pair warmed up the filesystem. Each value below is the median of six subsequent processes per case, alternating which version ran first.
@@ -11,7 +19,7 @@ On 21 December 2026 a standalone Windows release build compared the account snap
 | 50,000 | 20.93 | Save | 76.57 | 43.77 | 64.67 | 80.02 |
 | 50,000 | 20.93 | Load | 57.11 | 36.23 | 58.29 | 93.71 |
 
-The streaming path uses a buffered file on a blocking worker, saving the allocation for the whole encoded file. It takes longer to process the same data. The backend still waits for a save to finish before handling the next command. The probe includes the live model and process overhead in peak working set. It excludes the player, artwork textures, graphics driver and any copy of the model retained by the UI. Measure those separately before estimating whole-app savings.
+The streaming path uses a buffered file on a blocking worker, saving the allocation for the whole encoded file. It takes longer to process the same data. In alpha.6 the backend waited for a save to finish before handling the next command. The probe includes the live model and process overhead in peak working set. It excludes the player, artwork textures, graphics driver and any copy of the model retained by the UI. Measure those separately before estimating whole-app savings.
 
 ## Spotirust and Spotifast on the same PC
 

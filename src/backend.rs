@@ -2440,7 +2440,16 @@ impl Worker {
             self.events.clone(),
             self.waker.clone(),
         ));
-        while let Some(command) = commands.recv().await {
+        let mut snapshots = crate::account_cache::Writer::default();
+        loop {
+            let command = tokio::select! {
+                biased;
+                () = snapshots.advance(), if snapshots.busy() => continue,
+                next = commands.recv() => match next {
+                    Some(command) => command,
+                    None => break,
+                },
+            };
             if self.restoring_proxy
                 && !matches!(
                     &command,
@@ -2684,9 +2693,10 @@ impl Worker {
                     }
                     // The account caches go in command order, so nothing a
                     // sign-in after this stores goes with them. This loop
-                    // writes the snapshots, so they go now. The playlist
+                    // drains the snapshot worker first. The playlist
                     // pages queue behind a page still being written and
                     // ahead of the next account's.
+                    snapshots.before_purge().await;
                     let dirs = self.dirs.account_snapshot_dirs();
                     let lyrics = self.dirs.lyrics_cache_dir();
                     let snapshots_failed = tokio::task::spawn_blocking(move || {
@@ -3105,11 +3115,15 @@ impl Worker {
                 Command::FriendActivity(generation) => self.fetch_friend_activity(generation),
                 Command::LoadLikedSongsCache { generation } => {
                     if let Some(account) = self.api.account() {
+                        let ready = snapshots.after_writes();
                         let account_id = account.as_str().to_string();
                         let path = self.dirs.liked_songs_cache_file(&account_id);
                         let events = self.events.clone();
                         let waker = self.waker.clone();
                         tokio::spawn(async move {
+                            if !ready.await {
+                                return;
+                            }
                             let cache = crate::liked::read(&path, &account_id).await;
                             let _ = events.send(Event::LikedSongsCache {
                                 account_id,
@@ -3127,13 +3141,12 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.liked_songs_cache_file(&cache.account_id);
-                        if let Err(error) = crate::liked::write(&path, cache).await {
-                            log::warn!("unable to store Liked Songs cache: {error}");
-                        }
+                        snapshots.queue(path, cache).await;
                     }
                 }
                 Command::LoadAccountCaches { generation, files } => {
                     if let Some(account) = self.api.account() {
+                        let ready = snapshots.after_writes();
                         let account_id = account.as_str().to_string();
                         let library = self.dirs.library_cache_file(&account_id);
                         let home = self.dirs.home_cache_file(&account_id);
@@ -3150,6 +3163,9 @@ impl Worker {
                                     .inspect_err(|e| log::warn!("Could not read play history: {e}"))
                                     .ok()
                             });
+                            if !ready.await {
+                                return;
+                            }
                             let playlists = crate::account_cache::read(&library, &account_id).await;
                             let home = crate::account_cache::read(&home, &account_id).await;
                             let _ = events.send(Event::AccountCaches {
@@ -3170,9 +3186,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.library_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, cache).await {
-                            log::warn!("unable to store the playlist list cache: {error}");
-                        }
+                        snapshots.queue(path, cache).await;
                     }
                 }
                 Command::StoreHomeCache(cache) => {
@@ -3182,9 +3196,7 @@ impl Worker {
                         .is_some_and(|account| account.as_str() == cache.account_id)
                     {
                         let path = self.dirs.home_cache_file(&cache.account_id);
-                        if let Err(error) = crate::account_cache::write(&path, cache).await {
-                            log::warn!("unable to store the Home cache: {error}");
-                        }
+                        snapshots.queue(path, cache).await;
                     }
                 }
                 Command::AlbumTypes(uris) => self.fetch_album_types(uris),
@@ -3319,6 +3331,7 @@ impl Worker {
         self.stop_soloist().await;
         self.cancel_lyrics().await;
         drop(cache_writes);
+        snapshots.finish().await;
         let _ = cache_writer.await;
     }
 
@@ -8727,6 +8740,68 @@ mod authorization_tests {
                 .count(),
             1
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn snapshot_writes_and_ordered_reads_do_not_block_other_commands() {
+        let (_owner, mut worker, events) = worker("snapshot-command-loop");
+        worker
+            .api
+            .install(ApiSource::Shared, AccountId::new("alice"))
+            .unwrap();
+        let path = worker.dirs.library_cache_file("alice");
+        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        // Hold the only disk worker until the command loop replies. A
+        // timeout releases it even when the implementation regresses.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (held, ready) = std::sync::mpsc::channel();
+        runtime.spawn_blocking(move || {
+            held.send(()).unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(10));
+        });
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let thread = std::thread::spawn(move || runtime.block_on(worker.run(receiver)));
+        for i in 0..5 {
+            commands
+                .send(Command::StoreLibraryCache(
+                    crate::account_cache::Cache::new(
+                        "alice".into(),
+                        vec![Playlist {
+                            id: i.to_string(),
+                            ..Playlist::default()
+                        }],
+                    ),
+                ))
+                .unwrap();
+        }
+        commands
+            .send(Command::LoadLikedSongsCache { generation: 1 })
+            .unwrap();
+        commands
+            .send(Command::ConfigurePersonalWebApp(None))
+            .unwrap();
+        commands.send(Command::Shutdown).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let answered = loop {
+            match events.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(Event::WebApp { client_id: None }) => break true,
+                Ok(_) => continue,
+                Err(_) => break false,
+            }
+        };
+        drop(release);
+        thread.join().unwrap();
+        assert!(answered, "snapshot I/O stalled the command loop");
+        let cache: crate::account_cache::Cache<Vec<Playlist>> =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(cache.data[0].id, "4");
         std::fs::remove_dir_all(root).unwrap();
     }
 
