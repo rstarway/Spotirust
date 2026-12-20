@@ -83,7 +83,11 @@ If Spotirust reports that it could not remove sign-in data, check that your Wind
 
 Avoid redirecting cache folders through Windows junctions or symbolic links. Cleanup skips linked cache directories and can leave files behind if an account folder is locked. The playlist cache also refuses to append to files shared through hard links.
 
-Signing out does not erase the entire Windows profile. Settings, logs and caches can remain. Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. Removing access at Spotify does not delete local files.
+The session and settings files are updated in the background. An interrupted or failed write can leave older values on disk. A successful sign-out can still leave local plays, settings, the network proxy password, installed Soloist builds and diagnostic logs. The main log rotates at 10 MiB to `spotifast.1.log`. Sign-out leaves that log and `panic.log` in place. Check logs for personal information before sharing them.
+
+Spotirust removes recognized Soloist account directories, including their player logs, after stopping the player. It refuses to open or remove a redirected account directory. Unexpected entries can cause a removal warning.
+
+Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. Removing access at Spotify does not delete local files.
 
 Older builds used a shared `history.json` with no account identifier. Spotirust leaves this file in place and does not import it. **Clear history** does not change it. If you used an older build, keep a backup before removing that file from the state directory.
 

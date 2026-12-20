@@ -228,13 +228,53 @@ fn account_dir(dirs: &AppDirs, account: &str) -> PathBuf {
         .join("accounts")
         .join(format!("{:x}", Sha256::digest(account.as_bytes())))
 }
-pub async fn forget(dirs: &AppDirs) -> Result<()> {
-    let path = dirs.state.join("soloist").join("accounts");
-    match tokio::fs::remove_dir_all(path).await {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
+/// A linked parent can redirect even an otherwise careful recursive removal.
+fn check_state_path(path: &std::path::Path, state: &std::path::Path) -> std::io::Result<()> {
+    for component in path.ancestors() {
+        crate::storage::reject_link(component)?;
+        if component == state {
+            return Ok(());
+        }
     }
+    Err(std::io::Error::other("unexpected Soloist state path"))
+}
+
+pub async fn forget(dirs: &AppDirs) -> Result<()> {
+    let state = dirs.state.clone();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let path = state.join("soloist").join("accounts");
+        check_state_path(&path, &state)?;
+        let entries = match std::fs::read_dir(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            result => result?,
+        };
+        // One unreadable profile should not retain all other sessions.
+        let mut failure = None;
+        for entry in entries {
+            let removed = entry.and_then(|entry| {
+                let meta = entry.metadata()?;
+                let recognized = entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+                if !recognized || !meta.is_dir() || crate::storage::is_link(&meta) {
+                    return Err(std::io::Error::other("unexpected Soloist profile"));
+                }
+                std::fs::remove_dir_all(entry.path())
+            });
+            if let Err(error) = removed
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                failure.get_or_insert(error);
+            }
+        }
+        if let Some(error) = failure {
+            return Err(error.into());
+        }
+        std::fs::remove_dir(path)?;
+        Ok(())
+    })
+    .await?
 }
 
 pub struct Config {
@@ -334,7 +374,10 @@ async fn run(args: Config, client: Client, mut stopped: watch::Receiver<bool>) -
         let data = account_dir(&dirs, &account);
         let prepare_root = root.clone();
         let prepare_data = data.clone();
+        let state = dirs.state.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
+            check_state_path(&prepare_root, &state)?;
+            check_state_path(&prepare_data, &state)?;
             if let Some(parent) = prepare_root.parent() {
                 install::private_dir(parent)?;
             }
@@ -1199,6 +1242,58 @@ fn exited(system: &mut sysinfo::System, pid: sysinfo::Pid) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn sign_out_only_removes_soloist_profiles() {
+        let root = std::env::temp_dir().join(format!("soloist-purge-{}", rand::random::<u64>()));
+        let dirs = AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        };
+        forget(&dirs).await.unwrap();
+        let account = account_dir(&dirs, "alice");
+        let parent = account.parent().unwrap();
+        let keep = parent.join("unrelated");
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(keep.join("file"), b"keep").unwrap();
+        for name in ["alice", "bob"] {
+            let dir = account_dir(&dirs, name);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("session"), b"test").unwrap();
+        }
+        assert!(forget(&dirs).await.is_err());
+        assert!(!account.exists());
+        assert!(!account_dir(&dirs, "bob").exists());
+        assert_eq!(std::fs::read(keep.join("file")).unwrap(), b"keep");
+        std::fs::remove_dir_all(keep).unwrap();
+        forget(&dirs).await.unwrap();
+        assert!(!parent.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(any(windows, unix))]
+    #[tokio::test]
+    async fn linked_soloist_parent_cannot_redirect_sign_out() {
+        let root = std::env::temp_dir().join(format!("soloist-linked-{}", rand::random::<u64>()));
+        let dirs = AppDirs {
+            config: root.join("config"),
+            state: root.join("state"),
+            cache: root.join("cache"),
+        };
+        let other = root.join("other");
+        let account = account_dir(&dirs, "alice");
+        let keep = other.join("accounts").join(account.file_name().unwrap());
+        std::fs::create_dir_all(&keep).unwrap();
+        std::fs::write(keep.join("session"), b"keep").unwrap();
+        std::fs::create_dir_all(&dirs.state).unwrap();
+        if crate::storage::link_test_directory(&other, &dirs.state.join("soloist")) {
+            assert!(check_state_path(&account, &dirs.state).is_err());
+            assert!(forget(&dirs).await.is_err());
+            assert_eq!(std::fs::read(keep.join("session")).unwrap(), b"keep");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     fn key(account: &str, value: &str) -> Key {
         Key {
