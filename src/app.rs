@@ -4929,7 +4929,7 @@ impl App {
                 .items
                 .iter()
                 .find(|item| item.track.uri == uri)
-                .map(|item| item.track.clone())
+                .map(|item| item.track.as_ref().clone())
         } else {
             None
         };
@@ -13981,7 +13981,13 @@ impl App {
             .album_pages
             .values()
             .flat_map(|page| &page.tracks.items)
-            .chain(self.library.liked.items.iter().map(|saved| &saved.track))
+            .chain(
+                self.library
+                    .liked
+                    .items
+                    .iter()
+                    .map(|saved| saved.track.as_ref()),
+            )
             .chain(
                 self.search
                     .results
@@ -17761,7 +17767,7 @@ impl App {
                     .items
                     .iter()
                     .find(|item| item.track.uri == uri)
-                    .map(|item| item.track.clone())
+                    .map(|item| item.track.as_ref().clone())
             })
             .or_else(|| {
                 self.now_playing_item().and_then(|item| match item {
@@ -18768,7 +18774,7 @@ pub(crate) mod tests {
         );
         assert!(app.change_liked_song(&track.uri, true));
         app.sync_liked_songs();
-        assert_eq!(app.library.liked.items[0].track, track);
+        assert_eq!(app.library.liked.items[0].track.as_ref(), &track);
         assert!(!app.track_requests.contains("track"));
         app.backend.shutdown();
     }
@@ -27892,7 +27898,8 @@ pub(crate) mod tests {
                     uri: (*uri).into(),
                     id: uri.strip_prefix("spotify:track:").map(str::to_owned),
                     ..Default::default()
-                },
+                }
+                .into(),
                 ..Default::default()
             })
             .collect()
@@ -29633,7 +29640,8 @@ pub(crate) mod tests {
             track: Track {
                 album: Some(album("liked-album")),
                 ..Default::default()
-            },
+            }
+            .into(),
             ..Default::default()
         });
         app.playlist_pages.insert(
@@ -40882,7 +40890,7 @@ pub(crate) mod tests {
                     app.library.liked.items = tracks
                         .iter()
                         .map(|track| crate::api::models::SavedTrack {
-                            track: track.clone(),
+                            track: track.clone().into(),
                             added_at: None,
                         })
                         .collect();
@@ -44337,7 +44345,8 @@ pub(crate) mod tests {
                             id: Some(n.to_string()),
                             name: format!("Song {n}"),
                             ..Default::default()
-                        },
+                        }
+                        .into(),
                         ..Default::default()
                     })
                     .collect(),
@@ -44424,7 +44433,8 @@ pub(crate) mod tests {
                 uri: format!("spotify:track:{n}"),
                 name: format!("Song {n}"),
                 ..Default::default()
-            },
+            }
+            .into(),
             ..Default::default()
         };
         let pages = 6;
@@ -44445,8 +44455,11 @@ pub(crate) mod tests {
             if page == 3 {
                 // An unlike between pages; through the model, since a click
                 // would also start a refresh of a list this old.
-                app.liked_songs
-                    .change("spotify:track:20".into(), false, song(20).track);
+                app.liked_songs.change(
+                    "spotify:track:20".into(),
+                    false,
+                    std::sync::Arc::unwrap_or_clone(song(20).track),
+                );
                 app.sync_liked_songs();
             }
             let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
@@ -44545,7 +44558,8 @@ pub(crate) mod tests {
             track: Track {
                 uri: uri.into(),
                 ..Default::default()
-            },
+            }
+            .into(),
         };
         let mut app = headless_app();
         app.library.liked.items = vec![saved("spotify:track:stays"), saved("spotify:track:goes")];

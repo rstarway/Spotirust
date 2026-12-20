@@ -772,7 +772,9 @@ impl PlaylistItem {
 pub struct SavedTrack {
     #[serde(default)]
     pub added_at: Option<String>,
-    pub track: Track,
+    /// Server rows, the optimistic view and pending disk snapshots can
+    /// share all track metadata. Serde keeps the original JSON object.
+    pub track: std::sync::Arc<Track>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

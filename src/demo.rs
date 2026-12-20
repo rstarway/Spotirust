@@ -518,7 +518,7 @@ pub fn populate(app: &mut App) {
             .filter(|track| app.saved.get(&track.uri) == Some(&true))
             .map(|track| SavedTrack {
                 added_at: Some("2026-06-12T08:30:00Z".into()),
-                track: track.clone(),
+                track: track.clone().into(),
             })
             .collect(),
     ));
@@ -4004,7 +4004,7 @@ mod tests {
             liked.items = [track(0), other, collab]
                 .into_iter()
                 .map(|track| SavedTrack {
-                    track,
+                    track: track.into(),
                     added_at: None,
                 })
                 .collect();
@@ -14828,7 +14828,7 @@ mod tests {
         let liked = &mut app.library.liked;
         liked.next_offset = Some(liked.items.len() as u32);
         assert!(!app.library.liked.is_complete(), "more rows to load");
-        let chosen = PlayableItem::Track(app.library.liked.items[1].track.clone());
+        let chosen = PlayableItem::Track(app.library.liked.items[1].track.as_ref().clone());
         let label = format!("Play {}, {}", chosen.name(), chosen.subtitle());
         // Only the page: its actions stay queued instead of being applied.
         let render = |app: &mut App, events| {
@@ -17742,6 +17742,7 @@ mod tests {
             .last()
             .expect("a liked song")
             .track
+            .as_ref()
             .clone();
         let seed = song.uri.clone();
         // Only songs that played or came back from a radio are cached.
@@ -17814,6 +17815,7 @@ mod tests {
             .last()
             .expect("a liked song")
             .track
+            .as_ref()
             .clone();
         assert!(
             song.album.as_ref().is_some_and(|a| !a.images.is_empty()),

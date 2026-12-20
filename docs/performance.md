@@ -1,5 +1,19 @@
 # Windows memory use
 
+## Liked Songs in 0.2.0-alpha.7
+
+The server list, the view with pending edits and the snapshot waiting to be saved now share each track's metadata. A change to a shared track makes a private copy. Adding a song to the library still records its own timestamp. The on-disk JSON format is unchanged.
+
+A standalone Windows release probe compared the SavedTrack model from ef30c36 with the shared model. It parsed the same sample row independently for every song, then cloned the list twice while retaining all three lists. Each row included an artist, an album, three artwork URLs and a timestamp. The probe checked that both models encoded the same JSON. Values are medians of six fresh processes per case after one warm-up pair, alternating which version ran first.
+
+| Rows | Server list only, MiB | With view, MiB | With view and snapshot, MiB | View copy, ms | Snapshot copy, ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 7.24 → 7.37 | 8.90 → 7.43 | 10.39 → 7.53 | 0.97 → 0.06 | 0.72 → 0.05 |
+| 10,000 | 25.44 → 26.01 | 40.91 → 26.66 | 56.32 → 27.23 | 13.63 → 0.81 | 11.69 → 0.40 |
+| 50,000 | 106.16 → 108.33 | 183.36 → 111.42 | 260.20 → 114.52 | 70.30 → 5.63 | 67.19 → 4.98 |
+
+The extra allocation for each shared track costs a little memory before making any copies. The savings come from retaining multiple lists. These are working set samples from the probe. The client also holds display rows, images and playback state. Its total memory use depends on the library and the active screen.
+
 ## Background saves in 0.2.0-alpha.7
 
 Home, the playlist list and Liked Songs now share a single background writer. It serializes one file at a time and keeps only the newest waiting snapshot per file, with at most three waiting files. Partial playlist pages still use their own ordered queue. Reads wait for previously accepted snapshots in the background. Normal shutdown drains the queue. Explicit sign-out discards waiting snapshots and joins the active write before removing the account caches.

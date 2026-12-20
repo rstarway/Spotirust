@@ -222,7 +222,7 @@ impl LikedSongs {
                 (
                     SavedTrack {
                         added_at: Some(jiff::Timestamp::now().to_string()),
-                        track,
+                        track: track.into(),
                     },
                     false,
                 )
@@ -257,7 +257,7 @@ impl LikedSongs {
     pub fn update_track(&mut self, track: &Track) -> bool {
         if let Some(change) = self.changes.get_mut(&track.uri) {
             self.synced = None;
-            change.item.track = track.clone();
+            change.item.track = std::sync::Arc::new(track.clone());
             return true;
         }
         false
@@ -433,9 +433,15 @@ mod tests {
                 uri: format!("spotify:track:{n}"),
                 name: format!("Song {n}"),
                 ..Default::default()
-            },
+            }
+            .into(),
             ..Default::default()
         }
+    }
+
+    fn change(songs: &mut LikedSongs, n: u32, saved: bool) {
+        let track = std::sync::Arc::unwrap_or_clone(item(n).track);
+        songs.change(track.uri.clone(), saved, track);
     }
 
     fn page(offset: u32, count: u32, total: u32) -> Page<SavedTrack> {
@@ -456,6 +462,44 @@ mod tests {
         songs.start_refresh(1);
         songs.absorb(0, page(0, count, total), 10_000);
         songs
+    }
+
+    #[test]
+    fn library_view_and_checkpoint_share_tracks_and_keep_prior_metadata() {
+        let mut songs = loaded(2, 2);
+        let mut view = PagedList::default();
+        songs.sync_view(&mut view);
+        let checkpoint = songs.checkpoint("alice".into(), true).unwrap();
+        let before = &checkpoint.items[0].track;
+        assert!(std::sync::Arc::ptr_eq(before, &songs.server.items[0].track));
+        assert!(std::sync::Arc::ptr_eq(before, &view.items[0].track));
+
+        songs.start_refresh(2);
+        let mut refresh = page(0, 2, 2);
+        std::sync::Arc::make_mut(&mut refresh.items[0].track).name = "New title".into();
+        songs.absorb(0, refresh, 20_000);
+        songs.sync_view(&mut view);
+        assert_eq!(view.items[0].track.name, "New title");
+        assert_eq!(before.name, "Song 0");
+    }
+
+    #[test]
+    fn shared_track_round_trips_the_original_version_one_cache() {
+        let old = serde_json::json!({
+            "version": 1, "account_id": "alice", "items": [{
+                "added_at": "2026-01-01T00:00:00Z",
+                "track": {"name": "Song", "uri": "spotify:track:0", "artists": [{"name": "Artist"}]}
+            }],
+            "total": 1, "next_offset": null, "refreshed_at": 1234, "changes": {}
+        });
+        let cache: Cache = serde_json::from_value(old.clone()).unwrap();
+        assert!(cache.valid_for("alice"));
+        assert!(!cache.valid_for("bob"));
+        let encoded = serde_json::to_value(&cache).unwrap();
+        assert_eq!(encoded["items"][0]["added_at"], old["items"][0]["added_at"]);
+        let plain: Track = serde_json::from_value(encoded["items"][0]["track"].clone()).unwrap();
+        assert_eq!(&plain, cache.items[0].track.as_ref());
+        assert_eq!(plain.artists[0].name, "Artist");
     }
 
     #[test]
@@ -506,7 +550,7 @@ mod tests {
         let revision = view.revision;
         songs.start_refresh(2);
         let mut first = page(0, 50, 100);
-        first.items[0].track.name = "Updated".into();
+        std::sync::Arc::make_mut(&mut first.items[0].track).name = "Updated".into();
         assert!(songs.absorb(0, first, 20_000));
         songs.sync_view(&mut view);
         assert_eq!(view.items, original);
@@ -540,8 +584,8 @@ mod tests {
     fn late_refresh_cannot_hide_a_like_or_resurrect_an_unlike() {
         let mut songs = loaded(100, 100);
         songs.start_refresh(2);
-        songs.change(item(999).track.uri, true, item(999).track);
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 999, true);
+        change(&mut songs, 0, false);
         songs.confirm(&item(999).track.uri, true, true);
         songs.confirm(&item(0).track.uri, false, true);
         songs.absorb(0, page(0, 100, 100), 20_000);
@@ -574,7 +618,7 @@ mod tests {
     #[test]
     fn unconfirmed_writes_are_not_persisted_and_failed_writes_restore_the_row() {
         let mut songs = loaded(50, 50);
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         let cache = songs.checkpoint("alice".into(), true).unwrap();
         assert!(cache.changes.is_empty());
         let mut view = PagedList::default();
@@ -589,8 +633,8 @@ mod tests {
     #[test]
     fn new_likes_follow_added_time_instead_of_uri_order() {
         let mut songs = loaded(50, 50);
-        songs.change(item(999).track.uri, true, item(999).track);
-        songs.change(item(888).track.uri, true, item(888).track);
+        change(&mut songs, 999, true);
+        change(&mut songs, 888, true);
         songs
             .changes
             .get_mut(&item(999).track.uri)
@@ -638,9 +682,9 @@ mod tests {
         assert_eq!(view.revision, revision, "nothing new, nothing redrawn");
         // A like and an unlike while pages are still arriving, one of them
         // for a song in a page that has not come yet.
-        songs.change(item(999).track.uri, true, item(999).track);
-        songs.change(item(10).track.uri, false, item(10).track);
-        songs.change(item(170).track.uri, false, item(170).track);
+        change(&mut songs, 999, true);
+        change(&mut songs, 10, false);
+        change(&mut songs, 170, false);
         sync_and_compare(&mut songs, &mut view);
         songs.absorb(100, page(100, 50, 400), 10_000);
         sync_and_compare(&mut songs, &mut view);
@@ -722,7 +766,8 @@ mod tests {
                 uri: format!("spotify:track:{n}"),
                 name: format!("Song {n}"),
                 ..Default::default()
-            },
+            }
+            .into(),
         }
     }
 
@@ -737,7 +782,7 @@ mod tests {
         first_page.items[0] = item_with_date(0, "2026-09-01T10:00:00Z");
         songs.absorb(0, first_page, 10_000);
 
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         songs.confirm(&item(0).track.uri, false, true);
         assert_eq!(songs.changes.len(), 1);
 
@@ -768,7 +813,7 @@ mod tests {
         first_page.items[0] = item_with_date(0, "2026-09-01T10:00:00Z");
         songs.absorb(0, first_page, 10_000);
 
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         songs.confirm(&item(0).track.uri, false, true);
 
         // Spotify lags on DELETE and returns the same timestamp.
@@ -801,7 +846,7 @@ mod tests {
         first_page.items[0] = item_with_date(0, "2026-09-01T10:00:00Z");
         songs.absorb(0, first_page, 10_000);
 
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         songs.confirm(&item(0).track.uri, false, true);
 
         // Server returns track with invalid timestamp string.
@@ -831,7 +876,7 @@ mod tests {
         first_page.items[49] = item_with_date(49, "2026-05-01T00:00:00Z");
         songs.absorb(0, first_page, 10_000);
 
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         songs.confirm(&item(0).track.uri, false, true);
 
         // Refresh completes and the 50 items do not contain item(0).
@@ -864,7 +909,7 @@ mod tests {
         first_page.items[49] = item_with_date(49, "2026-05-01T00:00:00Z");
         songs.absorb(0, first_page, 10_000);
 
-        songs.change(item(0).track.uri, false, item(0).track);
+        change(&mut songs, 0, false);
         songs.confirm(&item(0).track.uri, false, true);
 
         // Refresh completes without item(0), but oldest is equal (boundary tie) or newer.
@@ -894,10 +939,10 @@ mod tests {
 
         // Change 1: created during refresh generation 2, unconfirmed.
         songs.start_refresh(2);
-        songs.change(item(10).track.uri, false, item(10).track);
+        change(&mut songs, 10, false);
 
         // Change 2: confirmed during generation 2 (confirmed_generation == 2).
-        songs.change(item(20).track.uri, false, item(20).track);
+        change(&mut songs, 20, false);
         songs.confirm(&item(20).track.uri, false, true);
 
         let mut next_page = page(0, 50, 500);
@@ -925,7 +970,7 @@ mod tests {
         songs.absorb(0, first_page, 10_000);
 
         // Track 999 is unliked when not in server.items (placeholder timestamp).
-        songs.change(item(999).track.uri, false, item(999).track);
+        change(&mut songs, 999, false);
         songs.confirm(&item(999).track.uri, false, true);
 
         // Refresh completes for page 0 without track 999.
