@@ -1,5 +1,5 @@
-Spotirust 0.2.0-alpha.8 | Windows x86_64 | Cargo --no-default-features
-Cargo.lock SHA-256 (LF) 454232cbf1971b2d3636b4db3d4f2aa866e9e4c0f93da8dfe1185dcdfba30a15
+Spotirust 0.2.0-alpha.9 | Windows x86_64 | Cargo --no-default-features
+Cargo.lock SHA-256 (LF) 7c353fb989800e12ad1bc469de44b7779931ddc614be0abc4fcf4a63802f5bcf
 
 Based on Spotifast 0.18.0 by Carmine Paolino
 https://github.com/crmne/spotifast/tree/7a1ea40
