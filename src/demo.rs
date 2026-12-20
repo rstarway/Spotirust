@@ -1806,7 +1806,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.dialog = Some(Dialog::CreatePlaylist {
                     name: "Autumn drives".into(),
                     public: false,
-                    add_uris: vec!["spotify:track:trk1".into()],
+                    add_uris: vec!["spotify:track:trk1".into()].into(),
                 })
             }
             "duplicate" => {
@@ -4562,7 +4562,7 @@ mod tests {
             };
             assert_eq!(name, &app.queue_playlist_name());
             assert!(!public);
-            assert_eq!(add_uris, &saved_uris);
+            assert_eq!(add_uris.as_ref(), &saved_uris);
             app.dialog = None;
             let tree = accessible_frame(&ctx, &mut app, vec![]);
             let clear = accessible_node(&tree, &gettext(locale, "Clear queue"), Role::Button);
@@ -12516,7 +12516,7 @@ mod tests {
                             Dialog::CreatePlaylist {
                                 name: "Peak Masculinity".into(),
                                 public: false,
-                                add_uris: vec!["spotify:track:trk1".into()],
+                                add_uris: vec!["spotify:track:trk1".into()].into(),
                             }
                         });
                         for _ in 0..3 {
@@ -14135,7 +14135,7 @@ mod tests {
             Dialog::CreatePlaylist {
                 name: "x".into(),
                 public: true,
-                add_uris: vec![],
+                add_uris: Default::default(),
             },
             Dialog::EditPlaylist {
                 cover: Default::default(),

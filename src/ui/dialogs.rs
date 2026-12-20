@@ -346,7 +346,7 @@ fn text_field(
 fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let locale = app.locale;
-    let busy = app.playlist_busy;
+    let busy = app.creating_playlist();
     let Some(Dialog::CreatePlaylist {
         name,
         public,
@@ -406,9 +406,8 @@ fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(20.0);
     let submit = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-    let name_value = name.trim().to_string();
+    let name_value = name.trim();
     let public_value = *public;
-    let uris = add_uris.clone();
     buttons(ui, |ui| {
         if busy {
             theme::spinner(ui, 18.0, palette.accent);
@@ -418,9 +417,9 @@ fn create_playlist(app: &mut App, ui: &mut egui::Ui) {
                 || submit;
             if create && !name_value.is_empty() {
                 app.actions.push(Action::CreatePlaylist {
-                    name: name_value.clone(),
+                    name: name_value.to_owned(),
                     public: public_value,
-                    add_uris: uris.clone(),
+                    add_uris: add_uris.as_ref().clone(),
                 });
             }
             if theme::pill_button(ui, &palette, &gettext(locale, "Cancel"), false).clicked() {

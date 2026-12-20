@@ -367,6 +367,20 @@ Use a demo build with `--demo-page artist:art0 --demo-show playing-next,artist-e
 
 Confirm that the trailing edge of Recent stays readable next to Save and Close. Click the last letter in the sidebar and in the fullscreen lyrics column, then switch back to Queue. Test both languages and both themes. Save should include the current item followed by each unique queue URI in playback order. Drawing the header should never construct the playlist.
 
+### Playlist creation during navigation
+
+The default test suite exercises playlist creation using simulated replies. Run the dismissal and retry cases together with the existing duplicate-prompt test.
+
+```powershell
+cargo test --locked --no-default-features --lib -- submitted_playlist failed_playlist_creation a_duplicate_question_waits
+```
+
+1. Submit tracks A and B. Close the dialog before Spotify replies and open another draft containing C. On success only A and B should be sent to the first playlist. Keep the new draft and the current page open.
+2. Submit the same selection again. A repeated reply from the first request must leave the second request pending. After an account reset neither reply may add tracks or update the library.
+3. Return a rate limit error while the original dialog is still open. Keep the draft available for retry. A duplicate-track prompt waiting behind the dialog should appear after successful creation.
+
+On a test account, also check the server-side result after the add-items request completes. Creating the playlist and adding its tracks are separate operations. Closing a dialog is different from exiting the process between those operations.
+
 ## Graphics and memory
 
 On Windows, builds without MilkDrop first try a hardware Direct3D 12 adapter that supports the window. If initialization returns an error before the app takes ownership of the window, Spotirust retries with OpenGL and remembers that fallback until exit. A renderer failure after startup does not launch a second copy of the app. MilkDrop builds use OpenGL.

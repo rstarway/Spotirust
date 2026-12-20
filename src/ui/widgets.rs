@@ -984,7 +984,11 @@ pub(crate) fn playlist_picker(
         app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
             name: String::new(),
             public: false,
-            add_uris: items.iter().map(|item| item.uri().to_string()).collect(),
+            add_uris: items
+                .iter()
+                .map(|item| item.uri().to_string())
+                .collect::<Vec<_>>()
+                .into(),
         }));
     }
     picker_separator(ui, &palette);

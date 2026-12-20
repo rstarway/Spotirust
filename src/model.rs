@@ -1268,7 +1268,7 @@ pub enum Dialog {
     CreatePlaylist {
         name: String,
         public: bool,
-        add_uris: Vec<String>,
+        add_uris: Arc<Vec<String>>,
     },
     EditPlaylist {
         cover: crate::playlist_cover::Draft,

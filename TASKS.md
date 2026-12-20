@@ -34,6 +34,7 @@ See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, b
 - [x] Stop automatic retries after catalog errors and reject late results on refreshed pages.
 - [x] Wrap errors and keep Retry clickable on narrow pages. Localize playlist rate and quota messages while keeping access errors distinct.
 - [x] Keep Queue and Recent visible beside Save and Close. Share layout between sidebar and fullscreen, and build the deduplicated playlist only when saving.
+- [x] Keep submitted tracks attached to their playlist creation request if the dialog closes. Ignore duplicate responses and discard pending selections when accounts change.
 - [x] Check file locks before replacing the Windows client. Test unrelated processes, delayed exit, multiple copies and the no-close option.
 - [x] Page Home shelves with arrows, retain horizontal gestures and adapt shortcut and card sizes to the available space.
 - [x] Open Home shelves as grids with Back support. Keep the optional display name and the section label distinct for screen readers.

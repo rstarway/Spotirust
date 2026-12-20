@@ -957,6 +957,9 @@ pub struct App {
     /// Context loads keep it; explicit skips consume their rows immediately.
     queue_start_pending: Option<Target>,
     pub playlist_busy: bool,
+    /// Each submission gets a fresh allocation, even for an empty selection.
+    /// Its identity also distinguishes identical drafts and late replies.
+    pending_playlist: Option<std::sync::Arc<Vec<String>>>,
     pub quit_requested: bool,
     /// Wheel step, Linux touchpad scale and glide, and the axis a gesture
     /// holds, for the window on screen.
@@ -1644,6 +1647,7 @@ impl App {
             last_now_playing_sequence: 0,
             queue_start_pending: None,
             playlist_busy: false,
+            pending_playlist: None,
             quit_requested: false,
             scrolling: fastframe_scroll::Scrolling::default(),
             autoscroll: crate::autoscroll::Autoscroll::default(),
@@ -3907,6 +3911,8 @@ impl App {
         self.preview_generation = self.preview_generation.wrapping_add(1);
         // A form or late lyric response must not follow the next account.
         self.dialog = None;
+        self.pending_playlist = None;
+        self.playlist_busy = false;
         self.duplicate_prompts.clear();
         self.cover_uploads.clear();
         self.uploaded_covers.clear();
@@ -4371,7 +4377,12 @@ impl App {
         self.uploaded_covers.clear();
         // Questions about the signed-out account's playlists go with it.
         self.duplicate_prompts.clear();
-        if matches!(self.dialog, Some(Dialog::ConfirmPlaylistDuplicates { .. })) {
+        self.pending_playlist = None;
+        self.playlist_busy = false;
+        if matches!(
+            self.dialog,
+            Some(Dialog::ConfirmPlaylistDuplicates { .. } | Dialog::CreatePlaylist { .. })
+        ) {
             self.dialog = None;
         }
         // Pages still on their way belong to the signed-out account's load.
@@ -8708,6 +8719,10 @@ impl App {
             .collect()
     }
 
+    pub(crate) fn creating_playlist(&self) -> bool {
+        self.pending_playlist.is_some()
+    }
+
     /// Name for a playlist created from the queue.
     pub fn queue_playlist_name(&self) -> String {
         if let Some(context) = self.playing_context_uri()
@@ -10396,8 +10411,20 @@ impl App {
                 }
                 self.request_user_names(adders);
             }
-            ApiResponse::PlaylistCreated(result) => {
-                self.playlist_busy = false;
+            ApiResponse::PlaylistCreated { add_uris, result } => {
+                if !self
+                    .pending_playlist
+                    .as_ref()
+                    .is_some_and(|pending| std::sync::Arc::ptr_eq(pending, &add_uris))
+                {
+                    return;
+                }
+                self.pending_playlist = None;
+                let showing_submission = matches!(
+                    &self.dialog,
+                    Some(Dialog::CreatePlaylist { add_uris: draft, .. })
+                        if std::sync::Arc::ptr_eq(draft, &add_uris)
+                );
                 match result {
                     Ok(playlist) => {
                         self.toast(
@@ -10413,23 +10440,26 @@ impl App {
                         });
                         self.saved.insert(playlist.uri.clone(), true);
                         self.store_library_cache();
-                        if let Some(Dialog::CreatePlaylist { add_uris, .. }) = self.dialog.take()
-                            && !add_uris.is_empty()
-                        {
+                        if showing_submission {
+                            self.dialog = None;
+                        }
+                        if !add_uris.is_empty() {
                             self.backend.api(ApiRequest::AddToPlaylist {
                                 playlist_id: playlist.id.clone(),
                                 playlist_name: playlist.name.clone(),
-                                uris: add_uris,
+                                uris: std::sync::Arc::unwrap_or_clone(add_uris),
                                 position: None,
                             });
                         }
-                        self.open(Page::Playlist(playlist.id));
+                        if showing_submission {
+                            self.open(Page::Playlist(playlist.id));
+                        }
                     }
                     Err(error) => {
                         self.toast_error(
                             // Translators: {error} is an error message.
                             gettext(self.locale, "Couldn't create the playlist: {error}")
-                                .replace("{error}", &error.to_string()),
+                                .replace("{error}", &friendly_api_error(self.locale, &error)),
                         )
                     }
                 }
@@ -15131,16 +15161,21 @@ impl App {
                 public,
                 add_uris,
             } => {
-                self.playlist_busy = true;
+                if self.pending_playlist.is_some() {
+                    return;
+                }
+                let add_uris = std::sync::Arc::new(add_uris);
+                self.pending_playlist = Some(add_uris.clone());
                 self.dialog = Some(Dialog::CreatePlaylist {
                     name: name.clone(),
                     public,
-                    add_uris,
+                    add_uris: add_uris.clone(),
                 });
                 self.backend.api(ApiRequest::CreatePlaylist {
                     name,
                     public,
                     description: String::new(),
+                    add_uris,
                 });
             }
             Action::UpdatePlaylist {
@@ -21062,11 +21097,15 @@ mod tests {
         let before = app.library.playlists_generation;
 
         app.apply(Action::DeletePlaylist("a".into()), &ctx);
-        app.handle_api(ApiResponse::PlaylistCreated(Ok(Playlist {
-            id: "n".into(),
-            uri: "spotify:playlist:n".into(),
-            ..Playlist::default()
-        })));
+        app.pending_playlist = Some(Default::default());
+        app.handle_api(ApiResponse::PlaylistCreated {
+            add_uris: app.pending_playlist.clone().unwrap(),
+            result: Ok(Playlist {
+                id: "n".into(),
+                uri: "spotify:playlist:n".into(),
+                ..Playlist::default()
+            }),
+        });
         assert_eq!(listed_playlists(&app), playlist_ids(&["n", "b"]));
 
         app.handle_api(ApiResponse::MyPlaylists {
@@ -22219,11 +22258,15 @@ mod tests {
                 message: "forbidden".into(),
             }),
         });
-        app.handle_api(ApiResponse::PlaylistCreated(Ok(Playlist {
-            id: "n".into(),
-            uri: "spotify:playlist:n".into(),
-            ..Playlist::default()
-        })));
+        app.pending_playlist = Some(Default::default());
+        app.handle_api(ApiResponse::PlaylistCreated {
+            add_uris: app.pending_playlist.clone().unwrap(),
+            result: Ok(Playlist {
+                id: "n".into(),
+                uri: "spotify:playlist:n".into(),
+                ..Playlist::default()
+            }),
+        });
         assert_eq!(listed_playlists(&app), playlist_ids(&["n", "a", "b"]));
         assert!(stored_playlists(&app).is_empty());
     }
@@ -31462,7 +31505,7 @@ mod tests {
                 add_uris,
             }) => {
                 assert_eq!(name, "Song 3JA9Jsuxr4xgHXEawAdCp4 Radio");
-                assert_eq!(add_uris, &expected);
+                assert_eq!(add_uris.as_ref(), &expected);
             }
             other => panic!("no playlist dialog naming the shown songs: {other:?}"),
         }
@@ -35167,7 +35210,7 @@ mod tests {
         app.dialog = Some(Dialog::CreatePlaylist {
             name: "private draft".into(),
             public: false,
-            add_uris: vec!["spotify:track:old".into()],
+            add_uris: vec!["spotify:track:old".into()].into(),
         });
         app.toast("old playlist");
         app.lyrics_uri = Some("spotify:track:old".into());
@@ -36810,6 +36853,84 @@ mod tests {
         assert_eq!(sent(&app), ["add run"]);
     }
 
+    #[test]
+    fn submitted_playlist_keeps_its_tracks_after_dismissal_and_ignores_old_replies() {
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        let ctx = egui::Context::default();
+        let create = || Action::CreatePlaylist {
+            name: "Mix".into(),
+            public: false,
+            add_uris: vec!["spotify:track:a".into(), "spotify:track:b".into()],
+        };
+        let success = |add_uris| ApiResponse::PlaylistCreated {
+            add_uris,
+            result: Ok(Playlist {
+                id: "created".into(),
+                uri: "spotify:playlist:created".into(),
+                name: "Mix".into(),
+                ..Playlist::default()
+            }),
+        };
+        app.apply(create(), &ctx);
+        let first = app.pending_playlist.clone().unwrap();
+        app.apply(Action::CloseDialog, &ctx);
+        app.apply(
+            Action::ShowDialog(Dialog::CreatePlaylist {
+                name: "Other".into(),
+                public: false,
+                add_uris: vec!["spotify:track:c".into()].into(),
+            }),
+            &ctx,
+        );
+        let before = app.page().clone();
+        app.handle_api(success(first.clone()));
+        assert!(
+            matches!(app.backend.take_playlist_add_requests().as_slice(),
+            [ApiRequest::AddToPlaylist {playlist_id,uris,..}] if playlist_id == "created" && uris == &["spotify:track:a", "spotify:track:b"])
+        );
+        assert_eq!(&before, app.page());
+        assert!(
+            matches!(&app.dialog,Some(Dialog::CreatePlaylist { name, add_uris, .. }) if name == "Other" && add_uris.as_slice() == ["spotify:track:c"])
+        );
+        app.apply(create(), &ctx);
+        let second = app.pending_playlist.clone().unwrap();
+        app.handle_api(success(first));
+        assert!(app.creating_playlist());
+        assert!(app.backend.take_playlist_add_requests().is_empty());
+        app.reset_data();
+        assert!(!app.creating_playlist());
+        assert!(app.dialog.is_none());
+        app.handle_api(success(second));
+        assert!(app.backend.take_playlist_add_requests().is_empty());
+        assert!(app.library.playlists.get().is_none());
+    }
+
+    #[test]
+    fn failed_playlist_creation_releases_the_submission_for_retry() {
+        let mut app = headless_app();
+        app.backend.set_offline(true);
+        let ctx = egui::Context::default();
+        app.apply(
+            Action::CreatePlaylist {
+                name: "Mix".into(),
+                public: false,
+                add_uris: vec!["spotify:track:a".into()],
+            },
+            &ctx,
+        );
+        let add_uris = app.pending_playlist.clone().unwrap();
+        app.handle_api(ApiResponse::PlaylistCreated {
+            add_uris,
+            result: Err(crate::api::ApiError::RateLimited),
+        });
+        assert!(!app.creating_playlist());
+        assert!(
+            matches!(app.dialog, Some(Dialog::CreatePlaylist {ref add_uris,..}) if add_uris.as_slice() == ["spotify:track:a"])
+        );
+        assert!(app.backend.take_playlist_add_requests().is_empty());
+    }
+
     /// A duplicate question that arrives while New playlist is open waits
     /// for it, so the name typed there and the songs it will add stay, and
     /// shows once the playlist is created.
@@ -36822,11 +36943,14 @@ mod tests {
             .playable()
             .unwrap()
             .clone();
-        app.dialog = Some(Dialog::CreatePlaylist {
-            name: "Road trip".into(),
-            public: false,
-            add_uris: vec!["spotify:track:new".into()],
-        });
+        app.apply(
+            Action::CreatePlaylist {
+                name: "Road trip".into(),
+                public: false,
+                add_uris: vec!["spotify:track:new".into()],
+            },
+            &ctx,
+        );
 
         app.handle_api(ApiResponse::PlaylistDuplicatesChecked {
             position: None,
@@ -36842,15 +36966,18 @@ mod tests {
                 ref name,
                 ref add_uris,
                 ..
-            }) if name == "Road trip" && add_uris == &["spotify:track:new"]
+            }) if name == "Road trip" && add_uris.as_slice() == ["spotify:track:new"]
         ));
 
-        app.handle_api(ApiResponse::PlaylistCreated(Ok(Playlist {
-            id: "road".into(),
-            uri: "spotify:playlist:road".into(),
-            name: "Road trip".into(),
-            ..Playlist::default()
-        })));
+        app.handle_api(ApiResponse::PlaylistCreated {
+            add_uris: app.pending_playlist.clone().unwrap(),
+            result: Ok(Playlist {
+                id: "road".into(),
+                uri: "spotify:playlist:road".into(),
+                name: "Road trip".into(),
+                ..Playlist::default()
+            }),
+        });
         app.apply_actions(&ctx);
         assert!(matches!(
             app.dialog,

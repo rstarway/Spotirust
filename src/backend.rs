@@ -266,6 +266,9 @@ pub enum ApiRequest {
         name: String,
         public: bool,
         description: String,
+        // Round-trip the submitted selection with its own response. These
+        // tracks are added only after the server returns the new playlist ID.
+        add_uris: Arc<Vec<String>>,
     },
     UploadPlaylistCover {
         id: String,
@@ -550,7 +553,10 @@ pub enum ApiResponse {
         generation: u64,
         result: ApiResult<Page<PlaylistItem>>,
     },
-    PlaylistCreated(ApiResult<Playlist>),
+    PlaylistCreated {
+        add_uris: Arc<Vec<String>>,
+        result: ApiResult<Playlist>,
+    },
     PlaylistCoverUploaded {
         id: String,
         request: u64,
@@ -5556,7 +5562,10 @@ fn observe_playlists(api: &ApiGateway, response: &ApiResponse) {
             result: Ok(playlist),
             ..
         }
-        | ApiResponse::PlaylistCreated(Ok(playlist)) => api.observe_playlist(playlist),
+        | ApiResponse::PlaylistCreated {
+            result: Ok(playlist),
+            ..
+        } => api.observe_playlist(playlist),
         ApiResponse::Search {
             result: Ok(results),
             ..
@@ -6130,7 +6139,11 @@ async fn handle(
             name,
             public,
             description,
-        } => ApiResponse::PlaylistCreated(routed!(create_playlist(&name, public, &description))),
+            add_uris,
+        } => ApiResponse::PlaylistCreated {
+            add_uris,
+            result: routed!(create_playlist(&name, public, &description)),
+        },
         ApiRequest::UploadPlaylistCover {
             id,
             request,

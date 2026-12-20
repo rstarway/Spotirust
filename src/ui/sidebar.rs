@@ -928,7 +928,7 @@ fn collapsed_contents(app: &mut App, ui: &mut egui::Ui) {
             app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
                 name: String::new(),
                 public: false,
-                add_uris: Vec::new(),
+                add_uris: Default::default(),
             }));
         }
     });
@@ -1600,7 +1600,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, grid_art: Option<Rect>) {
                 app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
                     name: String::new(),
                     public: false,
-                    add_uris: Vec::new(),
+                    add_uris: Default::default(),
                 }));
             }
             if theme::icon_button(
