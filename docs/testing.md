@@ -559,7 +559,7 @@ python packaging/windows/test-spotirust-update.py --dist dist/candidate
 
 The test generates a one-use Ed25519 key. Only the updater example receives the public half at compile time. The shipping executable keeps the production public key. An offline feed tests rejection of a modified signature, manifest and payload before offering a valid update.
 
-The example stands in for a running Beta 2.1 updater. It starts the real helper and exits. A temporary Inno installer runs the file replacement check and installs the candidate without creating shortcuts or changing Windows associations. A portable marker isolates the new player's data. The test checks the installed executable byte for byte and waits for the real player to acknowledge its first frame on a private desktop.
+The example stands in for a running Beta 2.1 updater. It starts the real helper and exits. A temporary Inno installer runs the file replacement check and installs the candidate without creating shortcuts or changing Windows associations. A portable marker isolates the new player's data. The test checks the installed executable byte for byte and waits for the real player to acknowledge its first frame on a private desktop. It then checks the window's process against the test job and the installed file. The player must exit normally after a window close request before the test runs the uninstaller. Closing the job alone can leave the executable in use during removal.
 
 This covers the updater protocol. Repeat with a published signature, two installed players and a disposable Windows account before release. Check sign-in persistence and tray exit separately.
 

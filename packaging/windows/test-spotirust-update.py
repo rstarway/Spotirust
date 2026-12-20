@@ -17,8 +17,10 @@ import time
 import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+import win32api
 import win32con
 import win32event
+import win32gui
 import win32job
 import win32process
 import win32service
@@ -111,6 +113,37 @@ def wait_for_receipt(app, version):
     raise TimeoutError("The new player did not acknowledge the update")
 
 
+def close_relaunched_player(desktop, job, exe):
+    """Wait for a clean exit before asking Inno to remove the test files."""
+    # The receipt can precede the first visible frame. Only address a window
+    # on the disposable desktop, in this job, running this exact binary.
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        for hwnd in desktop.EnumDesktopWindows():
+            if not win32gui.IsWindowVisible(hwnd) or win32gui.GetClientRect(hwnd)[2] < 600:
+                continue
+            pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+            access = win32con.SYNCHRONIZE | win32con.PROCESS_QUERY_INFORMATION | win32con.PROCESS_VM_READ
+            process = win32api.OpenProcess(access, False, pid)
+            try:
+                if not win32job.IsProcessInJob(process, job):
+                    continue
+                image = Path(win32process.GetModuleFileNameEx(process, 0))
+                if not image.samefile(exe) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+                    continue
+                win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+                if win32event.WaitForSingleObject(process, 15000) != win32con.WAIT_OBJECT_0:
+                    raise TimeoutError("Relaunched player did not exit after closing its window")
+                if win32process.GetExitCodeProcess(process) != 0:
+                    raise RuntimeError("Relaunched player exited abnormally")
+                print("PASS normal player exit before uninstall", flush=True)
+                return
+            finally:
+                process.Close()
+        time.sleep(0.1)
+    raise TimeoutError("Relaunched player did not show a window on the test desktop")
+
+
 def exercise(app, feed, version, binary):
     name = "SpotirustQA-" + uuid.uuid4().hex
     desktop = win32service.CreateDesktop(name, 0, win32con.GENERIC_ALL, None)
@@ -145,6 +178,7 @@ def exercise(app, feed, version, binary):
             if not (app / "spotifast-data/state/spotifast.log").is_file():
                 raise RuntimeError("No startup log in disposable profile")
             print("PASS installer replacement, player relaunch and first-frame receipt", version)
+            close_relaunched_player(desktop, job, exe)
         finally:
             if win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT:
                 win32process.TerminateProcess(handle, 1)
@@ -168,9 +202,9 @@ def main(dist, publisher):
         try:
             exercise(app, feed, version, binary)
         finally:
-            # Give Windows time to release the job's final image mappings.
             if list(app.glob("unins*.exe")):
                 SETUP["remove_payload"](app, ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"))
+                print("PASS removed the rehearsal installation", flush=True)
 
 
 if __name__ == "__main__":

@@ -185,7 +185,8 @@ def remove_payload(app, flags):
         if not (app / "Spotirust.exe").exists() and not uninstaller.exists():
             return
         time.sleep(0.1)
-    raise AssertionError("uninstall incomplete")
+    remaining = [p.name for p in (app / "Spotirust.exe", uninstaller) if p.exists()]
+    raise AssertionError(f"uninstall incomplete, remaining files: {remaining}")
 
 
 def clean(scope):
@@ -266,8 +267,9 @@ def exercise(root, setup, app):
 
     def uninstall(expected_startup=None, startup_kind=reg.REG_SZ):
         remove_payload(app, flags)
-        if any(path.exists() for path, _ in payload):
-            raise AssertionError("uninstall incomplete")
+        remaining = [path.name for path, _ in payload if path.exists()]
+        if remaining:
+            raise AssertionError(f"uninstall incomplete, remaining files: {remaining}")
         for group in ("Links", "Capabilities", "Startup"):
             check(BACKUP, "Owner." + group)
         check(APPS, "Spotirust")
