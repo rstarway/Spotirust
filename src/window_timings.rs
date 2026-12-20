@@ -7,6 +7,7 @@ const CAPACITY: usize = 4096;
 
 #[derive(Default)]
 pub(super) struct Timings {
+    drew_frame: bool,
     started: Option<(Instant, bool)>,
     previous_input_frame: Option<Instant>,
     input_to_output: Vec<u64>,
@@ -34,6 +35,10 @@ impl Timings {
     }
 
     pub(super) fn output(&mut self, drawn: bool) {
+        if drawn && !self.drew_frame {
+            self.drew_frame = true;
+            log::info!("window_timing first_frame");
+        }
         self.finish(Instant::now(), drawn);
     }
 

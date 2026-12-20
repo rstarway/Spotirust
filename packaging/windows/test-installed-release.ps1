@@ -75,6 +75,16 @@ if ($PublishedHandoff) {
     }
     Invoke-SetupCheck $old 'install-beta2' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
     Assert-Installation '0.1.0-beta.2' '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
+    # These two legacy players reject software DX12. Provide software OpenGL
+    # only in their disposable installation, never in the candidate or Setup.
+    $mesa = Join-Path $env:RUNNER_TEMP 'mesa.7z'
+    Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $mesa
+    if ((Get-FileHash -LiteralPath $mesa).Hash -ne 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08') {
+        throw 'Unexpected Mesa archive digest'
+    }
+    & 7z e $mesa "-o$app" 'x64\opengl32.dll' 'x64\libgallium_wgl.dll'
+    if ($LASTEXITCODE) { throw 'Software OpenGL extraction failed' }
+    $env:GALLIUM_DRIVER = 'llvmpipe'
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $settings) -Force
     [IO.File]::WriteAllText($settings, '{"device_name":"QA Player","spotirust_update_automatically":true,"keep_playing_in_background":false}')
 
@@ -104,7 +114,8 @@ if ($PublishedHandoff) {
     if ($result -cne 'Updated to 0.1.0-beta.2.1' -or
         (Get-Content -LiteralPath "$stage\started" -Raw) -cne '0.1.0-beta.2.1') {
         Get-Content -LiteralPath "$stage\helper.log" -Tail 10 -ErrorAction SilentlyContinue
-        throw "Missing or unsuccessful first-frame receipt ($result)"
+        Write-Host "::error::Missing or unsuccessful first-frame receipt ($result)"
+        throw 'Update did not complete'
     }
     Assert-Installation '0.1.0-beta.2.1' 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
     $running = @(Get-Process -Name Spotirust | Where-Object { $_.Path -eq $exe })
@@ -217,6 +228,27 @@ if ($after.device_name -ne 'QA Player' -or $after.spotirust_update_automatically
     throw 'A preference was lost across the restart'
 }
 Write-Host 'PASS resident quit and preference retention'
+
+# The candidate must draw a real frame on the hosted image without the
+# graphics libraries used by the independent legacy job.
+$env:SPOTIRUST_QA_TIMINGS = '1'
+$window = Start-Process -FilePath $exe -PassThru -WindowStyle Hidden
+$deadline = [DateTime]::UtcNow.AddSeconds(35)
+$state = Join-Path $env:LOCALAPPDATA 'paolino\spotifast'
+do {
+    Start-Sleep -Milliseconds 500
+    $frame = Get-ChildItem -LiteralPath $state -Recurse -Filter 'spotifast.log' -File |
+        Select-String -SimpleMatch 'window_timing first_frame' -Quiet
+} until ($frame -or $window.HasExited -or [DateTime]::UtcNow -gt $deadline)
+if (!$frame -or $window.HasExited) {
+    Write-Host '::error::The installed candidate did not draw a first frame'
+    throw 'Window startup failed'
+}
+Write-Host 'PASS installed player drew its first frame'
+Invoke-SetupCheck $setup 'window-reinstall' $keep
+if (!$window.WaitForExit(15000) -or $window.ExitCode -ne 0) { throw 'Window failed to close normally' }
+Assert-Installation $version $digest
+Assert-PlayerHandler
 
 $removers = @(Get-ChildItem -LiteralPath $app -Filter 'unins*.exe' -File)
 if ($removers.Count -ne 1) { throw 'Expected a single uninstaller' }

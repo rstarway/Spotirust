@@ -1046,15 +1046,16 @@ fn configure_dx12(options: &mut eframe::NativeOptions, hints: wgpu::MemoryHints)
         .backend_options
         .dx12
         .shader_compiler = wgpu::Dx12Compiler::Fxc;
-    setup.native_adapter_selector = Some(Arc::new(move |adapters, surface| {
-        adapters
-            .iter()
-            .find(|adapter| {
-                adapter.get_info().device_type != wgpu::DeviceType::Cpu
-                    && surface.is_none_or(|s| adapter.is_surface_supported(s))
-            })
-            .cloned()
-            .ok_or_else(|| "No compatible Direct3D 12 hardware".to_owned())
+    setup.native_adapter_selector = Some(Arc::new(|adapters, surface| {
+        // A fresh Windows install or a remote session may only expose WARP
+        // and OpenGL 1.1. Prefer the first compatible GPU in driver order.
+        preferred_adapter(adapters, |adapter| {
+            surface
+                .is_none_or(|s| adapter.is_surface_supported(s))
+                .then(|| adapter.get_info().device_type)
+        })
+        .cloned()
+        .ok_or_else(|| "No compatible Direct3D 12 adapter".to_owned())
     }));
     let describe = Arc::clone(&setup.device_descriptor);
     setup.device_descriptor = Arc::new(move |adapter| {
@@ -1066,6 +1067,24 @@ fn configure_dx12(options: &mut eframe::NativeOptions, hints: wgpu::MemoryHints)
         device.required_limits.max_non_sampler_bindings = 32_768;
         device
     });
+}
+
+#[cfg(all(windows, not(feature = "milkdrop")))]
+fn preferred_adapter<T>(
+    adapters: &[T],
+    kind: impl Fn(&T) -> Option<wgpu::DeviceType>,
+) -> Option<&T> {
+    let mut software = None;
+    for adapter in adapters {
+        match kind(adapter) {
+            None => continue,
+            Some(wgpu::DeviceType::Cpu) => {
+                software.get_or_insert(adapter);
+            }
+            Some(_) => return Some(adapter),
+        }
+    }
+    software
 }
 
 /// The Winamp mini player's window, when that is the window to open.
@@ -1327,7 +1346,25 @@ mod native_window_tests {
 
     #[cfg(all(windows, not(feature = "milkdrop")))]
     #[test]
-    fn dx12_uses_a_hardware_surface_and_preserves_the_fallback() {
+    fn dx12_prefers_surface_compatible_hardware_before_software() {
+        use wgpu::DeviceType::{Cpu, DiscreteGpu, IntegratedGpu};
+        let select = |devices: &[Option<wgpu::DeviceType>]| {
+            preferred_adapter(devices, |device| *device)
+                .copied()
+                .flatten()
+        };
+        assert_eq!(
+            select(&[None, Some(Cpu), Some(IntegratedGpu), Some(DiscreteGpu)]),
+            Some(IntegratedGpu)
+        );
+        assert_eq!(select(&[Some(DiscreteGpu), Some(Cpu)]), Some(DiscreteGpu));
+        assert_eq!(select(&[None, Some(Cpu)]), Some(Cpu));
+        assert_eq!(select(&[None]), None);
+    }
+
+    #[cfg(all(windows, not(feature = "milkdrop")))]
+    #[test]
+    fn dx12_preserves_the_opengl_fallback() {
         let fallback = eframe::NativeOptions {
             renderer: eframe::Renderer::Glow,
             ..Default::default()
