@@ -89,15 +89,24 @@ try {
         $env:SPOTIRUST_CLIENT_ID = $null
         Write-Output 'Using per-user registration.'
     }
-    # The Inno script reads this exact Cargo output. Override alternate
-    # target directories explicitly so Setup cannot pick up a stale binary.
-    & cargo build --release --no-default-features --locked --target-dir (Join-Path $root 'target')
-    if ($LASTEXITCODE) { throw 'Cargo build failed.' }
-    # The build populates the Cargo cache used by the offline notice check.
+    # Populate the offline notice check's cache on fresh Windows runners.
+    # Reject stale notices before compiling the optimized player.
+    & cargo metadata --format-version 1 --no-default-features --locked --filter-platform x86_64-pc-windows-msvc > $null
+    if ($LASTEXITCODE) { throw 'Cargo metadata failed.' }
     # Changes to asset licenses and attribution can leave Cargo.lock untouched.
     $notices = Join-Path $root 'THIRD-PARTY-NOTICES.txt'
     & python -X utf8 (Join-Path $PSScriptRoot 'notices.py') --check
     if ($LASTEXITCODE) { throw 'Third-party notice verification failed. Packaging stopped.' }
+    $verifiedNotices = (Get-FileHash -LiteralPath $notices).Hash
+    $verifiedLock = (Get-FileHash -LiteralPath 'Cargo.lock').Hash
+    # The Inno script reads this exact Cargo output. Override alternate
+    # target directories explicitly so Setup cannot pick up a stale binary.
+    & cargo build --release --no-default-features --locked --target-dir (Join-Path $root 'target')
+    if ($LASTEXITCODE) { throw 'Cargo build failed.' }
+    if ((Get-FileHash -LiteralPath $notices).Hash -ne $verifiedNotices -or
+        (Get-FileHash -LiteralPath 'Cargo.lock').Hash -ne $verifiedLock) {
+        throw 'Notices or dependency lock changed during compilation. Run packaging again.'
+    }
     $binary = Join-Path $root 'target\release\spotifast.exe'
     $null = New-Item -ItemType Directory -Force -Path $destination
     & $Compiler '/Qp' "/O$destination" (Join-Path $PSScriptRoot 'spotirust.iss')
