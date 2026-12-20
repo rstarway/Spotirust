@@ -1,5 +1,19 @@
 # Windows memory use
 
+## Liked Songs tables in 0.2.0-alpha.8
+
+Playlist pages, table rows and the queue now share track and episode metadata. A row gets its own copy when a local-file flag or availability changes. Old playlist and Liked Songs files retain their JSON shape. The in-memory table row on Windows x64 shrank from 640 to 64 bytes, excluding the metadata it points to. The unfiltered table now reserves space for the actual number of rows.
+
+A standalone Windows release probe compared alpha.7 and alpha.8 with the same synthetic library. Each row has a distinct ID, a title in English and Russian, an artist, an album, three image URLs and a timestamp. Each process holds a server list, a view and a pending disk snapshot. It opens the table, sorts by lowercase title, filters on a substring, then removes one item and builds another table while the first is still held. Retaining both tables models the overlap during replacement. The probe checks the row after the removed song. Each value is the median of six processes after one warm-up pair, alternating the order of the builds.
+
+| Songs | Working set with table, MiB | During replacement, MiB | Build rows, ms | Rebuild rows, ms | Title sort, ms | Filter, ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 9.27 → 7.64 | 10.79 → 7.75 | 0.93 → 0.06 | 0.73 → 0.03 | 0.18 → 0.18 | 0.17 → 0.18 |
+| 10,000 | 43.70 → 28.81 | 59.55 → 29.89 | 13.68 → 0.55 | 13.56 → 0.38 | 2.32 → 2.52 | 2.60 → 2.99 |
+| 50,000 | 195.84 → 122.23 | 274.45 → 128.01 | 77.05 → 3.26 | 77.32 → 3.03 | 13.06 → 15.83 | 15.84 → 18.17 |
+
+Construction and replacement were faster. The largest list took about 2–3 ms longer to sort or filter. The probe measures row preparation and lookup in isolation. Rendering, image caching, playback and server synchronization are outside these numbers. The client caches the computed indices between changes. Verify interactive filtering separately on large libraries.
+
 ## Liked Songs in 0.2.0-alpha.7
 
 The server list, the view with pending edits and the snapshot waiting to be saved now share each track's metadata. A change to a shared track makes a private copy. Adding a song to the library still records its own timestamp. The on-disk JSON format is unchanged.

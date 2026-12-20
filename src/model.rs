@@ -59,8 +59,8 @@ fn uri_list_bytes(uris: &[String]) -> usize {
 }
 
 impl TableRowsCache {
-    /// Retained heap for this cache: nested track/episode metadata, not just
-    /// the top-level URI and title.
+    /// Estimate the heap reachable from this cache. Shared tracks and episodes
+    /// are counted for every row so this also covers eviction of the source page.
     pub fn retained_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.view.as_ref().map_or(0, |view| {
@@ -1068,7 +1068,7 @@ impl From<Vec<Track>> for ArtistTopTracks {
     fn from(tracks: Vec<Track>) -> Self {
         let uris = tracks.iter().map(|track| track.uri.clone()).collect();
         Self {
-            items: tracks.into_iter().map(PlayableItem::Track).collect(),
+            items: tracks.into_iter().map(PlayableItem::from).collect(),
             context: RowContext::Uris(uris),
         }
     }

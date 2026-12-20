@@ -2828,8 +2828,11 @@ fn playlist_rows(
     let mut duration_ms = Some(0);
     for (index, item) in list.iter().enumerate() {
         if let Some(mut playable) = item.playable().cloned() {
-            if let PlayableItem::Track(track) = &mut playable {
-                track.is_local |= item.is_local;
+            if let PlayableItem::Track(track) = &mut playable
+                && item.is_local
+                && !track.is_local
+            {
+                Arc::make_mut(track).is_local = true;
             }
             duration_ms = duration_ms
                 .zip(known_duration(playable.duration_ms()))
@@ -3026,7 +3029,7 @@ pub fn top_songs(app: &mut App, ui: &mut egui::Ui) {
             let rows = tracks
                 .iter()
                 .cloned()
-                .map(|track| (PlayableItem::Track(track), None, None))
+                .map(|track| (PlayableItem::from(track), None, None))
                 .collect();
             remember_table_items(app, Page::TopSongs, generation, generation, names, rows)
         };
@@ -3316,7 +3319,7 @@ pub fn album(app: &mut App, ui: &mut egui::Ui, id: &str) {
                                 ..Album::default()
                             });
                         }
-                        (PlayableItem::Track(track), None, None)
+                        (PlayableItem::from(track), None, None)
                     })
                     .collect();
                 remember_table_items(app, key, generation, revision, names, rows)
@@ -3952,7 +3955,7 @@ fn album_hero(
 
 fn liked_row(saved: &crate::api::models::SavedTrack) -> TableItem {
     (
-        PlayableItem::Track(saved.track.as_ref().clone()),
+        PlayableItem::Track(Arc::clone(&saved.track)),
         saved.added_at.clone(),
         None,
     )
@@ -3976,11 +3979,14 @@ pub(super) fn liked_artist_credit<'a>(
 }
 
 fn liked_rows(songs: &[crate::api::models::SavedTrack], artist: Option<&str>) -> Vec<TableItem> {
-    songs
-        .iter()
-        .filter(|saved| artist.is_none_or(|id| liked_artist_credit(&saved.track, id).is_some()))
-        .map(liked_row)
-        .collect()
+    match artist {
+        None => songs.iter().map(liked_row).collect(),
+        Some(id) => songs
+            .iter()
+            .filter(|saved| liked_artist_credit(&saved.track, id).is_some())
+            .map(liked_row)
+            .collect(),
+    }
 }
 
 /// A page that only adds songs after the loaded ones adds their rows to the
@@ -4400,10 +4406,55 @@ mod tests {
     }
 
     #[test]
+    fn tables_share_track_details_until_a_row_needs_a_local_override() {
+        use crate::api::models::{PlaylistItem, SavedTrack};
+        let saved = SavedTrack {
+            added_at: Some("2026-04-03T00:00:00Z".into()),
+            track: Arc::new(Track {
+                name: "Shared title".into(),
+                ..Default::default()
+            }),
+        };
+        let row = liked_row(&saved);
+        let PlayableItem::Track(track) = &row.0 else {
+            unreachable!()
+        };
+        assert!(Arc::ptr_eq(track, &saved.track));
+        assert_eq!(row.1, saved.added_at);
+        let first = PlaylistItem {
+            item: Some(row.0.clone()),
+            ..Default::default()
+        };
+        let local = PlaylistItem {
+            is_local: true,
+            track: Some(row.0),
+            ..Default::default()
+        };
+        let (rows, slots, _) = playlist_rows(
+            &[first, PlaylistItem::default(), local],
+            2,
+            None,
+            "",
+            &HashMap::new(),
+        );
+        assert_eq!(slots, [2, 4]);
+        let PlayableItem::Track(first) = &rows[0].0 else {
+            unreachable!()
+        };
+        let PlayableItem::Track(local) = &rows[1].0 else {
+            unreachable!()
+        };
+        assert!(Arc::ptr_eq(first, &saved.track));
+        assert!(!Arc::ptr_eq(local, &saved.track));
+        assert!(local.is_local);
+        assert!(!saved.track.is_local);
+    }
+
+    #[test]
     fn playlist_duration_requires_every_source_row() {
         use crate::api::models::PlaylistItem;
         let song = |ms| PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 duration_ms: ms,
                 ..Default::default()
             })),
@@ -4848,6 +4899,7 @@ mod tests {
         let PlayableItem::Track(track) = &mut items[0].0 else {
             unreachable!()
         };
+        let track = Arc::make_mut(track);
         track.name = "ЛЕТО".into();
         track.artists.push(ArtistRef {
             name: "Ёлка".into(),
@@ -4946,7 +4998,7 @@ mod tests {
         let tracks = make_large_tracks(200)
             .into_iter()
             .filter_map(|(item, _, _)| match item {
-                PlayableItem::Track(track) => Some(track),
+                PlayableItem::Track(track) => Some(Arc::unwrap_or_clone(track)),
                 _ => None,
             })
             .collect();
@@ -5011,7 +5063,7 @@ mod tests {
             "spotify:playlist:hiding".into(),
             std::iter::once(songs[0].0.uri().to_string()).collect(),
         );
-        let entries = [None, Some(PlayableItem::Track(Track::default()))]
+        let entries = [None, Some(PlayableItem::from(Track::default()))]
             .into_iter()
             .chain(songs.into_iter().map(|(item, _, _)| Some(item)))
             .map(|item| crate::api::models::PlaylistItem {
@@ -5235,9 +5287,9 @@ mod tests {
     #[test]
     fn null_album_slots_are_not_sorted_playback_entries() {
         let items = vec![
-            (PlayableItem::Track(Track::default()), None, None),
+            (PlayableItem::from(Track::default()), None, None),
             (
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     uri: "spotify:track:a".into(),
                     ..Default::default()
                 }),
@@ -5457,7 +5509,7 @@ mod tests {
                     }),
                     ..Track::default()
                 };
-                (PlayableItem::Track(track), None, None)
+                (PlayableItem::from(track), None, None)
             })
             .collect()
     }
@@ -5531,7 +5583,7 @@ mod tests {
                     external_urls: Default::default(),
                 };
                 (
-                    PlayableItem::Track(track),
+                    PlayableItem::from(track),
                     Some(format!("2024-01-0{i}")),
                     Some(format!("User {i}")),
                 )
@@ -5647,6 +5699,7 @@ mod tests {
             let PlayableItem::Track(track) = &mut item.0 else {
                 panic!("test rows are tracks");
             };
+            let track = Arc::make_mut(track);
             track.name = label.into();
             track.artists = vec![ArtistRef {
                 name: label.into(),
@@ -5709,6 +5762,7 @@ mod tests {
             let PlayableItem::Track(track) = &mut item.0 else {
                 panic!("test rows are tracks");
             };
+            let track = Arc::make_mut(track);
             let entry = track.album.as_mut().unwrap();
             entry.id = format!("alb_{album}");
             entry.name = album.into();
@@ -5749,6 +5803,7 @@ mod tests {
                 let PlayableItem::Track(track) = &mut item.0 else {
                     panic!("test rows are tracks");
                 };
+                let track = Arc::make_mut(track);
                 let entry = track.album.as_mut().unwrap();
                 entry.id = if without_ids {
                     String::new()
@@ -6178,6 +6233,7 @@ mod tests {
             .map(|i| {
                 let mut row = make_test_tracks().remove(0);
                 if let PlayableItem::Track(track) = &mut row.0 {
+                    let track = Arc::make_mut(track);
                     track.uri = format!("spotify:track:t_{i}");
                     if let Some(album) = &mut track.album {
                         album.images = vec![Image {
@@ -6215,6 +6271,7 @@ mod tests {
             .map(|i| {
                 let mut row = make_test_tracks().remove(0);
                 if let PlayableItem::Track(track) = &mut row.0 {
+                    let track = Arc::make_mut(track);
                     track.uri = format!("spotify:track:t_{i}");
                     track.name = format!("Track {i}");
                 }
@@ -6378,6 +6435,7 @@ mod tests {
         let page = Page::Playlist("test".into());
         let mut table = KeyboardTable::new();
         if let PlayableItem::Track(track) = &mut table.items[1].0 {
+            let track = Arc::make_mut(track);
             track.is_playable = Some(false);
         }
         let row = |tree: &egui::accesskit::TreeUpdate, name: &str| {
@@ -6683,6 +6741,7 @@ mod tests {
         let mut table = KeyboardTable::new();
         for index in [1, 3] {
             if let PlayableItem::Track(track) = &mut table.items[index].0 {
+                let track = Arc::make_mut(track);
                 track.artists[0].name = "Shared artist".into();
             }
         }
@@ -7121,6 +7180,7 @@ mod tests {
             .map(|n| {
                 let mut item = base.clone();
                 if let PlayableItem::Track(track) = &mut item.0 {
+                    let track = Arc::make_mut(track);
                     track.name = format!("Song {n}");
                     track.uri = format!("spotify:track:s_{n}");
                 }

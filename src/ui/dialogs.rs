@@ -627,7 +627,7 @@ mod tests {
     use crate::i18n::Locale;
 
     fn song(uri: &str, name: &str) -> PlayableItem {
-        PlayableItem::Track(Track {
+        PlayableItem::from(Track {
             uri: uri.into(),
             name: name.into(),
             ..Default::default()

@@ -676,11 +676,25 @@ impl Playlist {
 }
 
 /// A track or an episode, as returned wherever Spotify mixes both.
+/// Playlist pages, table rows and the queue share immutable metadata.
+/// Copy on write only when one entry needs a different value.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum PlayableItem {
-    Track(Track),
-    Episode(Episode),
+    Track(std::sync::Arc<Track>),
+    Episode(std::sync::Arc<Episode>),
+}
+
+impl From<Track> for PlayableItem {
+    fn from(track: Track) -> Self {
+        Self::Track(track.into())
+    }
+}
+
+impl From<Episode> for PlayableItem {
+    fn from(episode: Episode) -> Self {
+        Self::Episode(episode.into())
+    }
 }
 
 impl PlayableItem {
@@ -1045,6 +1059,33 @@ pub struct ApiErrorDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_playables_keep_the_flat_spotify_wire_format() {
+        for kind in ["track", "episode"] {
+            let item: PlayableItem = serde_json::from_value(serde_json::json!({
+                "type":kind, "id":"a", "uri":format!("spotify:{kind}:a"),
+                "name":"Name", "duration_ms":9000
+            }))
+            .unwrap();
+            let copy = item.clone();
+            match (&item, &copy) {
+                (PlayableItem::Track(a), PlayableItem::Track(b)) => {
+                    assert!(std::sync::Arc::ptr_eq(a, b))
+                }
+                (PlayableItem::Episode(a), PlayableItem::Episode(b)) => {
+                    assert!(std::sync::Arc::ptr_eq(a, b))
+                }
+                _ => panic!("cloning must preserve the playable type"),
+            }
+            let json = serde_json::to_value(copy).unwrap();
+            assert_eq!(json["type"], kind);
+            assert_eq!(json["uri"], item.uri());
+            assert_eq!(json["name"], "Name");
+            assert_eq!(json["duration_ms"], 9000);
+            assert_eq!(serde_json::from_value::<PlayableItem>(json).unwrap(), item);
+        }
+    }
 
     #[test]
     fn page_offsets_never_wrap_or_repeat() {

@@ -345,7 +345,7 @@ fn resolved_artist_top_tracks(
         .iter()
         .map(SpotifyUri::to_uri)
         .filter_map(|uri| match found.get(&uri) {
-            Some(PlayableItem::Track(track)) => Some(track.clone()),
+            Some(PlayableItem::Track(track)) => Some(track.as_ref().clone()),
             _ => None,
         })
         .collect();
@@ -1332,7 +1332,7 @@ fn resolved_station(uris: &[SpotifyUri], found: &HashMap<String, PlayableItem>) 
     uris.iter()
         .map(SpotifyUri::to_uri)
         .filter_map(|uri| match found.get(&uri) {
-            Some(PlayableItem::Track(track)) => Some(track.clone()),
+            Some(PlayableItem::Track(track)) => Some(track.as_ref().clone()),
             _ => None,
         })
         .collect()
@@ -2091,7 +2091,7 @@ fn local_track(id: &SpotifyUri, uri: String) -> Option<PlayableItem> {
         ..Default::default()
     };
     normalize_local_track_labels(&mut track);
-    Some(PlayableItem::Track(track))
+    Some(PlayableItem::from(track))
 }
 
 /// Repair URI-derived labels, including old cached ones. Compare with the raw
@@ -2253,7 +2253,7 @@ pub async fn album_tracks(session: &Session, albums: &[Album]) -> Result<Vec<Tra
     for album in albums {
         for uri in lists.get(&album.uri).into_iter().flatten() {
             if let Some(PlayableItem::Track(track)) = found.get(&uri.to_uri()) {
-                let mut track = track.clone();
+                let mut track = track.as_ref().clone();
                 track.album = Some(Album {
                     tracks: None,
                     ..album.clone()
@@ -2395,7 +2395,7 @@ fn playable(kind: ExtensionKind, bytes: &[u8]) -> Option<PlayableItem> {
     match kind {
         ExtensionKind::TRACK_V4 => {
             let message = librespot_protocol::metadata::Track::parse_from_bytes(bytes).ok()?;
-            Some(PlayableItem::Track(track(
+            Some(PlayableItem::from(track(
                 SessionTrack::try_from(&message).ok()?,
             )))
         }
@@ -2406,7 +2406,7 @@ fn playable(kind: ExtensionKind, bytes: &[u8]) -> Option<PlayableItem> {
             let show_id = SpotifyId::from_raw(message.show.gid())
                 .ok()
                 .map(|id| id.to_base62());
-            Some(PlayableItem::Episode(episode(
+            Some(PlayableItem::from(episode(
                 SessionEpisode::try_from(&message).ok()?,
                 show_id,
             )))
@@ -2523,16 +2523,16 @@ mod tests {
 
     #[test]
     fn only_queue_entries_without_a_name_are_looked_up() {
-        let bare_track = PlayableItem::Track(Track {
+        let bare_track = PlayableItem::from(Track {
             uri: "spotify:track:a".into(),
             ..Default::default()
         });
-        let named = PlayableItem::Track(Track {
+        let named = PlayableItem::from(Track {
             uri: "spotify:track:b".into(),
             name: "Song".into(),
             ..Default::default()
         });
-        let bare_episode = PlayableItem::Episode(Episode {
+        let bare_episode = PlayableItem::from(Episode {
             uri: "spotify:episode:c".into(),
             ..Default::default()
         });
@@ -2939,7 +2939,7 @@ mod tests {
     #[test]
     fn popular_tracks_retry_when_metadata_contains_only_non_tracks() {
         let uris = [SpotifyUri::from_uri(TRACK).unwrap()];
-        let found = HashMap::from([(TRACK.to_string(), PlayableItem::Episode(Episode::default()))]);
+        let found = HashMap::from([(TRACK.to_string(), PlayableItem::from(Episode::default()))]);
         assert!(matches!(
             resolved_artist_top_tracks(&uris, &found),
             Err(Failure::Retry(_))
@@ -2958,7 +2958,7 @@ mod tests {
         let mut found = playables();
         found.insert(
             other.to_string(),
-            PlayableItem::Track(Track {
+            PlayableItem::from(Track {
                 uri: other.into(),
                 ..Default::default()
             }),
@@ -2994,7 +2994,7 @@ mod tests {
         HashMap::from([
             (
                 TRACK.to_string(),
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     uri: TRACK.into(),
                     name: "Never Gonna Give You Up".into(),
                     ..Default::default()
@@ -3002,7 +3002,7 @@ mod tests {
             ),
             (
                 EPISODE.to_string(),
-                PlayableItem::Episode(Episode {
+                PlayableItem::from(Episode {
                     uri: EPISODE.into(),
                     name: "Episode 1".into(),
                     ..Default::default()
@@ -3212,7 +3212,7 @@ mod tests {
         assert_eq!(track.name, "Song");
         assert_eq!(track.artist_names(), "Artist");
         assert_eq!(
-            track.album.map(|album| album.name).as_deref(),
+            track.album.as_ref().map(|album| album.name.as_str()),
             Some("Album")
         );
         assert_eq!(track.duration_ms, 180_000);
@@ -3228,7 +3228,7 @@ mod tests {
         };
         assert_eq!(track.name, "Teléfonos");
         assert_eq!(track.artist_names(), "Tan Biónica");
-        assert_eq!(track.album.unwrap().name, "Boquitas Pintadas");
+        assert_eq!(track.album.as_ref().unwrap().name, "Boquitas Pintadas");
         assert_eq!(track.uri, uri);
         assert_eq!(track.duration_ms, 180_000);
     }
@@ -3262,7 +3262,7 @@ mod tests {
                 serde_json::from_str(&serde_json::to_string(&track).unwrap()).unwrap();
             normalize_local_track_labels(&mut restored);
             normalize_local_track_labels(&mut restored);
-            assert_eq!(restored, track);
+            assert_eq!(&restored, track.as_ref());
         }
     }
 
@@ -3272,9 +3272,10 @@ mod tests {
             &row("spotify:local:A+B:C%2BD:%252B:180", "", 0),
             &HashMap::new(),
         );
-        let Some(PlayableItem::Track(mut track)) = local.item else {
+        let Some(PlayableItem::Track(track)) = local.item else {
             panic!("a local file is a track");
         };
+        let mut track = std::sync::Arc::unwrap_or_clone(track);
         track.name = "Custom %2B+title".into();
         track.artists[0].name = "Custom+artist".into();
         track.album.as_mut().unwrap().name = "Custom%25album".into();
@@ -3980,7 +3981,7 @@ mod tests {
         let mut found = HashMap::from([
             (
                 STATION_OTHER.to_string(),
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     uri: STATION_OTHER.into(),
                     name: "Other".into(),
                     ..Default::default()
@@ -3988,7 +3989,7 @@ mod tests {
             ),
             (
                 STATION_THIRD.to_string(),
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     uri: STATION_THIRD.into(),
                     name: "Third".into(),
                     ..Default::default()
@@ -4006,7 +4007,7 @@ mod tests {
 
         found.insert(
             STATION_SEED.to_string(),
-            PlayableItem::Track(Track {
+            PlayableItem::from(Track {
                 uri: STATION_SEED.into(),
                 name: "Seed".into(),
                 ..Default::default()

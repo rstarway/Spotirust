@@ -637,7 +637,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
     widgets::virtual_rows(ui, items.len(), row_height, |ui, index| {
         let entry = &items[index];
         // Need owned PlayableItem for track_row; clone track.
-        let item = PlayableItem::Track(entry.track.clone());
+        let item = PlayableItem::from(entry.track.clone());
         let context = RowContext::Uris(Arc::from([entry.track.uri.clone()]));
         widgets::track_row(
             ui,

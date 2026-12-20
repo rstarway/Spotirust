@@ -836,7 +836,7 @@ fn recent_menu(ui: &mut fastframe_ui::MenuUi<'_>, app: &mut App, index: usize) {
         .get()
         .and_then(|rows| rows.get(index))
     {
-        let item = PlayableItem::Track(row.track.clone());
+        let item = PlayableItem::from(row.track.clone());
         widgets::item_menu(ui, app, &item, None, None);
     }
 }
@@ -1020,7 +1020,7 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
                         widgets::item_menu(
                             ui,
                             app,
-                            &PlayableItem::Episode(episode.clone()),
+                            &PlayableItem::from(episode.clone()),
                             None,
                             None,
                         );
@@ -1049,7 +1049,7 @@ impl HomeRows {
 fn track_rows(app: &mut App, ui: &mut egui::Ui, rows: HomeRows) {
     let context = RowContext::Uris(rows.uris);
     for (index, track) in rows.tracks.into_iter().enumerate() {
-        let item = PlayableItem::Track(track);
+        let item = PlayableItem::from(track);
         widgets::track_row(
             ui,
             app,

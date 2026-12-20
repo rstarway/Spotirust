@@ -2521,7 +2521,7 @@ impl App {
             return None;
         }
         if let Some(track) = now.id.as_deref().and_then(|id| self.track_cache.get(id)) {
-            return Some(PlayableItem::Track(track.clone()));
+            return Some(PlayableItem::from(track.clone()));
         }
         // The album and art go along, so a playlist row added from the
         // player bar shows them before Spotify returns the song.
@@ -2535,7 +2535,7 @@ impl App {
                 })
             })
             .collect();
-        Some(PlayableItem::Track(Track {
+        Some(PlayableItem::from(Track {
             id: now.id.clone(),
             uri: now.uri.clone(),
             name: now.title.clone(),
@@ -4903,7 +4903,9 @@ impl App {
                     .items
                     .iter()
                     .find_map(|item| match item.playable() {
-                        Some(PlayableItem::Track(track)) if track.uri == uri => Some(track.clone()),
+                        Some(PlayableItem::Track(track)) if track.uri == uri => {
+                            Some(track.as_ref().clone())
+                        }
                         _ => None,
                     })
             })
@@ -8809,7 +8811,9 @@ impl App {
         if let Some(track) = track
             && let Some(id) = util::uri_id(&uri)
         {
-            self.track_cache.entry(id.to_owned()).or_insert(track);
+            self.track_cache
+                .entry(id.to_owned())
+                .or_insert_with(|| std::sync::Arc::unwrap_or_clone(track));
         }
         self.consume_manual_queue_head(&uri);
         self.queue_start_pending = Some(self.target());
@@ -11546,7 +11550,7 @@ impl App {
                         }
                         self.resolve_pasted_song(
                             &format!("spotify:track:{id}"),
-                            Some(PlayableItem::Track(track.clone())),
+                            Some(PlayableItem::from(track.clone())),
                         );
                         self.track_cache.insert(id.clone(), track);
                         self.track_used.insert(id, Instant::now());
@@ -12774,11 +12778,10 @@ impl App {
                 for row in &mut cache.items {
                     if let Some(PlayableItem::Track(track)) = row.item.as_mut()
                         && let Some(playable) = self.playlist_availability.get(&track.uri)
+                        && track.is_playable != Some(*playable)
                     {
-                        if track.is_playable != Some(*playable) {
-                            cache.appendable = false;
-                        }
-                        track.is_playable = Some(*playable);
+                        cache.appendable = false;
+                        std::sync::Arc::make_mut(track).is_playable = Some(*playable);
                     }
                 }
                 if fill_availability(&self.playlist_availability, &mut page.items.items) {
@@ -13957,7 +13960,7 @@ impl App {
             .and_then(|id| self.track_cache.get(id))
             .cloned();
         if let Some(track) = cached {
-            return PlayableItem::Track(track);
+            return PlayableItem::from(track);
         }
         if let Some(item) = self.queue.get().and_then(|queue| {
             queue
@@ -13997,9 +14000,9 @@ impl App {
             )
             .find(|track| track.uri == uri);
         if let Some(track) = known {
-            return PlayableItem::Track(track.clone());
+            return PlayableItem::from(track.clone());
         }
-        PlayableItem::Track(crate::api::models::Track {
+        PlayableItem::from(crate::api::models::Track {
             uri: uri.to_string(),
             name: label.to_string(),
             ..Default::default()
@@ -14429,7 +14432,7 @@ impl App {
             return Some(item.clone());
         }
         let id = uri.strip_prefix("spotify:track:")?;
-        self.read_cached_track(id).map(PlayableItem::Track)
+        self.read_cached_track(id).map(PlayableItem::from)
     }
 
     /// Records Spotify's answer for a pasted song link: the song, or `None`
@@ -17771,7 +17774,9 @@ impl App {
             })
             .or_else(|| {
                 self.now_playing_item().and_then(|item| match item {
-                    PlayableItem::Track(track) if track.uri == uri => Some(track),
+                    PlayableItem::Track(track) if track.uri == uri => {
+                        Some(std::sync::Arc::unwrap_or_clone(track))
+                    }
                     _ => None,
                 })
             })
@@ -17782,7 +17787,9 @@ impl App {
                         .items
                         .iter()
                         .find_map(|item| match item {
-                            PlayableItem::Track(track) if track.uri == uri => Some(track.clone()),
+                            PlayableItem::Track(track) if track.uri == uri => {
+                                Some(track.as_ref().clone())
+                            }
                             _ => None,
                         })
                 })
@@ -17790,7 +17797,9 @@ impl App {
             .or_else(|| {
                 self.table_rows.values().find_map(|table| {
                     table.items.iter().find_map(|(item, _, _)| match item {
-                        PlayableItem::Track(track) if track.uri == uri => Some(track.clone()),
+                        PlayableItem::Track(track) if track.uri == uri => {
+                            Some(track.as_ref().clone())
+                        }
                         _ => None,
                     })
                 })
@@ -18055,7 +18064,7 @@ fn fill_availability(availability: &HashMap<String, bool>, items: &mut [Playlist
             && track.is_playable.is_none()
             && availability.get(&track.uri) == Some(&false)
         {
-            track.is_playable = Some(false);
+            std::sync::Arc::make_mut(track).is_playable = Some(false);
             changed = true;
         }
     }
@@ -20000,7 +20009,7 @@ pub(crate) mod tests {
                     id: Some("this-computer".into()),
                     ..Default::default()
                 }),
-                item: Some(PlayableItem::Track(Track {
+                item: Some(PlayableItem::from(Track {
                     uri: "spotify:track:song".into(),
                     ..Default::default()
                 })),
@@ -20070,7 +20079,7 @@ pub(crate) mod tests {
                     uri: "spotify:playlist:left".into(),
                     ..Default::default()
                 }),
-                item: Some(PlayableItem::Track(Track {
+                item: Some(PlayableItem::from(Track {
                     uri: song.into(),
                     ..Default::default()
                 })),
@@ -20116,7 +20125,7 @@ pub(crate) mod tests {
             ..Default::default()
         });
         let row = |uri: &str, is_playable: Option<bool>| crate::api::models::PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 uri: uri.into(),
                 is_playable,
                 ..Default::default()
@@ -20220,13 +20229,24 @@ pub(crate) mod tests {
 
     fn availability_row(playable: Option<bool>) -> PlaylistItem {
         PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 uri: "spotify:track:availability".into(),
                 is_playable: playable,
                 ..Default::default()
             })),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn unavailable_playlist_entry_does_not_change_other_copies() {
+        let saved = availability_row(None);
+        let mut rows = [saved.clone()];
+        let flags = HashMap::from([("spotify:track:availability".into(), false)]);
+        assert!(fill_availability(&flags, &mut rows));
+        assert_eq!(saved, availability_row(None));
+        assert_eq!(rows[0], availability_row(Some(false)));
+        assert!(!fill_availability(&flags, &mut rows));
     }
 
     fn receive_availability_rows(app: &mut App, id: &str, playable: Option<bool>) {
@@ -23579,7 +23599,7 @@ pub(crate) mod tests {
         use crate::api::models::{PlayableItem, PlaylistItem, Track};
         use crate::model::PagedList;
         let row = |uri: &str| PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 id: Some(uri.rsplit(':').next().unwrap().into()),
                 uri: uri.into(),
                 name: uri.into(),
@@ -23751,7 +23771,7 @@ pub(crate) mod tests {
         use crate::api::models::{PlayableItem, PlaylistItem, Track};
         use crate::model::PagedList;
         let row = |uri: &str| PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 uri: uri.into(),
                 ..Default::default()
             })),
@@ -23840,7 +23860,7 @@ pub(crate) mod tests {
     }
 
     fn queued_song(uri: &str) -> crate::api::models::PlayableItem {
-        crate::api::models::PlayableItem::Track(crate::api::models::Track {
+        crate::api::models::PlayableItem::from(crate::api::models::Track {
             uri: uri.into(),
             ..Default::default()
         })
@@ -23902,7 +23922,7 @@ pub(crate) mod tests {
         app.local.playback = Playback::Playing;
         app.queue = Loadable::Loaded(Queue {
             currently_playing: Some(queued_song("spotify:track:a")),
-            queue: vec![crate::api::models::PlayableItem::Track(Track {
+            queue: vec![crate::api::models::PlayableItem::from(Track {
                 id: Some("b".into()),
                 uri: "spotify:track:b".into(),
                 name: "Second Song".into(),
@@ -25534,7 +25554,7 @@ pub(crate) mod tests {
                     is_active: true,
                     ..Default::default()
                 }),
-                item: Some(crate::api::models::PlayableItem::Track(
+                item: Some(crate::api::models::PlayableItem::from(
                     crate::api::models::Track {
                         uri: "spotify:track:playing".into(),
                         ..Default::default()
@@ -29649,7 +29669,7 @@ pub(crate) mod tests {
             PlaylistPage {
                 items: PagedList {
                     items: vec![PlaylistItem {
-                        item: Some(PlayableItem::Track(Track {
+                        item: Some(PlayableItem::from(Track {
                             album: Some(album("playlist-album")),
                             ..Default::default()
                         })),
@@ -34359,7 +34379,7 @@ pub(crate) mod tests {
         app.remote = Some(RemoteSnapshot {
             state: PlaybackState {
                 is_playing: true,
-                item: Some(PlayableItem::Track(Track {
+                item: Some(PlayableItem::from(Track {
                     id: Some("remote".into()),
                     uri: "spotify:track:remote".into(),
                     name: "Remote".into(),
@@ -34665,7 +34685,7 @@ pub(crate) mod tests {
             state: PlaybackState {
                 is_playing: true,
                 progress_ms: Some(progress_ms),
-                item: Some(crate::api::models::PlayableItem::Track(
+                item: Some(crate::api::models::PlayableItem::from(
                     crate::api::models::Track {
                         uri: "spotify:track:a".into(),
                         duration_ms: 180_000,
@@ -35253,7 +35273,7 @@ pub(crate) mod tests {
         let mut app = headless_app();
         crate::ui::collection::cached_table_items(&mut app, Page::LikedSongs, 0, 0, 0, || {
             vec![(
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     name: "Hold".into(),
                     uri: "spotify:track:hold".into(),
                     ..Track::default()
@@ -35267,7 +35287,7 @@ pub(crate) mod tests {
         assert!(app.table_rows.is_empty());
         crate::ui::collection::cached_table_items(&mut app, Page::LikedSongs, 0, 0, 0, || {
             vec![(
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     name: "Fresh".into(),
                     uri: "spotify:track:fresh".into(),
                     ..Track::default()
@@ -35473,7 +35493,7 @@ pub(crate) mod tests {
         use crate::api::models::{PlayableItem, PlaylistItem, Track};
         use crate::model::PagedList;
         let row = |uri: &str| PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 id: Some(uri.rsplit(':').next().unwrap().into()),
                 uri: uri.into(),
                 name: uri.into(),
@@ -35554,7 +35574,7 @@ pub(crate) mod tests {
             0,
             || {
                 vec![(
-                    PlayableItem::Track(Track {
+                    PlayableItem::from(Track {
                         name: "Old".into(),
                         uri: "spotify:track:old".into(),
                         ..Track::default()
@@ -35967,7 +35987,7 @@ pub(crate) mod tests {
 
     fn cached_playlist_row(uri: &str) -> crate::api::models::PlaylistItem {
         crate::api::models::PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 uri: uri.to_string(),
                 ..Default::default()
             })),
@@ -36667,7 +36687,7 @@ pub(crate) mod tests {
             name: format!("Song {id}"),
             ..Default::default()
         };
-        let song = |id: &str| PlayableItem::Track(track(id));
+        let song = |id: &str| PlayableItem::from(track(id));
         let rows = |app: &App| {
             app.playlist_pages["target"]
                 .items
@@ -38467,7 +38487,7 @@ pub(crate) mod tests {
     }
 
     fn local_track(uri: &str) -> PlayableItem {
-        PlayableItem::Track(Track {
+        PlayableItem::from(Track {
             uri: uri.into(),
             is_local: true,
             ..Default::default()
@@ -38502,7 +38522,7 @@ pub(crate) mod tests {
         assert!(!app.row_playable(&spelled));
         assert!(!app.row_playable(&missing));
         // Spotify's own songs are untouched.
-        assert!(app.row_playable(&PlayableItem::Track(Track {
+        assert!(app.row_playable(&PlayableItem::from(Track {
             uri: "spotify:track:abc".into(),
             ..Default::default()
         })));
@@ -40909,7 +40929,7 @@ pub(crate) mod tests {
                         .map(|track| PlaylistItem {
                             // Spotify can mark only the enclosing playlist row local.
                             is_local: track.is_local,
-                            item: Some(PlayableItem::Track(Track {
+                            item: Some(PlayableItem::from(Track {
                                 is_local: false,
                                 ..track.clone()
                             })),
@@ -41105,7 +41125,7 @@ pub(crate) mod tests {
                     items: vec![
                         cached_playlist_row("spotify:track:other"),
                         PlaylistItem {
-                            item: Some(PlayableItem::Track(first.clone())),
+                            item: Some(PlayableItem::from(first.clone())),
                             ..Default::default()
                         },
                     ],
@@ -41460,7 +41480,7 @@ pub(crate) mod tests {
         let Some(PlayableItem::Track(track)) = unavailable.item.as_mut() else {
             panic!("a track fixture");
         };
-        track.is_playable = Some(false);
+        std::sync::Arc::make_mut(track).is_playable = Some(false);
         app.playlist_pages.insert(
             "playlist".into(),
             PlaylistPage {
@@ -41760,7 +41780,7 @@ pub(crate) mod tests {
             Album, PlayableItem, Playlist, PlaylistItem, SavedAlbum, Track, TrackCount,
         };
         let track = |uri: &str| {
-            Some(PlayableItem::Track(Track {
+            Some(PlayableItem::from(Track {
                 uri: uri.into(),
                 ..Default::default()
             }))

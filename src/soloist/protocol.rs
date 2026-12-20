@@ -401,7 +401,7 @@ fn item(entity: &Value) -> Option<PlayableItem> {
                     }
                 })
                 .collect();
-            Some(PlayableItem::Track(Track {
+            Some(PlayableItem::from(Track {
                 id: id(entity),
                 uri: uri(entity),
                 name: name(entity),
@@ -418,7 +418,7 @@ fn item(entity: &Value) -> Option<PlayableItem> {
                 ..Default::default()
             }))
         }
-        "episode" => Some(PlayableItem::Episode(Episode {
+        "episode" => Some(PlayableItem::from(Episode {
             id: id(entity).unwrap_or_default(),
             uri: uri(entity),
             name: name(entity),

@@ -420,7 +420,7 @@ pub fn episode_row(
         node.set_label(format!("{} · {}", gettext(locale, "More"), episode.name));
     });
     let mut menu = |ui: &mut fastframe_ui::MenuUi<'_>| {
-        let item = PlayableItem::Episode(episode.clone());
+        let item = PlayableItem::from(episode.clone());
         widgets::item_menu(ui, app, &item, None, None);
     };
     fastframe_ui::Menu::new()

@@ -1364,7 +1364,7 @@ fn item_menu_at(
             ) {
                 app.actions.push(Action::OpenSongRadio {
                     uri: uri.clone(),
-                    track: Box::new(track.clone()),
+                    track: Box::new(track.as_ref().clone()),
                 });
             }
             let artists: Vec<&ArtistRef> = track
@@ -5546,7 +5546,7 @@ mod tests {
     }
 
     fn song(uri: &str) -> PlayableItem {
-        PlayableItem::Track(Track {
+        PlayableItem::from(Track {
             uri: uri.to_string(),
             ..Default::default()
         })
@@ -5674,11 +5674,11 @@ mod tests {
             title: "Fitraten (VDJ Fly LoFi)".into(),
             image: None,
             items: vec![
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     name: "Kora Panna".into(),
                     ..Default::default()
                 }),
-                PlayableItem::Track(Track {
+                PlayableItem::from(Track {
                     name: "Fitraten (VDJ Fly LoFi)".into(),
                     ..Default::default()
                 }),

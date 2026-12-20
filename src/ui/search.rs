@@ -288,13 +288,7 @@ fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
                     &track.uri,
                     page,
                     |ui, app| {
-                        widgets::item_menu(
-                            ui,
-                            app,
-                            &PlayableItem::Track(track.clone()),
-                            None,
-                            None,
-                        );
+                        widgets::item_menu(ui, app, &PlayableItem::from(track.clone()), None, None);
                     },
                 );
             } else if let Some(album) = results.albums.as_ref().and_then(|page| page.items.first())
@@ -567,7 +561,7 @@ fn songs(app: &mut App, ui: &mut egui::Ui, results: &SearchResults, limit: usize
     widgets::shelf_heading(ui, &palette, &gettext(app.locale, "Songs"));
     ui.add_space(4.0);
     for (index, track) in page.items.iter().take(limit).enumerate() {
-        let item = PlayableItem::Track(track.clone());
+        let item = PlayableItem::from(track.clone());
         // A search result plays on its own, and Spotify continues with what
         // follows it (autoplay), as the Spotify apps do; the other results are
         // not a queue. A one-song list loads as that song's own context.

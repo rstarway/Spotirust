@@ -7184,7 +7184,9 @@ async fn read_playlist_cache(path: std::path::PathBuf) -> std::io::Result<(Cache
             for row in &mut cached.items {
                 for item in row.item.iter_mut().chain(row.track.iter_mut()) {
                     if let PlayableItem::Track(track) = item {
-                        session_reads::normalize_local_track_labels(track);
+                        session_reads::normalize_local_track_labels(std::sync::Arc::make_mut(
+                            track,
+                        ));
                     }
                 }
             }
@@ -8005,6 +8007,7 @@ mod playlist_cache_tests {
         let Some(PlayableItem::Track(track)) = expected.item.as_mut() else {
             panic!("a local file is a track");
         };
+        let track = std::sync::Arc::make_mut(track);
         track.name = "Teléfonos".into();
         track.artists[0].name = "Tan Biónica".into();
         track.album.as_mut().unwrap().name = "Boquitas Pintadas".into();
@@ -8106,7 +8109,7 @@ mod playlist_cache_tests {
         ));
         let path = root.join("playlist.json");
         let row = |uri: &str| PlaylistItem {
-            item: Some(PlayableItem::Track(Track {
+            item: Some(PlayableItem::from(Track {
                 uri: uri.into(),
                 ..Track::default()
             })),
@@ -8400,7 +8403,7 @@ mod playlist_cache_tests {
             std::thread::current().id()
         ));
         let path = root.join("playlist.json");
-        let song = PlayableItem::Track(Track {
+        let song = PlayableItem::from(Track {
             uri: "spotify:track:duplicate".into(),
             name: "Song with \"quotes\", newlines\nand 日本語".into(),
             is_playable: Some(false),
