@@ -922,55 +922,25 @@ pub(crate) fn playlist_picker(
     let start_y = ui.cursor().top();
     let field_id = ui.make_persistent_id("playlist-filter");
     let highlight_id = ui.make_persistent_id("playlist-highlight");
-    let matches_query = |playlist: &Playlist, needle: &str| {
-        needle.is_empty() || playlist.name.to_lowercase().contains(needle)
-    };
-    // The keyboard's choice among the matches, for the filter it was made
-    // under. Typing chooses the first match; Up and Down move the choice
-    // and Enter adds to it. The keys are taken before the field sees them.
-    // Like the filter itself, the choice lasts while the menu is drawn.
+    // Remember the actual playlist. The library may reorder or remove
+    // entries while a menu is open, including on the frame Enter arrives.
     let frame = ui.ctx().cumulative_frame_nr();
-    let (mut highlighted, chosen_for) = ui
-        .data(|data| data.get_temp::<(u64, Option<usize>, String)>(highlight_id))
-        .filter(|(last_frame, _, _)| frame.saturating_sub(*last_frame) <= 1)
-        .map(|(_, highlighted, query)| (highlighted, query))
-        .unwrap_or_default();
-    let mut moved = false;
-    let mut enter = false;
-    if ui.memory(|memory| memory.has_focus(field_id))
-        && ui.input(|input| {
-            [egui::Key::ArrowUp, egui::Key::ArrowDown, egui::Key::Enter]
-                .iter()
-                .any(|key| input.key_pressed(*key))
-        })
-    {
-        let needle = query.trim().to_lowercase();
-        let count = app
-            .editable_playlist_entries()
-            .filter(|playlist| matches_query(playlist, &needle))
-            .count();
-        let (down, up, pressed) = ui.input_mut(|input| {
+    let previous = ui
+        .data_mut(|data| data.remove_temp::<PickerChoice>(highlight_id))
+        .filter(|choice| frame.saturating_sub(choice.frame) <= 1);
+    let mut choice = previous.unwrap_or_default();
+    let (down, up, enter) = if ui.memory(|memory| memory.has_focus(field_id)) {
+        ui.input_mut(|input| {
             (
                 input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
                 input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-                highlighted.is_some_and(|index| index < count)
+                choice.playlist.is_some()
                     && input.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
             )
-        });
-        enter = pressed;
-        if count > 0 && down + up > 0 {
-            moved = true;
-            let last = count - 1;
-            let mut index = highlighted.map(|index| index.min(last));
-            for _ in 0..down {
-                index = Some(index.map_or(0, |index| (index + 1).min(last)));
-            }
-            for _ in 0..up {
-                index = Some(index.map_or(last, |index| index.saturating_sub(1)));
-            }
-            highlighted = index;
-        }
-    }
+        })
+    } else {
+        (0, 0, false)
+    };
     let field = search_field(
         ui,
         &palette,
@@ -980,9 +950,6 @@ pub(crate) fn playlist_picker(
         &gettext(locale, "Filter playlists"),
         width,
     );
-    if *query != chosen_for {
-        highlighted = (!query.trim().is_empty()).then_some(0);
-    }
     ui.add_space(4.0);
     if picker_item(
         ui,
@@ -1006,11 +973,41 @@ pub(crate) fn playlist_picker(
     // owned strings when an action leaves the picker.
     let matches: Vec<_> = app
         .editable_playlist_entries()
-        .filter(|playlist| matches_query(playlist, &needle))
+        .filter(|playlist| needle.is_empty() || playlist.name.to_lowercase().contains(&needle))
         .collect();
-    highlighted = highlighted.filter(|index| *index < matches.len());
-    ui.data_mut(|data| data.insert_temp(highlight_id, (frame, highlighted, query.clone())));
-    let mut selected = highlighted.filter(|_| enter);
+    let edited = *query != choice.query;
+    let mut highlighted = if edited {
+        crate::autoscroll::reset(ui, "filtered-playlists");
+        (!needle.is_empty() && !matches.is_empty()).then_some(0)
+    } else {
+        choice
+            .playlist
+            .as_ref()
+            .and_then(|id| matches.iter().position(|playlist| &playlist.id == id))
+    };
+    let moved = !edited && (down > 0 || up > 0);
+    if moved && let Some(last) = matches.len().checked_sub(1) {
+        for _ in 0..down {
+            highlighted = Some(highlighted.map_or(0, |index| (index + 1).min(last)));
+        }
+        for _ in 0..up {
+            highlighted = Some(highlighted.map_or(last, |index| index.saturating_sub(1)));
+        }
+    }
+    let reveal = moved || (highlighted.is_some() && choice.index != highlighted);
+    choice.index = highlighted;
+    choice.frame = frame;
+    choice.query.clone_from(query);
+    if let Some(index) = highlighted {
+        choice
+            .playlist
+            .get_or_insert_default()
+            .clone_from(&matches[index].id);
+    } else {
+        choice.playlist = None;
+    }
+    ui.data_mut(|data| data.insert_temp(highlight_id, choice));
+    let mut selected = highlighted.filter(|_| enter && !edited);
     let liked_row = |ui: &mut Ui, checks: &mut PlaylistChecks| {
         let (_, clicked) = picker_row(
             ui,
@@ -1082,7 +1079,7 @@ pub(crate) fn playlist_picker(
                         chosen,
                         checks.as_deref().map(|checks| checks.mark(&playlist.id)),
                     );
-                    if chosen && moved {
+                    if chosen && reveal {
                         row.scroll_to_me(None);
                     }
                     if clicked {
@@ -1108,6 +1105,14 @@ pub(crate) fn playlist_picker(
         }
     }
     field
+}
+
+#[derive(Clone, Default)]
+struct PickerChoice {
+    frame: u64,
+    query: String,
+    playlist: Option<String>,
+    index: Option<usize>,
 }
 
 const PICKER_ROW_HEIGHT: f32 = 36.0;

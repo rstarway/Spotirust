@@ -8746,6 +8746,42 @@ mod tests {
         // #then the choice starts again at the first match
         assert_eq!(added(&app).as_deref(), Some("owls"));
 
+        // A refresh can change the order between a keystroke and Enter.
+        app.actions.clear();
+        let mut query = String::new();
+        draw(&mut app, &mut query, true, vec![]);
+        draw(
+            &mut app,
+            &mut query,
+            false,
+            vec![egui::Event::Text("night".into())],
+        );
+        draw(&mut app, &mut query, false, key(egui::Key::ArrowDown));
+        app.library.playlists.get_mut().unwrap().swap(0, 2);
+        draw(&mut app, &mut query, false, key(egui::Key::Enter));
+        assert_eq!(
+            added(&app).as_deref(),
+            Some("walk"),
+            "keep the chosen playlist after a reorder"
+        );
+
+        // A different playlist taking the same position is not a substitute.
+        app.actions.clear();
+        let mut query = String::new();
+        draw(&mut app, &mut query, true, vec![]);
+        draw(
+            &mut app,
+            &mut query,
+            false,
+            vec![egui::Event::Text("night".into())],
+        );
+        app.library.playlists.get_mut().unwrap().remove(0);
+        draw(&mut app, &mut query, false, key(egui::Key::Enter));
+        assert_eq!(added(&app), None, "a removed playlist cancels the choice");
+        draw(&mut app, &mut query, true, key(egui::Key::ArrowDown));
+        draw(&mut app, &mut query, false, key(egui::Key::Enter));
+        assert_eq!(added(&app).as_deref(), Some("drive"));
+
         // #when Enter is pressed with nothing typed
         app.actions.clear();
         let mut query = String::new();
