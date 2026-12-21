@@ -5352,14 +5352,34 @@ mod tests {
             app.actions.as_slice(),
             [Action::ToggleLyricsPanel]
         ));
-        if let Loadable::Loaded(Some(lyrics)) = &mut app.lyrics {
-            lyrics.synced = false;
+        // A held click must not switch between opening the panel and seeking.
+        let point = sidebar_text(&painted, "Next line").center();
+        for synced in [false, true] {
+            let mut events = pointer_click(point, egui::PointerButton::Primary);
+            let release = events.pop().unwrap();
+            app.actions.clear();
+            view_frame(&ctx, &mut app, events, side_panel);
+            app.lyrics.get_mut().unwrap().as_mut().unwrap().synced = synced;
+            let updated = view_frame(&ctx, &mut app, vec![release], side_panel);
+            assert!(sidebar_text(&updated, "Next line").contains(point));
+            assert!(
+                app.actions.is_empty(),
+                "changed click action: {:?}",
+                app.actions
+            );
+            click_line(&mut app, "Next line");
+            if synced {
+                assert!(matches!(
+                    app.actions.as_slice(),
+                    [Action::SeekTrack { at: 90_000, .. }]
+                ));
+            } else {
+                assert!(matches!(
+                    app.actions.as_slice(),
+                    [Action::ToggleLyricsPanel]
+                ));
+            }
         }
-        click_line(&mut app, "Next line");
-        assert!(matches!(
-            app.actions.as_slice(),
-            [Action::ToggleLyricsPanel]
-        ));
         app.lyrics_uri = Some("spotify:track:previous".into());
         click_line(&mut app, "Next line");
         assert!(

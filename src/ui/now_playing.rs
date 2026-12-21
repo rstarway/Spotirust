@@ -709,10 +709,10 @@ fn lyrics_preview_card(
                             Some(crate::bidi::ELLIPSIS),
                         );
                         remaining = remaining.saturating_sub(galley.rows.len());
-                        // The visible slot can advance to the following lyric
-                        // between pointer-down and pointer-up.
+                        // A held click belongs to one line and one action. Updated
+                        // timing or duration can turn a seek into an expand or vice versa.
                         let resp = ui
-                            .push_id((index, line.at_ms), |ui| {
+                            .push_id((index, line.at_ms, timestamp.is_some()), |ui| {
                                 ui.add(
                                     egui::Label::new(galley)
                                         .selectable(false)
