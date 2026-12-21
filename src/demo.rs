@@ -3073,6 +3073,52 @@ mod tests {
     }
 
     #[test]
+    fn pasted_link_labels_follow_the_active_language_in_search_and_the_palette() {
+        use crate::i18n::{LOCALES, Locale, gettext};
+        use egui::accesskit::Role;
+        let (ctx, mut app) = accessible_app("translated-pasted-link");
+        app.backend.set_offline(true);
+        let link = "spotify:playlist:AbC123";
+        app.locale = Locale::German;
+        app.search.query = link.into();
+        let text = search_frame(&ctx, &mut app, vec![]);
+        assert!(text.iter().any(|(s, _)| s == "Spotify-Link öffnen"));
+        for &locale in LOCALES {
+            app.locale = locale;
+            app.search.query = format!("{link} spotify:album:Other");
+            let text = search_frame(&ctx, &mut app, vec![]);
+            let hint = gettext(locale, "Paste one Spotify link at a time");
+            assert!(text.iter().any(|(s, _)| s == &hint), "{}", locale.tag());
+        }
+        app.open(Page::Home);
+        accessible_frame(&ctx, &mut app, vec![]);
+        crate::ui::palette::toggle(&ctx);
+        accessible_frame(&ctx, &mut app, vec![]);
+        for &locale in LOCALES {
+            app.locale = locale;
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            for command in ["Play / Pause", "Next track", "Clear RAM cache"] {
+                accessible_node(&tree, &gettext(locale, command), Role::Button);
+            }
+        }
+        accessible_frame(&ctx, &mut app, vec![egui::Event::Paste(link.into())]);
+        for &locale in LOCALES {
+            app.locale = locale;
+            let tree = accessible_frame(&ctx, &mut app, vec![]);
+            let title = gettext(locale, "Open Spotify link");
+            accessible_node(&tree, &title, Role::Button);
+        }
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![keyboard(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        accessible_frame(&ctx, &mut app, vec![]);
+        assert_eq!(app.page(), &Page::Playlist("AbC123".into()));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn palette_opens_a_pasted_playlist_without_playing() {
         let (ctx, mut app) = accessible_app("palette-link");
         app.backend.set_offline(true);

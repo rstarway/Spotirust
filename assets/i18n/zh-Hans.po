@@ -16,6 +16,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr "打开 Spotify 链接"
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr "正在打开 Spotify 链接…"
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr "每次请只粘贴一个 Spotify 链接"
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr "粘贴 Spotify 链接或搜索音乐和命令…"
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr "页面"
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr "面板"
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr "播放"
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr "播放 / 暂停"
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr "下一首"
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr "清除内存缓存"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "无法清除部分缓存。请检查文件夹权限，并关闭其他正在运行的 Spotirust 实例。"

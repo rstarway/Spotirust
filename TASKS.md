@@ -102,6 +102,7 @@ Repeat these checks on the release candidate.
 - [x] Synchronize the template and all 16 translation catalogs for Browse, Now Playing, library controls, lyrics and frame rate settings.
 - [x] Check Settings in both themes and all 17 languages from 240 to 3840 logical points. Wrap the equalizer and preset controls and account for icons when positioning the theme buttons.
 - [x] Skip the MilkDrop preset scan, controls and shortcuts when the plug-in is not built.
+- [x] Translate link handling and command search in all 17 languages. Verify that changing language keeps a pasted playlist ID intact.
 - [x] Keep the command palette and keyboard selection inside the window from 304×208 to 3840×2160 logical points. Check repeated arrow keys, backdrop dismissal, sign-out and Escape over full-screen lyrics.
 - [x] Constrain filter overflow shading to the chip row. Compare narrow Search in light Russian and dark English at 1024×700 and verify loaded artwork after the initial frame.
 - [x] Center the main column at 3840×2160, align Home shortcuts with eight shelf cards and keep Settings within a single group width. Compare six screens at 1024×700, 1920×1080 and 3840×2160. Exercise Search, Settings and Home at 100–250% app zoom.

@@ -17,6 +17,46 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n == 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 && "
 "(n % 100 < 12 || n % 100 > 14) ? 1 : 2);\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr "Otwórz link Spotify"
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr "Otwieranie linku Spotify…"
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr "Wklejaj po jednym linku Spotify"
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr "Wklej link Spotify lub wyszukaj muzykę i polecenia…"
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr "Strona"
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr "Panel"
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr "Odtwarzanie"
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr "Odtwórz / Wstrzymaj"
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr "Następny utwór"
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr "Wyczyść pamięć podręczną RAM"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Nie udało się usunąć części danych z pamięci podręcznej. Sprawdź uprawnienia do folderów i zamknij pozostałe wystąpienia Spotirust."

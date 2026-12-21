@@ -17,6 +17,46 @@ msgstr ""
 "Plural-Forms: nplurals=3; plural=(n % 10 == 1 && n % 100 != 11 ? 0 : n % 10 "
 ">= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2);\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr "Відкрити посилання Spotify"
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr "Відкриваємо посилання Spotify…"
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr "Вставляй по одному посиланню Spotify"
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr "Встав посилання Spotify або знайди музику й команди…"
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr "Розділ"
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr "Панель"
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr "Відтворення"
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr "Відтворити / Пауза"
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr "Наступний трек"
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr "Очистити кеш оперативної пам’яті"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Не вдалося очистити частину кешу. Перевір права доступу до папок і закрий інші копії Spotirust."

@@ -5,7 +5,7 @@ use std::hash::{Hash, Hasher};
 use egui::{Color32, CornerRadius, Frame, Key, Margin, Rect, Sense, Stroke, Vec2, pos2, vec2};
 
 use crate::app::App;
-use crate::i18n::gettext;
+use crate::i18n::{Locale, gettext};
 use crate::model::{Action, Page};
 use crate::theme::{self, Icon};
 
@@ -129,16 +129,11 @@ fn rank(items: &mut Vec<PaletteItem>, score: i32, make: impl FnOnce() -> Palette
     }
 }
 
-fn link_item(query: &str, ru: bool) -> Option<PaletteItem> {
+fn link_item(query: &str, locale: Locale) -> Option<PaletteItem> {
     let uri = crate::link::pasted_target(query)?;
     Some(PaletteItem {
         icon: Icon::Search,
-        title: if ru {
-            "Открыть ссылку Spotify"
-        } else {
-            "Open Spotify link"
-        }
-        .into(),
+        title: gettext(locale, "Open Spotify link").into_owned(),
         subtitle: "Enter".into(),
         target: PaletteTarget::Action(Action::OpenLink(uri)),
         score: i32::MAX,
@@ -148,7 +143,6 @@ fn link_item(query: &str, ru: bool) -> Option<PaletteItem> {
 impl PaletteState {
     fn refresh(&mut self, app: &App) {
         let locale = app.locale;
-        let is_ru = locale.tag().starts_with("ru");
         let query = self.query.trim();
         let mut signature = std::collections::hash_map::DefaultHasher::new();
         // Keep the original case for pasted Spotify IDs.
@@ -163,7 +157,7 @@ impl PaletteState {
             self.stamp = None;
             return;
         }
-        let link = link_item(query, is_ru);
+        let link = link_item(query, locale);
         let limit = if link.is_some() {
             0
         } else if query.is_empty() {
@@ -198,73 +192,61 @@ impl PaletteState {
             return;
         }
         let needle = query.to_lowercase();
-        let page_sub = if is_ru { "Раздел" } else { "Page" };
-        let panel_sub = if is_ru { "Панель" } else { "Panel" };
-        let playback_sub = if is_ru { "Плеер" } else { "Playback" };
+        let page_sub = gettext(locale, "Page");
+        let panel_sub = gettext(locale, "Panel");
+        let playback_sub = gettext(locale, "Playback");
         let quick = [
             (
                 Icon::House,
                 gettext(locale, "Home").into_owned(),
-                page_sub,
+                page_sub.as_ref(),
                 PaletteTarget::Open(Page::Home),
             ),
             (
                 Icon::Play,
-                if is_ru {
-                    "Воспроизвести / Пауза".into()
-                } else {
-                    "Play / Pause".into()
-                },
-                playback_sub,
+                gettext(locale, "Play / Pause").into_owned(),
+                playback_sub.as_ref(),
                 PaletteTarget::Action(Action::TogglePlay),
             ),
             (
                 Icon::SkipForward,
-                if is_ru {
-                    "Следующий трек".into()
-                } else {
-                    "Next track".into()
-                },
-                playback_sub,
+                gettext(locale, "Next track").into_owned(),
+                playback_sub.as_ref(),
                 PaletteTarget::Action(Action::Next),
             ),
             (
                 Icon::HeartFilled,
                 gettext(locale, "Liked Songs").into_owned(),
-                page_sub,
+                page_sub.as_ref(),
                 PaletteTarget::Open(Page::LikedSongs),
             ),
             (
                 Icon::Mic,
                 gettext(locale, "Lyrics").into_owned(),
-                panel_sub,
+                panel_sub.as_ref(),
                 PaletteTarget::Action(Action::ToggleLyricsPanel),
             ),
             (
                 Icon::ListVideo,
                 gettext(locale, "Queue").into_owned(),
-                panel_sub,
+                panel_sub.as_ref(),
                 PaletteTarget::Action(Action::ToggleQueuePanel),
             ),
             (
                 Icon::Disc,
                 gettext(locale, "Now playing").into_owned(),
-                panel_sub,
+                panel_sub.as_ref(),
                 PaletteTarget::Action(Action::ToggleNowPlayingPanel),
             ),
             (
                 Icon::Settings,
                 gettext(locale, "Settings").into_owned(),
-                page_sub,
+                page_sub.as_ref(),
                 PaletteTarget::Open(Page::Settings),
             ),
             (
                 Icon::Trash,
-                if is_ru {
-                    "Очистить кэш ОЗУ".into()
-                } else {
-                    "Clear RAM cache".into()
-                },
+                gettext(locale, "Clear RAM cache").into_owned(),
                 "Spotirust",
                 PaletteTarget::ClearRam,
             ),
@@ -437,7 +419,6 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         )
     });
     let palette = app.palette;
-    let is_ru = app.locale.tag().starts_with("ru");
     let screen = ctx.content_rect();
     let width = (screen.width() - 24.0).clamp(1.0, 540.0);
     let top = (screen.height() * 0.14).min((screen.height() - 402.0).max(8.0));
@@ -461,18 +442,17 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .frame(frame)
         .show(ctx, |ui| {
             ui.set_width((width - frame.total_margin().sum().x).max(1.0));
-            let hint = if is_ru {
-                "Вставь ссылку Spotify или найди музыку и команды…"
-            } else {
-                "Paste a Spotify link or find music and commands…"
-            };
+            let hint = gettext(
+                app.locale,
+                "Paste a Spotify link or find music and commands…",
+            );
             let edited = ui
                 .horizontal(|ui| {
                     theme::icon(ui, Icon::Search, 18.0, palette.secondary);
                     let resp = ui.add(
                         egui::TextEdit::singleline(&mut state.query)
                             .id(input_id())
-                            .hint_text(egui::RichText::new(hint).color(palette.dim))
+                            .hint_text(egui::RichText::new(hint.as_ref()).color(palette.dim))
                             .font(theme::regular(15.0))
                             .text_color(palette.text)
                             .frame(Frame::NONE)
@@ -514,11 +494,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 if state.items.is_empty() {
                     ui.add_space(12.0);
                     let empty = if crate::link::multiple_pasted_links(&state.query) {
-                        super::search::single_link_hint(is_ru)
-                    } else if is_ru {
-                        "Ничего не найдено"
+                        gettext(app.locale, "Paste one Spotify link at a time")
                     } else {
-                        "No matches"
+                        gettext(app.locale, "No matches.")
                     };
                     theme::text(ui, empty, theme::regular(13.5), palette.secondary);
                     ui.add_space(12.0);
@@ -564,16 +542,22 @@ mod tests {
             "<https://open.spotify.com/playlist/AbC123>",
             "[Mix](https://open.spotify.com/playlist/AbC123?si=shared)",
         ] {
-            let item = link_item(input, false).unwrap();
+            let item = link_item(input, Locale::English).unwrap();
             assert!(
                 matches!(item.target, PaletteTarget::Action(Action::OpenLink(uri)) if uri == "spotify:playlist:AbC123")
             );
         }
-        let short = link_item("https://spotify.link/AbC123?si=shared", true).unwrap();
+        let short = link_item("https://spotify.link/AbC123?si=shared", Locale::Russian).unwrap();
         assert!(
             matches!(short.target, PaletteTarget::Action(Action::OpenLink(uri)) if uri == "https://spotify.link/AbC123")
         );
-        assert!(link_item("https://open.spotify.com.example.org/playlist/abc", true).is_none());
-        assert!(link_item("my playlist", true).is_none());
+        assert!(
+            link_item(
+                "https://open.spotify.com.example.org/playlist/abc",
+                Locale::Russian
+            )
+            .is_none()
+        );
+        assert!(link_item("my playlist", Locale::Russian).is_none());
     }
 }

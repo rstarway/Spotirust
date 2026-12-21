@@ -16,6 +16,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr "Spotifyリンクを開く"
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr "Spotifyリンクを開いています…"
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr "Spotifyリンクは1つずつ貼り付けてください"
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr "Spotifyリンクを貼り付けるか、音楽やコマンドを検索…"
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr "ページ"
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr "パネル"
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr "再生"
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr "再生 / 一時停止"
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr "次の曲"
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr "メモリ内のキャッシュを削除"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "キャッシュの一部を削除できませんでした。フォルダーのアクセス許可を確認し、他の Spotirust を閉じてください。"

@@ -384,7 +384,7 @@ For a visual check, use a paused interactive demo in an isolated Windows test pr
 11. Resize Settings with the theme picker and equalizer visible. Verify that every band remains reachable and the preset name and Save button wrap separately. In a build without MilkDrop, check that its controls and shortcuts are absent. Ctrl+K should still open the command palette.
 12. Open Ctrl+K above full-screen lyrics. Escape should dismiss only the palette. Reopen it and hold Down, then paste a playlist link. The first result should stay visible. Click outside to dismiss it and confirm that Ctrl+K starts with an empty query.
 
-The palette checks use the egui accessibility tree and synthetic input at five sizes, from 304×208 to 3840×2160 logical points. They cover both languages and both default themes. The offline renderer probe below measures the top-left menu separately. It does not open the command palette.
+The palette checks use the egui accessibility tree and synthetic input at five sizes, from 304×208 to 3840×2160 logical points. The size checks cover English and Russian in both default themes. The separate `pasted_link_labels_follow_the_active_language_in_search_and_the_palette` test switches through all 17 languages. It checks the multiple-link hint in Search and the playback, cache and link actions in Ctrl+K, then opens the original mixed-case playlist ID. The offline renderer probe below measures the top-left menu separately. It does not open the command palette.
 
 ## Menu and idle redraws
 

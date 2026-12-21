@@ -16,6 +16,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr "Spotify-Link öffnen"
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr "Spotify-Link wird geöffnet…"
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr "Füge nur einen Spotify-Link auf einmal ein"
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr "Spotify-Link einfügen oder Musik und Befehle suchen…"
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr "Seite"
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr "Bereich"
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr "Wiedergabe"
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr "Wiedergabe / Pause"
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr "Nächster Titel"
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr "RAM-Cache leeren"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Einige Cache-Daten konnten nicht gelöscht werden. Prüfe die Ordnerberechtigungen und schließe andere Spotirust-Instanzen."

@@ -12,22 +12,10 @@ use crate::theme::{self, Icon};
 
 use super::widgets::{self, TrackRow};
 
-pub(super) fn single_link_hint(ru: bool) -> &'static str {
-    if ru {
-        "Вставь одну ссылку Spotify за раз"
-    } else {
-        "Paste one Spotify link at a time"
-    }
-}
-
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     if app.pending_spotify_link().is_some() {
-        let status = if app.locale == crate::i18n::Locale::Russian {
-            "Открываем ссылку Spotify…"
-        } else {
-            "Opening Spotify link…"
-        };
+        let status = gettext(app.locale, "Opening Spotify link…");
         ui.add_space(12.0);
         ui.label(egui::RichText::new(status).color(palette.secondary));
         ui.add_space(8.0);
@@ -41,7 +29,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let query = app.search.query.trim();
     if query != app.search.committed && crate::link::multiple_pasted_links(query) {
         ui.add_space(12.0);
-        let hint = single_link_hint(app.locale == crate::i18n::Locale::Russian);
+        let hint = gettext(app.locale, "Paste one Spotify link at a time");
         ui.label(egui::RichText::new(hint).color(palette.secondary));
         return;
     }
@@ -49,13 +37,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && query.contains([':', '/'])
         && crate::link::pasted_target(query).is_some()
     {
-        let label = if app.locale == crate::i18n::Locale::Russian {
-            "Открыть ссылку Spotify"
-        } else {
-            "Open Spotify link"
-        };
+        let label = gettext(app.locale, "Open Spotify link");
         ui.add_space(12.0);
-        if theme::pill_button(ui, &palette, label, true).clicked() {
+        if theme::pill_button(ui, &palette, &label, true).clicked() {
             // Use the same submission path as Enter, including short links.
             app.actions.push(Action::Search(app.search.query.clone()));
         }

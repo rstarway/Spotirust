@@ -19,6 +19,46 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Open Spotify link"
+msgstr ""
+
+#: src/ui/search.rs
+msgid "Opening Spotify link…"
+msgstr ""
+
+#: src/ui/palette.rs src/ui/search.rs
+msgid "Paste one Spotify link at a time"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Paste a Spotify link or find music and commands…"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Page"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Panel"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Playback"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Play / Pause"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Next track"
+msgstr ""
+
+#: src/ui/palette.rs
+msgid "Clear RAM cache"
+msgstr ""
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr ""
