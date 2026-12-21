@@ -330,12 +330,20 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                     super::widgets::menu_separator(menu, &palette);
                 }
                 if let Some(ram) = working_set(ui.ctx()) {
-                    let ram_label = if locale == crate::i18n::Locale::Russian {
-                        format!("Очистить кэш · ОЗУ {ram:.0} МиБ")
-                    } else {
-                        format!("Clear cache · RAM {ram:.0} MiB")
-                    };
-                    if super::widgets::menu_item(menu, &palette, Some(Icon::Trash), &ram_label) {
+                    // Fastframe derives focus identity from the label. Keep the
+                    // changing working set in the trailing hint instead.
+                    let label = gettext(locale, "Clear cache");
+                    let usage =
+                        gettext(locale, "RAM {size} MiB").replace("{size}", &format!("{ram:.0}"));
+                    if menu
+                        .add(
+                            fastframe_ui::MenuItem::new(label.as_ref())
+                                .icon(Icon::Trash.image(palette.secondary, 16.0))
+                                .accessibility_label(format!("{label} · {usage}"))
+                                .shortcut_text(usage),
+                        )
+                        .clicked()
+                    {
                         app.trim_memory_caches(true);
                     }
                     super::widgets::menu_separator(menu, &palette);
@@ -344,12 +352,13 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                     menu,
                     &palette,
                     Some(Icon::Search),
-                    if locale.tag().starts_with("ru") {
-                        "Команды (Ctrl+K)"
-                    } else {
-                        "Command Palette (Ctrl+K)"
-                    },
+                    &gettext(locale, "Command Palette (Ctrl+K)"),
                 ) {
+                    // The palette is drawn later in this pass. Enter belongs to
+                    // the menu item, not the first command in the new palette.
+                    ui.input_mut(|input| {
+                        input.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
                     super::palette::toggle(ui.ctx());
                 }
                 if overflow {
@@ -370,16 +379,14 @@ fn show(app: &mut App, ui: &mut egui::Ui, mode: Header, caption_width: f32) -> b
                         app.actions.push(Action::Open(Page::NewReleases));
                     }
                 }
-                let local_label = match (
-                    locale.tag().starts_with("ru"),
-                    app.backend.local_output_only,
-                ) {
-                    (true, true) => "До выхода · только ПК ✓",
-                    (true, false) => "До выхода · только ПК",
-                    (false, true) => "Local only until exit ✓",
-                    (false, false) => "Local only until exit",
-                };
-                if super::widgets::menu_item(menu, &palette, Some(Icon::Speaker), local_label) {
+                if menu
+                    .add(
+                        fastframe_ui::MenuItem::new(gettext(locale, "Local only until exit"))
+                            .icon(Icon::Speaker.image(palette.secondary, 16.0))
+                            .checked(app.backend.local_output_only),
+                    )
+                    .clicked()
+                {
                     app.actions.push(Action::ToggleLocalOutputOnly);
                 }
                 super::widgets::menu_separator(menu, &palette);

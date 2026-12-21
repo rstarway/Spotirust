@@ -398,12 +398,14 @@ The palette checks use the egui accessibility tree and synthetic input at five s
 
 These headless tests use generated input and a paused demo. They do not move the Windows pointer or require a Spotify account.
 
+The application menu tests check labels in all 17 languages. In a 304 × 208 viewport, **End** scrolls the last item into view. Moving back up and toggling local playback leaves the check mark set on reopening. Another test changes the memory reading from 99 to 100 MiB while the cache row has focus. Pressing **Down** and **Enter** should open the command palette and keep the current page until a second **Enter**.
+
 ```powershell
 cargo test --locked --no-default-features --lib ui::app_menu::tests
 cargo test --locked --no-default-features --lib ui::card_menu::tests
 cargo test --locked --no-default-features --lib artist_view::tests
 cargo test --locked --no-default-features --lib relative_date::tests
-cargo test --locked --no-default-features --lib ellipsis_menu_stays_open
+cargo test --locked --no-default-features --lib -- application_menu_ ellipsis_menu_stays_open
 cargo test --locked --no-default-features --features demo-memory --lib menu_probe_records_two_visible_outputs
 ```
 

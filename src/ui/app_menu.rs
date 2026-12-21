@@ -8,9 +8,9 @@ use fastframe_ui::{Menu, MenuUi, PopoverPlacement};
 /// accepted it. A denied discard or an unrelated request still needs a UI.
 pub(super) fn show(trigger: &Response, contents: impl FnOnce(&mut MenuUi<'_>)) -> bool {
     let already_discarded = trigger.ctx.will_discard();
-    // Reserve room for the Windows link status before the worker replies.
     let shown = Menu::new()
         .width(260.0)
+        .checks_on_right()
         .placement(PopoverPlacement::BottomStart)
         .show(trigger, contents)
         .is_some();

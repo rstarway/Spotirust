@@ -56,6 +56,22 @@ msgstr "Sonraki parça"
 msgid "Clear RAM cache"
 msgstr "RAM önbelleğini temizle"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Önbelleği temizle"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Komutlar (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Çıkana kadar yalnızca bu cihaz"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Önbelleğin bir kısmı temizlenemedi. Klasör izinlerini kontrol et ve diğer Spotirust örneklerini kapat."

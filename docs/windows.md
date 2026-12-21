@@ -5,7 +5,7 @@
 - **Installer** installs Spotirust for the current Windows user. It leaves the existing player and startup settings alone unless you choose otherwise.
 - **Portable ZIP** runs from the extracted folder. The installed and extracted copies share the same user profile and running instance. Restore any links registered from the ZIP before moving or deleting its folder.
 
-Use **Ctrl+K** to find a command, playlist or artist. **Ctrl+M** toggles the floating player. To keep playback on this PC for the current session, open **•••** and enable the local playback restriction.
+Use **Ctrl+K** to find a command, playlist or artist. From the **•••** menu, press **Enter** on **Command Palette** to open the list. Press **Enter** again to run the selected command. **Ctrl+M** toggles the floating player. To keep playback on this PC for the current session, open **•••** and enable the local playback restriction.
 
 ### Updates
 

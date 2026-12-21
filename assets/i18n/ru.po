@@ -57,6 +57,22 @@ msgstr "Следующий трек"
 msgid "Clear RAM cache"
 msgstr "Очистить кэш ОЗУ"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Очистить кэш"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "ОЗУ {size} МиБ"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Команды (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "До выхода · только ПК"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Не удалось очистить часть кэша. Проверь права на папки и закрой другие копии Spotirust."

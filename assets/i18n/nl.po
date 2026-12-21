@@ -56,6 +56,22 @@ msgstr "Volgend nummer"
 msgid "Clear RAM cache"
 msgstr "RAM-cache wissen"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Cache wissen"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Opdrachten (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Alleen lokaal tot afsluiten"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Een deel van de cache kon niet worden gewist. Controleer de mapmachtigingen en sluit andere instanties van Spotirust."

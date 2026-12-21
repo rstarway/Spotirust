@@ -56,6 +56,22 @@ msgstr "Nästa spår"
 msgid "Clear RAM cache"
 msgstr "Rensa RAM-cache"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Rensa cache"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Kommandon (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Bara lokalt tills du avslutar"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Det gick inte att rensa hela cachen. Kontrollera mappbehörigheterna och stäng andra instanser av Spotirust."

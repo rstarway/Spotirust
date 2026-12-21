@@ -2690,6 +2690,154 @@ mod tests {
         }
     }
 
+    #[test]
+    fn application_menu_translates_commands_and_keeps_keyboard_targets_visible() {
+        use crate::i18n::{LOCALES, Locale, gettext};
+        use egui::{Key, Modifiers, accesskit::Role};
+        let (ctx, mut app) = accessible_app("application-menu-navigation");
+        app.backend.set_offline(true);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(304.0, 208.0));
+        let draw = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let open = |app: &mut App| {
+            draw(app, vec![]);
+            draw(
+                app,
+                pointer_click(egui::pos2(24.0, 28.0), egui::PointerButton::Primary),
+            );
+            draw(app, vec![]);
+            draw(app, vec![])
+        };
+        app.locale = Locale::German;
+        let tree = open(&mut app);
+        accessible_node(&tree, "Befehle (Ctrl+K)", Role::MenuItem);
+        for &locale in LOCALES {
+            app.locale = locale;
+            let tree = draw(&mut app, vec![]);
+            accessible_node(
+                &tree,
+                &gettext(locale, "Command Palette (Ctrl+K)"),
+                Role::MenuItem,
+            );
+            accessible_node(
+                &tree,
+                &gettext(locale, "Local only until exit"),
+                Role::MenuItemCheckBox,
+            );
+        }
+        let press = |app: &mut App, key| {
+            draw(app, vec![keyboard(key, Modifiers::NONE)]);
+            draw(app, vec![])
+        };
+        press(&mut app, Key::End);
+        for _ in 0..15 {
+            draw(&mut app, vec![]);
+        }
+        let tree = draw(&mut app, vec![]);
+        let quit = accessible_node(&tree, &gettext(app.locale, "Quit"), Role::MenuItem);
+        assert_eq!(tree.focus, quit);
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == quit)
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        assert!(
+            bounds.y0 >= 0.0 && bounds.y1 <= screen.bottom() as f64 + 0.5,
+            "{bounds:?}"
+        );
+        for _ in 0..4 {
+            press(&mut app, Key::ArrowUp);
+        }
+        let tree = draw(&mut app, vec![]);
+        let local = gettext(app.locale, "Local only until exit");
+        let target = accessible_node(&tree, &local, Role::MenuItemCheckBox);
+        assert_eq!(tree.focus, target);
+        assert!(!app.backend.local_output_only);
+        press(&mut app, Key::Enter);
+        assert!(app.backend.local_output_only);
+        let tree = open(&mut app);
+        let target = accessible_node(&tree, &local, Role::MenuItemCheckBox);
+        assert_eq!(
+            tree.nodes
+                .iter()
+                .find(|(id, _)| *id == target)
+                .unwrap()
+                .1
+                .toggled(),
+            Some(egui::accesskit::Toggled::True)
+        );
+        press(&mut app, Key::Escape);
+        assert!(app.backend.local_output_only);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn application_menu_keeps_focus_when_the_memory_reading_changes() {
+        use egui::{Key, Modifiers, accesskit::Role};
+        let (ctx, mut app) = accessible_app("application-menu-ram");
+        app.backend.set_offline(true);
+        app.open(Page::Artist("art0".into()));
+        let sample = |size: f64| {
+            ctx.data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::unique("menu-working-set"),
+                    (std::time::Instant::now(), Some(size)),
+                )
+            });
+        };
+        sample(99.0);
+        accessible_frame(&ctx, &mut app, vec![]);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            pointer_click(egui::pos2(27.0, 28.0), egui::PointerButton::Primary),
+        );
+        accessible_frame(&ctx, &mut app, vec![]);
+        accessible_frame(&ctx, &mut app, vec![keyboard(Key::Home, Modifiers::NONE)]);
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let row = accessible_node(&tree, "Clear cache · RAM 99 MiB", Role::MenuItem);
+        assert_eq!(tree.focus, row);
+        sample(100.0);
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        assert_eq!(
+            accessible_node(&tree, "Clear cache · RAM 100 MiB", Role::MenuItem),
+            row
+        );
+        assert_eq!(tree.focus, row);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![keyboard(Key::ArrowDown, Modifiers::NONE)],
+        );
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        assert_eq!(
+            tree.focus,
+            accessible_node(&tree, "Command Palette (Ctrl+K)", Role::MenuItem)
+        );
+        accessible_frame(&ctx, &mut app, vec![keyboard(Key::Enter, Modifiers::NONE)]);
+        accessible_frame(&ctx, &mut app, vec![]);
+        assert!(crate::ui::palette::is_open(&ctx));
+        assert_eq!(app.page(), &Page::Artist("art0".into()));
+        accessible_frame(&ctx, &mut app, vec![keyboard(Key::Enter, Modifiers::NONE)]);
+        accessible_frame(&ctx, &mut app, vec![]);
+        assert!(!crate::ui::palette::is_open(&ctx));
+        assert_eq!(app.page(), &Page::Home);
+        app.backend.shutdown();
+    }
+
     #[cfg(windows)]
     #[test]
     fn ellipsis_menu_stays_open_across_artist_frames() {
@@ -2732,7 +2880,10 @@ mod tests {
                 "menu closed unexpectedly"
             );
             assert!(
-                text.iter().any(|(s, _)| s.contains("Clear cache · RAM")),
+                text.iter().any(|(s, _)| s == "Clear cache")
+                    && text
+                        .iter()
+                        .any(|(s, _)| s.starts_with("RAM ") && s.ends_with(" MiB")),
                 "missing working set"
             );
         }

@@ -56,6 +56,22 @@ msgstr "Siguiente canción"
 msgid "Clear RAM cache"
 msgstr "Borrar la caché de RAM"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Borrar caché"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Comandos (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Solo local hasta salir"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "No se pudo borrar parte de la caché. Revisa los permisos de las carpetas y cierra las demás instancias de Spotirust."

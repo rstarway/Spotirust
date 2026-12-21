@@ -56,6 +56,22 @@ msgstr "다음 곡"
 msgid "Clear RAM cache"
 msgstr "메모리 캐시 지우기"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "캐시 지우기"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "명령어 (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "종료할 때까지 이 기기만"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "캐시 일부를 삭제하지 못했습니다. 폴더 권한을 확인하고 실행 중인 다른 Spotirust를 종료하세요."

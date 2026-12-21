@@ -56,6 +56,22 @@ msgstr "次の曲"
 msgid "Clear RAM cache"
 msgstr "メモリ内のキャッシュを削除"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "キャッシュを削除"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "コマンド (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "終了までこの端末のみ"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "キャッシュの一部を削除できませんでした。フォルダーのアクセス許可を確認し、他の Spotirust を閉じてください。"

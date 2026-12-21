@@ -56,6 +56,22 @@ msgstr "下一首"
 msgid "Clear RAM cache"
 msgstr "清除内存缓存"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "清除缓存"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "内存 {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "命令 (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "退出前仅在本机播放"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "无法清除部分缓存。请检查文件夹权限，并关闭其他正在运行的 Spotirust 实例。"

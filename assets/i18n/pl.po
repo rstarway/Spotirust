@@ -57,6 +57,22 @@ msgstr "Następny utwór"
 msgid "Clear RAM cache"
 msgstr "Wyczyść pamięć podręczną RAM"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Wyczyść pamięć"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Polecenia (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Tylko lokalnie do zamknięcia"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Nie udało się usunąć części danych z pamięci podręcznej. Sprawdź uprawnienia do folderów i zamknij pozostałe wystąpienia Spotirust."

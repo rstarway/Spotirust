@@ -56,6 +56,22 @@ msgstr "Brano successivo"
 msgid "Clear RAM cache"
 msgstr "Svuota la cache in RAM"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Svuota cache"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "RAM {size} MiB"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Comandi (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "Solo locale fino all’uscita"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Impossibile svuotare del tutto la cache. Controlla i permessi delle cartelle e chiudi le altre istanze di Spotirust."

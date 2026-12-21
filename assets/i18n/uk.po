@@ -57,6 +57,22 @@ msgstr "Наступний трек"
 msgid "Clear RAM cache"
 msgstr "Очистити кеш оперативної пам’яті"
 
+#: src/ui/topbar.rs
+msgid "Clear cache"
+msgstr "Очистити кеш"
+
+#: src/ui/topbar.rs
+msgid "RAM {size} MiB"
+msgstr "ОЗП {size} МіБ"
+
+#: src/ui/topbar.rs
+msgid "Command Palette (Ctrl+K)"
+msgstr "Команди (Ctrl+K)"
+
+#: src/ui/topbar.rs
+msgid "Local only until exit"
+msgstr "До виходу лише на ПК"
+
 #: src/app.rs
 msgid "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust."
 msgstr "Не вдалося очистити частину кешу. Перевір права доступу до папок і закрий інші копії Spotirust."
