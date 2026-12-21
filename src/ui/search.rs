@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{Align, CornerRadius, Layout, Rect, Sense, Vec2, pos2, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, Vec2, pos2, vec2};
 
 use crate::api::models::{Artist, ArtistRef, PlayableItem, SearchResults, pick_image};
 use crate::app::App;
@@ -421,7 +421,7 @@ fn top_result(
     } else {
         232.0
     };
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+    let (_, rect, response) = widgets::card_space(ui, vec2(width, height), (uri, &page));
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), title));
     if ui.is_rect_visible(rect) {
         let hovered = ui.rect_contains_pointer(rect);
@@ -480,6 +480,7 @@ fn top_result(
             TopResultSubtitle::SongArtists(artists) => {
                 let mut child = ui.new_child(
                     egui::UiBuilder::new()
+                        .id_salt(artists.iter().fold(response.id, |id, a| id.with(&a.id)))
                         .max_rect(subtitle_rect)
                         .layout(Layout::left_to_right(Align::Center)),
                 );
@@ -501,6 +502,7 @@ fn top_result(
                 );
             }
             TopResultSubtitle::Text(subtitle) => {
+                ui.skip_ahead_auto_ids(1);
                 crate::bidi::paint_fitted_line(
                     &painter,
                     subtitle_rect,
@@ -517,13 +519,12 @@ fn top_result(
                     .max_rect(button)
                     .layout(Layout::centered_and_justified(egui::Direction::LeftToRight)),
             );
-            if theme::circle_button(
+            if theme::card_play_button(
                 &mut child,
-                Icon::PlayFilled,
+                response.id,
+                false,
                 48.0,
-                palette.accent,
-                palette.accent_hover,
-                palette.on_accent,
+                &palette,
                 &gettext(app.locale, "Play"),
             )
             .clicked()
@@ -541,7 +542,12 @@ fn top_result(
                     });
                 }
             }
+        } else {
+            ui.skip_ahead_auto_ids(1);
         }
+    } else {
+        // Keep the artist links and Play slots reserved when the card scrolls away.
+        ui.skip_ahead_auto_ids(2);
     }
     theme::focus_ring(ui, &response);
     if response.clicked() && !subtitle_clicked && page != Page::Search {
@@ -907,7 +913,7 @@ fn browse_all(app: &mut App, ui: &mut egui::Ui) {
             ui.spacing_mut().item_spacing.x = gap;
             for &(label, query, filter, [r, g, b]) in row {
                 let title = gettext(app.locale, label);
-                let (rect, response) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::click());
+                let (_, rect, response) = widgets::card_space(ui, vec2(card_w, card_h), query);
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), title.as_ref())
                 });

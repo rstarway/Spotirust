@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use egui::{CornerRadius, Rect, Sense, Vec2, pos2, vec2};
+use egui::{CornerRadius, Rect, Vec2, pos2, vec2};
 
 use crate::api::models::{
     Album, Artist, Episode, PlayHistory, PlayableItem, Playlist, Show, Track, pick_image,
@@ -346,11 +346,8 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                 else {
                     break;
                 };
-                let size = vec2(tile_width, height);
-                let (slot, bounds) = ui.allocate_space(size);
-                let mut response = ui.interact(bounds, slot.with((page, uri)), Sense::click());
-                response.set_intrinsic_size(size);
-                let rect = ui.layout().align_size_within_rect(size, bounds);
+                let (slot, rect, response) =
+                    widgets::card_space(ui, vec2(tile_width, height), (page, uri));
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name.as_str())
                 });

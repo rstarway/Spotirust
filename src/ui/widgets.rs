@@ -3092,6 +3092,19 @@ pub fn card_row_height(ui: &mut Ui) -> f32 {
     PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD
 }
 
+/// Animate the stable layout slot, but cancel pending clicks if its destination changes.
+pub(super) fn card_space(
+    ui: &mut Ui,
+    size: Vec2,
+    item: impl egui::AsIdSalt,
+) -> (egui::Id, Rect, egui::Response) {
+    let (slot, bounds) = ui.allocate_space(size);
+    let mut response = ui.interact(bounds, slot.with(item), Sense::click());
+    response.set_intrinsic_size(size);
+    let rect = ui.layout().align_size_within_rect(size, bounds);
+    (slot, rect, response)
+}
+
 /// A cover-and-title card for grids and shelves.
 pub fn card(
     ui: &mut Ui,
@@ -3141,10 +3154,7 @@ pub(super) fn sized_card(
     let height =
         PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD;
     let size = vec2(layout.width(), height);
-    let (slot, bounds) = ui.allocate_space(size);
-    let mut response = ui.interact(bounds, slot.with(item), Sense::click());
-    response.set_intrinsic_size(size);
-    let rect = ui.layout().align_size_within_rect(size, bounds);
+    let (slot, rect, response) = card_space(ui, size, item);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,

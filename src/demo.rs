@@ -10434,6 +10434,104 @@ mod tests {
     }
 
     #[test]
+    fn search_top_result_cancels_a_click_when_its_destination_changes() {
+        use egui::accesskit::Role;
+
+        let (ctx, mut app) = accessible_app("search-top-refresh");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::English;
+        let mut song = track(0);
+        song.name = "Same song".into();
+        song.artists = vec![artist_ref(0)];
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(540.0, 720.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::search::show(app, ui),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let update = |app: &mut App, song: &Track| {
+            app.search.results = Loadable::Loaded(Arc::new(SearchResults {
+                tracks: Some(page(vec![song.clone()])),
+                ..Default::default()
+            }));
+        };
+        update(&mut app, &song);
+        draw(&mut app, vec![]);
+        let tree = draw(&mut app, vec![]);
+        let card = tree
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.role() == Role::Button && node.label() == Some("Same song"))
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .unwrap();
+        let cover = egui::pos2(card.x0 as f32 + 40.0, card.y0 as f32 + 40.0);
+        let tree = draw(&mut app, vec![egui::Event::PointerMoved(cover)]);
+        let center = |label: &str, role| {
+            let b = tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == role && n.label() == Some(label))
+                .filter_map(|(_, n)| n.bounds())
+                .find(|b| b.y0 >= card.y0 && b.y1 <= card.y1 && b.x0 >= card.x0 && b.x1 <= card.x1)
+                .expect("top result child");
+            egui::pos2((b.x0 + b.x1) as f32 * 0.5, (b.y0 + b.y1) as f32 * 0.5)
+        };
+        let play = center("Play", Role::Button);
+        let artist = center(&song.artists[0].name, Role::Link);
+        for pos in [play, artist, cover] {
+            draw(&mut app, vec![egui::Event::PointerMoved(pos)]);
+            let mut press = pointer_click(pos, egui::PointerButton::Primary);
+            let release = press.pop().unwrap();
+            draw(&mut app, press);
+            if pos == play {
+                song.id = Some("newtrack".into());
+                song.uri = "spotify:track:newtrack".into();
+            } else if pos == artist {
+                song.artists[0].id = Some("newartist".into());
+                song.artists[0].uri = Some("spotify:artist:newartist".into());
+            } else {
+                let album = song.album.as_mut().unwrap();
+                album.id = "newalbum".into();
+                album.uri = "spotify:album:newalbum".into();
+            }
+            update(&mut app, &song);
+            draw(&mut app, vec![release]);
+            assert!(
+                app.actions.is_empty(),
+                "replacement at {pos:?}: {:?}",
+                app.actions
+            );
+            draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+            if pos == play {
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::PlayUris {uris,index:0}] if uris.as_slice() == [song.uri.as_str()])
+                );
+            } else if pos == artist {
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "newartist")
+                );
+            } else {
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::Open(Page::Album(id))] if id=="newalbum")
+                );
+            }
+        }
+    }
+
+    #[test]
     fn narrow_search_top_result_keeps_artist_link_clear_of_play() {
         use egui::accesskit::Role;
         let (ctx, mut app) = accessible_app("search-top-hit");
