@@ -470,7 +470,7 @@ pub struct Actions<'a> {
 
 /// Both collection buttons must use the exact same sorted/filtered view.
 /// A pass number prevents reusing an intent after navigation or a failed load.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct HeaderPlay {
     pub pass: u64,
     pub uri: String,
@@ -569,12 +569,14 @@ fn actions_row_inner(
                     offset_index: None,
                 })
             };
-            let header = HeaderPlay {
-                pass: ui.ctx().cumulative_pass_nr(),
-                uri: uri.clone(),
-                action: action.clone(),
-            };
-            ui.data_mut(|d| d.insert_temp(header_id(), header));
+            if ui.is_enabled() {
+                let header = HeaderPlay {
+                    pass: ui.ctx().cumulative_pass_nr(),
+                    uri: uri.clone(),
+                    action: action.clone(),
+                };
+                ui.data_mut(|d| d.insert_temp(header_id(), header));
+            }
             let icon = if now_playing_here {
                 Icon::PauseFilled
             } else {
@@ -5193,6 +5195,104 @@ mod tests {
             |ui| super::super::central(app, ui),
         );
         frame.textures_delta.clear();
+    }
+
+    #[test]
+    fn sticky_header_releases_filtered_playback_with_the_table() {
+        for offset in [0.0, 500.0] {
+            let mut app = finite_playlist_app();
+            let page = Page::Playlist("finite".into());
+            app.page_scroll.visit(&page, false);
+            app.page_scroll.record(offset);
+            app.page_scroll.visit(&Page::Home, false);
+            app.open(page.clone());
+            app.playlist_pages.get_mut("finite").unwrap().filter = "nested".into();
+            app.network_reachable = true;
+            let ctx = collection_window(&app);
+            draw_collection(&ctx, &mut app);
+            draw_collection(&ctx, &mut app);
+            assert!((app.page_scroll.offset() - offset).abs() < 1.0);
+            let view = app.table_rows[&page].view.as_ref().unwrap();
+            let uris = view.view_uris.as_ref().unwrap();
+            assert_eq!(uris.len(), 50);
+            let playback = Arc::downgrade(uris);
+            app.table_rows.clear();
+            assert!(
+                playback.upgrade().is_none(),
+                "retained playlist at offset {offset}"
+            );
+            drop(ctx);
+        }
+    }
+
+    #[test]
+    fn sticky_header_plays_the_filtered_order_only_while_enabled() {
+        let mut app = finite_playlist_app();
+        app.locale = crate::i18n::Locale::English;
+        let page = Page::Playlist("finite".into());
+        app.page_scroll.visit(&page, false);
+        app.page_scroll.record(500.0);
+        app.page_scroll.visit(&Page::Home, false);
+        app.open(page);
+        app.playlist_pages.get_mut("finite").unwrap().filter = "song 1".into();
+        let ctx = collection_window(&app);
+        ctx.enable_accesskit();
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            let mut frame = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 600.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| super::super::central(app, ui),
+            );
+            frame.textures_delta.clear();
+            frame.platform_output.accesskit_update.unwrap()
+        };
+        for online in [true, false, true] {
+            app.network_reachable = online;
+            draw(&mut app, vec![]);
+            let tree = draw(&mut app, vec![]);
+            let target = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == egui::accesskit::Role::Button
+                        && n.label() == Some("Play")
+                        && n.bounds().is_some_and(|b| b.y0 >= 0.0 && b.y1 <= 60.0)
+                })
+                .expect("sticky Play button");
+            assert_eq!(target.1.is_disabled(), !online);
+            draw(
+                &mut app,
+                vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Click,
+                        target_tree: egui::accesskit::TreeId::ROOT,
+                        target_node: target.0,
+                        data: None,
+                    },
+                )],
+            );
+            let mut plays = app.actions.iter().filter_map(|a| match a {
+                Action::PlayFromRow {
+                    context: RowContext::View { uris, .. },
+                    ..
+                } => Some(uris),
+                Action::PlayContext { .. } | Action::TogglePlay => {
+                    panic!("unexpected playback command")
+                }
+                _ => None,
+            });
+            if online {
+                let uris = plays.next().expect("filtered playback");
+                assert_eq!(uris.len(), 11);
+                assert_eq!(uris[0], "spotify:track:large-1");
+                assert_eq!(uris[10], "spotify:track:large-19");
+            }
+            assert!(plays.next().is_none());
+        }
     }
 
     #[test]

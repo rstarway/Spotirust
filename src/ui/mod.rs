@@ -677,6 +677,9 @@ fn sticky_page_header(
     scrolled: f32,
     tint: Option<Color32>,
 ) {
+    // The intent may own the playback list for the entire filtered table.
+    // Consume it on this pass even when the sticky bar is still hidden.
+    let header = ui.data_mut(|d| d.remove_temp::<collection::HeaderPlay>(collection::header_id()));
     let alpha = ((scrolled - 210.0) / 60.0).clamp(0.0, 1.0);
     if alpha <= 0.01 {
         return;
@@ -776,7 +779,7 @@ fn sticky_page_header(
                 })
             }
         } else {
-            ui.data(|d| d.get_temp::<collection::HeaderPlay>(collection::header_id()))
+            header
                 .filter(|header| header.uri == uri && header.pass == pass)
                 .and_then(|header| header.action)
         };
