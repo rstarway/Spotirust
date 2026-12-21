@@ -160,6 +160,14 @@ cargo test --locked --no-default-features --lib -- play_history_follows_verified
 
 Run `cargo test --locked --no-default-features --lib sign_out_before_confirmation` to cover closing the window between the sign-out request and its confirmation. The test saves a session, signs out and submits a late search and queue update before the exit save. The queue panel preference should survive. The account ID, queue entries, resume track and search history should be absent.
 
+Exercise the account boundary in the same window with the isolated library tests.
+
+```powershell
+cargo test --locked --no-default-features --lib -- liked_filters_follow liked_filter_and_edit a_changed_verified_user switching_listeners_drops a_new_listener_drops
+```
+
+These tests cover sign-out and a direct change of verified Spotify ID. They also check a repeated identity response and a delayed response after reconnecting. In a live account switch, type a distinct filter in Liked Songs, sign out, then open Liked Songs in the second account. Verify that the field is empty, Ctrl+Z cannot bring back the previous query and the list only contains the second account's songs. Check the command palette and playlist picker for old selections.
+
 For a live test, use two test accounts in a disposable Windows profile. Record a different local play for each. Check the Recent tab and the file shown under **Settings → Storage** after each switch. Clear the second account's local history and restart. The first account should still have its own local play. Distinguish local entries from recent plays supplied by Spotify. Leave any older shared `history.json` untouched.
 
 ## Packaged first run

@@ -70,6 +70,8 @@ Signing out or switching accounts closes playlist drafts, dismisses old notifica
 
 On explicit sign-out, Spotirust stops the current lyrics lookup and clears cached lyrics, Home, library, Liked Songs and playlist pages for all accounts in this Windows profile. The next sign-in can take longer while Spotify reloads those pages. Spotirust leaves unrecognized files in the Home, library, Liked Songs and lyrics folders alone. It skips linked folders and reports incomplete cleanup. If you see that warning, close other copies of Spotirust, check folder permissions and sign out again after your next sign-in.
 
+The filter in **Liked Songs** stays with its page while you navigate back and forward. Each artist has a separate filter. Signing out or changing accounts clears those filters and the text editor's undo history. It also closes the command palette and discards any unfinished playlist selection or drag.
+
 Spotirust saves up to 12 recent searches and the Spotify account ID in local settings. It shows them only after Spotify confirms the same account. Use the × beside a search to remove it. Signing out clears the search field and the list, cancels pending typing and schedules a settings update. Switching accounts also clears the list. Older lists without an account ID are hidden and cleared when Spotify confirms the account. These changes apply to Spotirust on this PC only.
 
 Spotirust keeps up to 500 local plays per Spotify account. Signing out clears the in-memory list. The local file stays on this PC so the same account can load it again. The Recent tab also includes plays reported by Spotify.
