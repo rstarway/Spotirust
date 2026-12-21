@@ -285,7 +285,7 @@ cargo test --locked --no-default-features --lib side_panels_reserve_the_page
 cargo test --locked --no-default-features --lib player_bar_keeps_controls_separate
 cargo test --locked --no-default-features --lib player_bar_picker_keeps_done_reachable
 cargo test --locked --no-default-features --lib player_bar_drops_stale_slider_gestures
-cargo test --locked --no-default-features --lib thin_slider_responds_on_press
+cargo test --locked --no-default-features --lib -- thin_slider_ mini_seek_
 cargo test --locked --no-default-features --lib playing_episode_menus_stay_bound
 cargo test --locked --no-default-features --lib short_window_keeps_content
 cargo test --locked --no-default-features --lib now_playing_preview_only_seeks
@@ -306,7 +306,9 @@ The player bar test checks 14 widths in English and Russian in both themes. It u
 
 The playlist picker test opens a liked song's checklist at 304 × 208 logical points, resizes the window to 1280 × 800 and returns to a compact layout. It checks the filter, Liked Songs and Done bounds. English uses AccessKit actions and Russian uses simulated pointer clicks at the centre of each target. Stop playback before confirming, then restore the same song. The old selection must be gone. A switch to a podcast must also discard those changes, and Save episode must target the new episode. The separate episode menu test checks both the bottom bar and Now Playing. These tests run offline and do not cover a physical display transition or a screen reader.
 
-The slider test starts a drag at 304 × 208 logical points and switches either the track or the target device before releasing. The new destination must ignore both the release and a late AccessKit increment. A fresh click must work. During a track change on the same device, the volume drag must continue. A separate test checks that a secondary click does not start a preview. The seek control also shows elapsed and total time when focused without a pointer and responds to the right arrow. These checks inspect UI actions in an offline fixture.
+The slider test starts a drag at 304 × 208 logical points and switches either the track or the target device before releasing. The new destination must ignore both the release and a late AccessKit increment. A fresh click must work. During a track change on the same device, the volume drag must continue. A separate test checks that a secondary click does not start a preview. The seek control also shows elapsed and total time when focused without a pointer and responds to the right arrow. The mini player also ignores old seek gestures after track and device changes. These checks inspect UI actions in an offline fixture.
+
+Hold a slider at 75% and triple its width without moving the pointer. The release should keep 75%. A new click at the same coordinate should now select 25% if the left edge stayed fixed. If the bar disappears for the release, it should return without an active preview or a new playback command.
 
 The contrast test measures both active and upcoming lines on the default palettes. It checks a minimum ratio of 4.5 against five artwork tints and the background used when artwork is missing. Custom themes need their own checks.
 

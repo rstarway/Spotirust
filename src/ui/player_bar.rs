@@ -120,14 +120,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     // A seek belongs to a song on one device. Volume belongs to the
     // device and should keep working when the next song starts.
     let target_key = super::playback_target_key(app, now);
-    let seek_id = egui::Id::unique("seek-slider").with(egui::util::hash((
-        target_key,
-        now.map(|item| item.uri.as_str()),
-    )));
+    let (seek_id, changed) = super::widgets::slider_target(
+        ui,
+        egui::Id::unique("seek-slider"),
+        (target_key, now.map(|item| item.uri.as_str())),
+    );
     let adjustable = !app.soloist_waiting() && now.is_none_or(|now| now.can_set_volume);
-    let volume_id = egui::Id::unique("volume-slider").with((target_key, adjustable));
-    let changed = reset_slider(ui, "seek", seek_id, &mut app.seek_preview);
-    reset_slider(ui, "volume", volume_id, &mut app.volume_preview);
+    let (volume_id, volume_changed) = super::widgets::slider_target(
+        ui,
+        egui::Id::unique("volume-slider"),
+        (target_key, adjustable),
+    );
+    // A release can arrive while a different view hides the player bar.
+    // Drop stale times and levels before painting the first frame back.
+    let interrupted = (app.volume_preview.is_some() || app.seek_preview.is_some())
+        && ui.input(|i| !i.pointer.primary_down() && !i.pointer.primary_released());
+    if volume_changed || interrupted {
+        app.volume_preview = None;
+    }
+    if changed || interrupted {
+        app.seek_preview = None;
+    }
     if changed {
         let popup = egui::Id::unique(LIKED_POPUP_ID);
         egui::Popup::close_id(ui.ctx(), popup);
@@ -208,10 +221,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             if transport_only {
                 let (track, buttons) = compact_controls(rect, rect.center().y);
                 if app.seek_preview.take().is_some() {
-                    ui.data_mut(|data| data.remove::<f32>(seek_id));
+                    super::widgets::cancel_slider_drag(ui, seek_id);
                 }
                 if app.volume_preview.take().is_some() {
-                    ui.data_mut(|data| data.remove::<f32>(volume_id));
+                    super::widgets::cancel_slider_drag(ui, volume_id);
                 }
                 now_playing_block(app, ui, track, now, changed);
                 transport(app, ui, now, buttons);
@@ -240,27 +253,6 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
 /// Drop an obsolete drag before drawing the control for a different
 /// destination. The scoped widget id also rejects late AccessKit requests.
-fn reset_slider(
-    ui: &egui::Ui,
-    name: &'static str,
-    id: egui::Id,
-    preview: &mut Option<f32>,
-) -> bool {
-    ui.data_mut(|data| {
-        let current = egui::Id::unique(("player-bar-slider", name));
-        let previous = data.get_temp::<egui::Id>(current);
-        if previous == Some(id) {
-            return false;
-        }
-        if let Some(previous) = previous {
-            data.remove::<f32>(previous);
-        }
-        *preview = None;
-        data.insert_temp(current, id);
-        true
-    })
-}
-
 struct PlayerLayout {
     track: Rect,
     buttons: egui::Pos2,

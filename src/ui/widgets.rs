@@ -3730,6 +3730,38 @@ pub enum SliderEvent {
     Committed(f32),
 }
 
+#[derive(Clone, Copy)]
+struct SliderDrag {
+    track: Rect,
+    value: f32,
+}
+
+/// A playback gesture belongs to one target. Retire its preview and
+/// accessibility id when the song or output changes.
+pub(super) fn slider_target(
+    ui: &Ui,
+    base: egui::Id,
+    target: impl std::hash::Hash,
+) -> (egui::Id, bool) {
+    let id = base.with(egui::util::hash(target));
+    let changed = ui.data_mut(|data| {
+        let previous = data.get_temp::<egui::Id>(base);
+        if previous == Some(id) {
+            return false;
+        }
+        if let Some(previous) = previous {
+            data.remove::<SliderDrag>(previous);
+        }
+        data.insert_temp(base, id);
+        true
+    });
+    (id, changed)
+}
+
+pub(super) fn cancel_slider_drag(ui: &Ui, id: egui::Id) {
+    ui.data_mut(|data| data.remove::<SliderDrag>(id));
+}
+
 /// Whole notches the wheel turned over `response` since last asked, up
 /// being positive: fastframe-ui's, which came from here.
 pub use fastframe_ui::wheel_notches;
@@ -3760,28 +3792,38 @@ pub fn thin_slider_at(
     wheel_step: Option<f32>,
 ) -> SliderEvent {
     let response = ui.interact(rect, id, Sense::click_and_drag());
-    let dragging_value = ui.data(|data| data.get_temp::<f32>(id));
+    let mut drag = ui.data(|data| data.get_temp::<SliderDrag>(id));
+    let (pressed, down) = ui.input(|input| {
+        (
+            input.pointer.primary_pressed(),
+            input.pointer.primary_down(),
+        )
+    });
+    let released = response.drag_stopped_by(egui::PointerButton::Primary)
+        || response.clicked_by(egui::PointerButton::Primary);
+    if drag.is_some() && (pressed || !down && !released || !response.enabled()) {
+        cancel_slider_drag(ui, id);
+        drag = None;
+    }
+    // A window resize can move the track under a stationary pointer.
+    // Stay on the scale where the gesture began until the next press.
+    let track = drag.map_or(rect, |drag| drag.track);
     let pointer_value = response
         .interact_pointer_pos()
-        .map(|pos| ((pos.x - rect.left()) / rect.width()).clamp(0.0, 1.0));
+        .filter(|_| track.width() > 0.0)
+        .map(|pos| ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0));
     let mut event = SliderEvent::None;
-    // Preview on press, before egui's click-or-drag movement threshold.
-    if response.is_pointer_button_down_on()
-        && ui.input(|input| input.pointer.primary_down())
+    if released {
+        cancel_slider_drag(ui, id);
+        if let Some(v) = pointer_value.or_else(|| drag.map(|d| d.value)) {
+            event = SliderEvent::Committed(v);
+        }
+    } else if response.is_pointer_button_down_on()
+        && down
         && let Some(v) = pointer_value
     {
-        ui.data_mut(|data| data.insert_temp(id, v));
+        ui.data_mut(|data| data.insert_temp(id, SliderDrag { track, value: v }));
         event = SliderEvent::Dragging(v);
-    }
-    if response.drag_stopped_by(egui::PointerButton::Primary) {
-        let v = dragging_value.or(pointer_value).unwrap_or(value);
-        ui.data_mut(|data| data.remove::<f32>(id));
-        event = SliderEvent::Committed(v);
-    } else if response.clicked()
-        && let Some(v) = pointer_value
-    {
-        ui.data_mut(|data| data.remove::<f32>(id));
-        event = SliderEvent::Committed(v);
     }
     if let Some(step) = wheel_step
         && response.enabled()
@@ -3829,7 +3871,7 @@ pub fn thin_slider_at(
     let shown = match &event {
         SliderEvent::Dragging(v) => *v,
         SliderEvent::Committed(v) => *v,
-        SliderEvent::None => dragging_value.unwrap_or(value),
+        SliderEvent::None => drag.map_or(value, |d| d.value),
     };
     response
         .widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(shown) * 100.0, label));
@@ -3847,10 +3889,8 @@ pub fn thin_slider_at(
         }
     });
     if ui.is_rect_visible(rect) {
-        let active = response.hovered()
-            || response.has_focus()
-            || response.dragged()
-            || dragging_value.is_some();
+        let active =
+            response.hovered() || response.has_focus() || response.dragged() || drag.is_some();
         let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
         let track_color = if palette.dark {
             Color32::from_white_alpha(50)
@@ -5036,6 +5076,42 @@ mod tests {
     }
 
     #[test]
+    fn thin_slider_keeps_the_pressed_scale_during_resize() {
+        let ctx = egui::Context::default();
+        let id = egui::Id::unique("resize-slider");
+        let size = vec2(400.0, 100.0);
+        let clip = Rect::from_min_size(pos2(0.0, 0.0), size);
+        let frame = |width, events| {
+            let mut event = SliderEvent::None;
+            run_on(&ctx, size, clip, events, |ui| {
+                event = thin_slider(ui, &Palette::dark(), id, "Seek", 0.2, width, None);
+            });
+            event
+        };
+        frame(100.0, vec![]);
+        let pos = ctx.read_response(id).unwrap().rect.center();
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(
+            100.0,
+            vec![egui::Event::PointerMoved(pos), button(pos, true)],
+        );
+        let end = pos + vec2(25.0, 0.0);
+        let moved = frame(100.0, vec![egui::Event::PointerMoved(end)]);
+        assert!(matches!(moved, SliderEvent::Dragging(v) if (v - 0.75).abs() < 0.001));
+        let resized = frame(300.0, vec![]);
+        assert!(matches!(resized, SliderEvent::Dragging(v) if (v - 0.75).abs() < 0.001));
+        let released = frame(300.0, vec![button(end, false)]);
+        assert!(matches!(released, SliderEvent::Committed(v) if (v - 0.75).abs() < 0.001));
+        let fresh = frame(300.0, vec![button(end, true), button(end, false)]);
+        assert!(matches!(fresh, SliderEvent::Committed(v) if (v - 0.25).abs() < 0.001));
+    }
+
+    #[test]
     fn thin_slider_responds_on_press_and_commits_without_movement() {
         for enabled in [true, false] {
             let ctx = egui::Context::default();
@@ -5072,7 +5148,7 @@ mod tests {
                 SliderEvent::None
             ));
             assert!(matches!(frame(vec![right(false)]), SliderEvent::None));
-            assert!(ctx.data(|data| data.get_temp::<f32>(id)).is_none());
+            assert!(ctx.data(|data| data.get_temp::<SliderDrag>(id)).is_none());
             let pressed = frame(vec![egui::Event::PointerMoved(pos), button(true)]);
             if enabled {
                 assert!(
@@ -5085,7 +5161,7 @@ mod tests {
             let released = frame(vec![button(false)]);
             if enabled {
                 assert!(matches!(released, SliderEvent::Committed(v) if (v - 0.75).abs() < 0.001));
-                assert!(ctx.data(|data| data.get_temp::<f32>(id)).is_none());
+                assert!(ctx.data(|data| data.get_temp::<SliderDrag>(id)).is_none());
                 // A quick click can arrive entirely within one frame.
                 let clicked = frame(vec![button(true), button(false)]);
                 assert!(matches!(clicked, SliderEvent::Committed(v) if (v - 0.75).abs() < 0.001));

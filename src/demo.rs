@@ -3595,6 +3595,68 @@ mod tests {
     }
 
     #[test]
+    fn mini_seek_stays_with_its_song_and_output() {
+        use egui::accesskit::{Action as Access, Role};
+        for change_track in [false, true] {
+            let (ctx, mut app) = accessible_app("mini-seek");
+            app.backend.set_offline(true);
+            app.locale = crate::i18n::Locale::English;
+            app.remote.as_mut().unwrap().state.is_playing = false;
+            let frame = |app: &mut App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(340.0, 340.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| crate::ui::mini::draw(app, ui, true),
+                );
+                out.textures_delta.clear();
+                let tree = out.platform_output.accesskit_update.unwrap();
+                accessible_node(&tree, "Playback position (%)", Role::Slider)
+            };
+            let old = frame(&mut app, vec![]);
+            let pos = egui::pos2(170.0, 330.0);
+            let end = pos + egui::vec2(50.0, 0.0);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), button(pos, true)],
+            );
+            frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+            if change_track {
+                app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(42)));
+            } else {
+                app.selected_device = Some("different-output".into());
+            }
+            let current = frame(&mut app, vec![button(end, false)]);
+            assert!(
+                app.actions.is_empty(),
+                "old drag must not seek a new target"
+            );
+            assert_ne!(old, current);
+            frame(
+                &mut app,
+                vec![accessible_action(old, Access::Increment, None)],
+            );
+            assert!(app.actions.is_empty());
+            frame(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+            assert!(matches!(
+                app.actions.as_slice(),
+                [crate::model::Action::Seek(_)]
+            ));
+        }
+    }
+
+    #[test]
     fn player_bar_drops_stale_slider_gestures_after_skips_and_device_changes() {
         use egui::accesskit::{Action as Access, Role};
         for label in ["Volume (%)", "Playback position (%)"] {
@@ -3642,6 +3704,26 @@ mod tests {
                 pressed,
                 modifiers: egui::Modifiers::NONE,
             };
+            // The release may arrive on a frame without a player bar.
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(center), press(center, true)],
+            );
+            assert!(app.volume_preview.is_some() || app.seek_preview.is_some());
+            app.actions.clear();
+            let mut hidden = ctx.run_ui(
+                egui::RawInput {
+                    events: vec![press(center, false)],
+                    ..Default::default()
+                },
+                |_| {},
+            );
+            hidden.textures_delta.clear();
+            frame(&mut app, vec![]);
+            assert_eq!(app.volume_preview, None);
+            assert_eq!(app.seek_preview, None);
+            assert!(app.actions.is_empty());
+            frame(&mut app, vec![]);
             frame(
                 &mut app,
                 vec![egui::Event::PointerMoved(center), press(center, true)],

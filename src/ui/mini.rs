@@ -173,6 +173,14 @@ pub(crate) fn draw(app: &mut App, ui: &mut Ui, native: bool) {
         theme::medium(if compact { 14.0 } else { 17.0 }),
         white,
     );
+    let (seek_id, _) = widgets::slider_target(
+        ui,
+        ui.scope_id().with("seek"),
+        (
+            super::playback_target_key(app, now.as_deref()),
+            now.as_ref().map(|item| item.uri.as_str()),
+        ),
+    );
     let Some(n) = now else { return };
     line(
         ui,
@@ -234,7 +242,7 @@ pub(crate) fn draw(app: &mut App, ui: &mut Ui, native: bool) {
         if let SliderEvent::Committed(fraction) = widgets::thin_slider_at(
             ui,
             &app.palette,
-            ui.scope_id().with("seek"),
+            seek_id,
             &gettext(locale, "Playback position (%)"),
             n.position_ms as f32 / n.duration_ms as f32,
             slider,
