@@ -1719,6 +1719,10 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 ));
                 app.show_update = true;
             }
+            "settings-equalizer" => {
+                app.settings.soloist_enabled = false;
+                app.winamp.demo_settings_filter = Some("Equalizer");
+            }
             // Show the release information available in a regular build.
             "settings-updates" => {
                 app.winamp.demo_settings_filter = Some("Release notes");
@@ -7667,6 +7671,215 @@ mod tests {
         );
         let tree = accessible_frame(&ctx, &mut app, vec![]);
         accessible_node(&tree, "Apply and restart playback", Role::Button);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn equalizer_focus_follows_the_frequency_when_settings_wrap() {
+        use crate::model::Action;
+        use egui::accesskit::{Action as Access, ActionData, Role};
+        let (ctx, mut app) = accessible_app("equalizer-focus");
+        app.settings.soloist_enabled = false;
+        app.settings.eq_on = true;
+        app.settings.eq_bands_db = [0.0; 10];
+        app.settings.eq_preamp_db = 0.0;
+        app.locale = crate::i18n::Locale::English;
+        ctx.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("settings-filter"), "Equalizer".to_owned())
+        });
+        let draw = |app: &mut App, width, events| {
+            app.actions.clear();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 1800.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::settings::show(app, ui),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let wide = draw(&mut app, 720.0, vec![]);
+        let slider_ids = |tree: &egui::accesskit::TreeUpdate| {
+            // Tree updates need not arrive in visual order.
+            let mut rows: Vec<_> = tree
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == Role::Slider)
+                .collect();
+            rows.sort_by_key(|(_, node)| {
+                let b = node.bounds().unwrap();
+                (b.y0.round() as i32, b.x0.round() as i32)
+            });
+            assert_eq!(rows.len(), 11, "preamp and ten bands");
+            rows.iter().map(|(id, _)| *id).collect::<Vec<_>>()
+        };
+        let ids = slider_ids(&wide);
+        let top = |id| {
+            wide.nodes
+                .iter()
+                .find(|(n, _)| *n == id)
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap()
+                .y0
+        };
+        assert!(
+            ids.iter().all(|id| (top(*id) - top(ids[0])).abs() < 1.0),
+            "the preamp and bands must share a baseline"
+        );
+        let last = accessible_node(&wide, "16000 Hz", Role::Slider);
+        let pre = accessible_node(&wide, "Preamp", Role::Slider);
+        assert_eq!(last, ids[10]);
+        assert_eq!(pre, ids[0]);
+        draw(
+            &mut app,
+            720.0,
+            vec![accessible_action(last, Access::Focus, None)],
+        );
+        let narrow = draw(&mut app, 270.0, vec![]);
+        assert_eq!(slider_ids(&narrow), ids);
+        assert_eq!(narrow.focus, last);
+        let bounds = |id| {
+            narrow
+                .nodes
+                .iter()
+                .find(|(n, _)| *n == id)
+                .unwrap()
+                .1
+                .bounds()
+                .unwrap()
+        };
+        assert!(bounds(last).y0 > bounds(pre).y0, "last band must wrap");
+        for id in ids {
+            let rect = bounds(id);
+            assert!(rect.x0 >= 0.0 && rect.x1 <= 270.0, "{rect:?}");
+        }
+        let tree = draw(
+            &mut app,
+            270.0,
+            vec![keyboard(egui::Key::ArrowUp, egui::Modifiers::NONE)],
+        );
+        assert!(
+            matches!(app.actions.as_slice(), [Action::SetEqBand(9, 0.1)]),
+            "{:?}",
+            app.actions
+        );
+        let node = &tree.nodes.iter().find(|(id, _)| *id == last).unwrap().1;
+        assert_eq!(node.min_numeric_value(), Some(-12.0));
+        assert_eq!(node.max_numeric_value(), Some(12.0));
+        assert_eq!(node.numeric_value_step(), Some(0.1));
+        assert!((node.numeric_value().unwrap() - 0.1).abs() < 0.0001);
+        draw(
+            &mut app,
+            720.0,
+            vec![keyboard(egui::Key::ArrowDown, egui::Modifiers::COMMAND)],
+        );
+        assert!(app.actions.is_empty());
+        draw(
+            &mut app,
+            720.0,
+            vec![accessible_action(
+                pre,
+                Access::SetValue,
+                Some(ActionData::NumericValue(-55.0)),
+            )],
+        );
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::SetEqPreamp(-12.0)]
+        ));
+        draw(
+            &mut app,
+            720.0,
+            vec![accessible_action(
+                pre,
+                Access::SetValue,
+                Some(ActionData::NumericValue(f64::NAN)),
+            )],
+        );
+        assert!(app.actions.is_empty());
+        draw(
+            &mut app,
+            270.0,
+            vec![accessible_action(last, Access::Decrement, None)],
+        );
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::SetEqBand(9, -0.1)]
+        ));
+        app.settings.eq_bands_db[9] = 12.0;
+        draw(
+            &mut app,
+            270.0,
+            vec![accessible_action(last, Access::Increment, None)],
+        );
+        assert!(app.actions.is_empty());
+        draw(
+            &mut app,
+            270.0,
+            vec![keyboard(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::SetEqBand(9, 0.0)]
+        ));
+        // Reflow while dragging should not turn a small change into a boost.
+        app.settings.eq_bands_db[9] = 0.0;
+        let rect = bounds(last);
+        let point = egui::pos2((rect.x0 + 15.0) as f32, (rect.y0 + 59.0) as f32);
+        let mut press = pointer_click(point, egui::PointerButton::Primary);
+        press.pop();
+        draw(&mut app, 270.0, press);
+        let moved = point - egui::vec2(0.0, 12.0);
+        draw(&mut app, 270.0, vec![egui::Event::PointerMoved(moved)]);
+        assert!(
+            matches!(app.actions.as_slice(),[Action::SetEqBand(9,value)] if *value > 0.0 && *value < 4.0),
+            "{:?}",
+            app.actions
+        );
+        draw(&mut app, 720.0, vec![egui::Event::PointerMoved(moved)]);
+        assert!(
+            app.actions.is_empty(),
+            "drag jumped after reflow: {:?}",
+            app.actions
+        );
+        let mut release = pointer_click(moved, egui::PointerButton::Primary);
+        draw(&mut app, 720.0, vec![release.pop().unwrap()]);
+        assert!(app.actions.is_empty());
+        draw(&mut app, 270.0, vec![]);
+        draw(
+            &mut app,
+            270.0,
+            pointer_click(moved, egui::PointerButton::Primary),
+        );
+        assert!(
+            matches!(app.actions.as_slice(), [Action::SetEqBand(9,value)] if *value > 0.0 && *value < 4.0),
+            "{:?}",
+            app.actions
+        );
+        app.locale = crate::i18n::Locale::Russian;
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique("settings-filter"),
+                crate::i18n::gettext(app.locale, "Equalizer").into_owned(),
+            )
+        });
+        let translated = draw(&mut app, 270.0, vec![]);
+        assert_eq!(slider_ids(&translated), slider_ids(&wide));
+        assert_eq!(
+            pre,
+            accessible_node(
+                &translated,
+                &crate::i18n::gettext(app.locale, "Preamp"),
+                Role::Slider
+            )
+        );
         app.backend.shutdown();
     }
 

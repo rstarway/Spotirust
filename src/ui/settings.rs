@@ -3308,108 +3308,227 @@ fn hertz(hz: f32) -> String {
 }
 
 const EQ_SLIDER_WIDTH: f32 = 30.0;
+const EQ_PLOT_WIDTH: f32 = 720.0;
 
 fn eq_bands(app: &mut App, ui: &mut egui::Ui) {
     // Keep the hit targets at full width. Balance the rows when the preamp
     // and all ten bands no longer fit side by side.
-    let width = ui.available_width();
+    let width = ui.available_width().min(EQ_PLOT_WIDTH);
     let count = crate::eq::BANDS.len() + 1;
     let per_row = ((width + 4.0) / (EQ_SLIDER_WIDTH + 4.0)).floor().max(1.0) as usize;
     let columns = count.div_ceil(count.div_ceil(per_row));
     let gap = ((width - columns as f32 * EQ_SLIDER_WIDTH)
         / columns.saturating_sub(1).max(1) as f32)
-        .clamp(0.0, 14.0);
+        .max(0.0);
     for first in (0..count).step_by(columns) {
-        ui.horizontal(|ui| {
+        ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             let on = app.settings.eq_on;
             for slot in first..(first + columns).min(count) {
-                if slot == 0 {
-                    let mut preamp = app.settings.eq_preamp_db;
+                let (label, name, mut gain) = if slot == 0 {
                     // Translators: short label under the equalizer's preamplifier slider.
                     let label = pgettext(app.locale, "equalizer", "Pre");
-                    if eq_slider(ui, &app.palette, &label, &mut preamp, on) {
-                        app.actions.push(Action::SetEqPreamp(preamp));
-                    }
+                    (
+                        label,
+                        gettext(app.locale, "Preamp"),
+                        app.settings.eq_preamp_db,
+                    )
                 } else {
-                    let band = slot - 1;
-                    let mut gain = app.settings.eq_bands_db[band];
-                    if eq_slider(
-                        ui,
-                        &app.palette,
-                        &hertz(crate::eq::BANDS[band]),
-                        &mut gain,
-                        on,
-                    ) {
-                        app.actions.push(Action::SetEqBand(band, gain));
-                    }
+                    let hz = crate::eq::BANDS[slot - 1];
+                    (
+                        hertz(hz).into(),
+                        format!("{hz} Hz").into(),
+                        app.settings.eq_bands_db[slot - 1],
+                    )
+                };
+                if eq_slider(ui, &app.palette, slot, &label, &name, &mut gain, on) {
+                    app.actions.push(if slot == 0 {
+                        Action::SetEqPreamp(gain)
+                    } else {
+                        Action::SetEqBand(slot - 1, gain)
+                    });
                 }
             }
         });
     }
 }
 
-/// A vertical slider filled from 0 dB. Double-click to reset the gain.
-fn eq_slider(ui: &mut egui::Ui, palette: &Palette, label: &str, value: &mut f32, on: bool) -> bool {
+/// A vertical slider filled from 0 dB. Double-click or activate to reset.
+fn eq_slider(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    slot: usize,
+    label: &str,
+    name: &str,
+    value: &mut f32,
+    on: bool,
+) -> bool {
+    use egui::accesskit::{Action, Orientation};
     use egui::{Rect, Stroke, pos2, vec2};
     let range = crate::eq::RANGE_DB;
-    ui.vertical(|ui| {
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(EQ_SLIDER_WIDTH, 118.0), egui::Sense::click_and_drag());
-        let track = Rect::from_center_size(rect.center(), vec2(4.0, rect.height() - 20.0));
-        let y_of = |db: f32| track.bottom() - (db + range) / (2.0 * range) * track.height();
-        let mut changed = false;
-        if response.double_clicked() {
-            *value = 0.0;
-            changed = true;
-        } else if (response.dragged() || response.clicked())
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let db = (track.bottom() - pos.y) / track.height() * 2.0 * range - range;
-            let db = (db.clamp(-range, range) * 10.0).round() / 10.0;
-            if db != *value {
-                *value = db;
-                changed = true;
+    ui.allocate_ui_with_layout(
+        vec2(EQ_SLIDER_WIDTH, 118.0),
+        egui::Layout::top_down(egui::Align::Center),
+        |ui| {
+            // A frequency can move between rows when the panel changes width.
+            let id = egui::Id::unique("settings-eq-band").with(slot);
+            let (_, rect) = ui.allocate_space(vec2(EQ_SLIDER_WIDTH, 118.0));
+            let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+            let track = Rect::from_center_size(rect.center(), vec2(4.0, rect.height() - 20.0));
+            let y_of = |db: f32| track.bottom() - (db + range) / (2.0 * range) * track.height();
+            let before = *value;
+            if response.enabled() {
+                *value = eq_input(ui, &response, track, before);
             }
-        }
-        if ui.is_rect_visible(rect) {
-            let painter = ui.painter();
-            painter.rect_filled(track, 2.0, palette.surface_active);
-            let fill = if on { palette.accent } else { palette.dim };
-            let (top, bottom) = (y_of(value.max(0.0)), y_of(value.min(0.0)));
-            painter.rect_filled(
-                Rect::from_min_max(pos2(track.left(), top), pos2(track.right(), bottom)),
-                2.0,
-                fill,
-            );
-            painter.hline(
-                (track.left() - 3.0)..=(track.right() + 3.0),
-                y_of(0.0),
-                Stroke::new(1.0, palette.dim),
-            );
-            let handle = pos2(track.center().x, y_of(*value));
-            painter.circle_filled(handle, 7.0, palette.text);
-            if response.hovered() || response.dragged() {
-                painter.text(
-                    pos2(track.center().x, rect.top() + 2.0),
-                    egui::Align2::CENTER_TOP,
-                    format!("{value:+.1}"),
-                    theme::regular(11.0),
-                    palette.secondary,
+            response
+                .widget_info(|| egui::WidgetInfo::slider(ui.is_enabled(), f64::from(*value), name));
+            ui.ctx().accesskit_node_builder(id, |node| {
+                node.set_orientation(Orientation::Vertical);
+                node.set_min_numeric_value(-f64::from(range));
+                node.set_max_numeric_value(f64::from(range));
+                node.set_numeric_value_step(0.1);
+                node.set_value(format!("{value:+.1} dB"));
+                node.add_action(Action::SetValue);
+                if *value > -range {
+                    node.add_action(Action::Decrement);
+                }
+                if *value < range {
+                    node.add_action(Action::Increment);
+                }
+            });
+            theme::focus_ring(ui, &response);
+            if ui.is_rect_visible(rect) {
+                let painter = ui.painter();
+                painter.rect_filled(track, 2.0, palette.surface_active);
+                let fill = if on { palette.accent } else { palette.dim };
+                let (top, bottom) = (y_of(value.max(0.0)), y_of(value.min(0.0)));
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(track.left(), top), pos2(track.right(), bottom)),
+                    2.0,
+                    fill,
                 );
+                painter.hline(
+                    (track.left() - 3.0)..=(track.right() + 3.0),
+                    y_of(0.0),
+                    Stroke::new(1.0, palette.dim),
+                );
+                let handle = pos2(track.center().x, y_of(*value));
+                painter.circle_filled(handle, 7.0, palette.text);
+                if response.hovered() || response.dragged() || response.has_focus() {
+                    // Keep the gain clear of the knob at the upper limit.
+                    let (y, align) = if handle.y < rect.top() + 24.0 {
+                        (rect.bottom() - 2.0, egui::Align2::CENTER_BOTTOM)
+                    } else {
+                        (rect.top() + 2.0, egui::Align2::CENTER_TOP)
+                    };
+                    painter.text(
+                        pos2(track.center().x, y),
+                        align,
+                        format!("{value:+.1}"),
+                        theme::regular(11.0),
+                        palette.secondary,
+                    );
+                }
+            }
+            theme::text(ui, label, theme::regular(11.5), palette.secondary);
+            before != *value
+        },
+    )
+    .inner
+}
+
+fn eq_input(ui: &egui::Ui, response: &egui::Response, track: egui::Rect, current: f32) -> f32 {
+    use egui::accesskit::{Action, ActionData};
+    use egui::{Key, PointerButton};
+    let range = crate::eq::RANGE_DB;
+    let round = |value: f32| (value.clamp(-range, range) * 10.0).round() / 10.0;
+    let focused = response.has_focus();
+    if focused {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            )
+        });
+    }
+    let clicked = response.clicked_by(PointerButton::Primary);
+    let dragging = response.dragged_by(PointerButton::Primary);
+    // A reflow can move the same control up or down by an entire row.
+    // Once its track has moved, wait for a fresh press before changing gain.
+    let anchor = response.id.with("pressed-track");
+    if response.drag_stopped_by(PointerButton::Primary) {
+        ui.data_mut(|data| data.remove::<egui::Rect>(anchor));
+    }
+    if (response.is_pointer_button_down_on() || clicked)
+        && ui.input(|i| i.pointer.primary_pressed())
+    {
+        ui.data_mut(|data| data.insert_temp(anchor, track));
+    }
+    if dragging || clicked {
+        let start = ui.data_mut(|data| {
+            let start = data.get_temp::<egui::Rect>(anchor);
+            if clicked || start != Some(track) {
+                data.remove::<egui::Rect>(anchor);
+            }
+            start
+        });
+        if (dragging || start.is_some()) && start != Some(track) {
+            return current;
+        }
+    }
+    if response.double_clicked() || (response.clicked() && !clicked) {
+        return 0.0;
+    }
+    if (dragging || clicked)
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        return round((track.bottom() - pos.y) / track.height() * 2.0 * range - range);
+    }
+    ui.input(|input| {
+        let mut steps = input.num_accesskit_action_requests(response.id, Action::Increment) as i32
+            - input.num_accesskit_action_requests(response.id, Action::Decrement) as i32;
+        if focused {
+            for event in &input.events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                    && *modifiers == egui::Modifiers::NONE
+                {
+                    steps += match key {
+                        Key::ArrowUp => 1,
+                        Key::ArrowDown => -1,
+                        _ => 0,
+                    };
+                }
             }
         }
-        theme::text(ui, label, theme::regular(11.5), palette.secondary);
-        changed
+        let mut next = if steps == 0 {
+            current
+        } else {
+            round(current + steps as f32 * 0.1)
+        };
+        for request in input.accesskit_action_requests(response.id, Action::SetValue) {
+            if let Some(ActionData::NumericValue(value)) = request.data
+                && value.is_finite()
+            {
+                next = round(value as f32);
+            }
+        }
+        next
     })
-    .inner
 }
 
 /// The equalizer's response over the audible range, the bands marked on
 /// it: the shape says what a row of numbers cannot.
 fn eq_curve(ui: &mut egui::Ui, palette: &Palette, settings: &crate::eq::EqSettings) {
     use egui::{Shape, Stroke, pos2, vec2};
-    let width = ui.available_width().min(720.0);
+    let width = ui.available_width().min(EQ_PLOT_WIDTH);
     let (rect, _) = ui.allocate_exact_size(vec2(width, 120.0), egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, theme::RADIUS as f32, palette.surface);

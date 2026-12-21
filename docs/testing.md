@@ -667,6 +667,12 @@ Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner`
 3. At 1024 × 738, verify the square layout and the compact sort button with search active. Repeat with long translated labels, the light theme and a missing track.
 4. For performance comparisons, use the same warmed artwork directory and window size. The probe checks the visible page, loaded artwork, row cache, background release and renderer. A missing banner texture fails the banner comparison. The first demo song was added 30 seconds ago, so its label changes once a second during the first half minute.
 
+### Equalizer controls
+
+Run `cargo test --locked --no-default-features --lib equalizer_focus_follows_the_frequency_when_settings_wrap` to check the eleven controls, focus, gain limits and interrupted drags.
+
+The equalizer applies to built-in playback. In the demo build, use `--demo-page settings --demo-show settings-equalizer,eq-user-presets`. Check a wide window and a narrow one in both themes. Each label should sit directly below its slider. Tab to 16 kHz, narrow the window until the bands wrap and press Up or Down to change that band by 0.1 dB. Enter or a double-click resets it to zero. Resize during a drag and verify that the gain holds until the next press.
+
 ### Playlist descriptions
 
 Run `cargo test --locked --no-default-features --lib -- playlist_description a_link_in_the_description` for direct links, screen reader actions, clipped text and a small dialog.
