@@ -144,7 +144,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if changed {
         let popup = egui::Id::unique(LIKED_POPUP_ID);
         egui::Popup::close_id(ui.ctx(), popup);
-        forget_playlist_picker(ui, popup);
+        forget_playlist_picker(ui.ctx());
     }
 
     let base_fill = if palette.dark {
@@ -889,7 +889,7 @@ fn now_playing_block(
         match saved && !now.is_episode {
             false => {
                 egui::Popup::close_id(ui.ctx(), popup_id);
-                forget_playlist_picker(ui, popup_id);
+                forget_playlist_picker(ui.ctx());
                 if response.clicked() {
                     app.actions.push(Action::ToggleSaved(now.uri.clone()));
                 }
@@ -945,15 +945,16 @@ fn now_playing_block(
                         }
                     });
                 if shown.is_none() {
-                    forget_playlist_picker(ui, popup_id);
+                    forget_playlist_picker(ui.ctx());
                 }
             }
         }
     }
 }
 
-fn forget_playlist_picker(ui: &egui::Ui, popup: egui::Id) {
-    ui.data_mut(|data| {
+pub(super) fn forget_playlist_picker(ctx: &egui::Context) {
+    let popup = egui::Id::unique(LIKED_POPUP_ID);
+    ctx.data_mut(|data| {
         data.remove::<String>(popup.with("query"));
         data.remove::<PlaylistChecks>(popup.with("checks"));
     });

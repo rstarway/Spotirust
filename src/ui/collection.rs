@@ -4178,12 +4178,11 @@ pub(crate) fn liked_page(app: &mut App, ui: &mut egui::Ui, page: Page) {
         .as_ref()
         .filter(|_| artist.is_none())
         .map(|user| crate::link::liked_songs_uri(&user.id));
-    let filter_id = match artist {
-        Some(id) => egui::Id::unique(("liked-artist-filter", id)),
-        None => egui::Id::unique("liked-filter"),
-    };
-    let mut filter = ui
-        .data(|data| data.get_temp::<String>(filter_id))
+    let mut filter = app
+        .library
+        .liked_filters
+        .get(&page)
+        .cloned()
         .unwrap_or_default();
     let needle = filter.trim().to_lowercase();
     let sort = app.table_sorts.get(&page).copied();
@@ -4217,7 +4216,13 @@ pub(crate) fn liked_page(app: &mut App, ui: &mut egui::Ui, page: Page) {
     } else {
         actions_row(app, ui, actions, Some(&mut filter));
     }
-    ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
+    if filter.is_empty() {
+        app.library.liked_filters.remove(&page);
+    } else if app.library.liked_filters.get(&page) != Some(&filter) {
+        app.library
+            .liked_filters
+            .insert(page.clone(), filter.clone());
+    }
     let context = match collection_uri {
         Some(uri) => RowContext::Context {
             uri,

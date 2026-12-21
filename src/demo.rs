@@ -4423,8 +4423,9 @@ mod tests {
                 rows.view.as_ref().unwrap().view_uris.as_deref().unwrap(),
                 [track(0).uri, track(2).uri]
             );
-            let filter_id = egui::Id::unique(("liked-artist-filter", "art0"));
-            ctx.data_mut(|d| d.insert_temp(filter_id, String::from("guest")));
+            app.library
+                .liked_filters
+                .insert(page.clone(), "guest".into());
             let mut output = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),

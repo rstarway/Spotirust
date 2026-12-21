@@ -782,6 +782,9 @@ pub fn picked_menu(
     add_to_playlist_menu(ui, app, songs);
 }
 
+#[derive(Clone)]
+pub(super) struct PlaylistQuery(u64, String);
+
 fn add_to_playlist_menu(ui: &mut MenuUi<'_>, app: &mut App, items: &[PlayableItem]) {
     let query_id = ui.ui().make_persistent_id("add-to-playlist-query");
     let palette = app.palette;
@@ -793,20 +796,22 @@ fn add_to_playlist_menu(ui: &mut MenuUi<'_>, app: &mut App, items: &[PlayableIte
         |ui| {
             let frame = ui.ctx().cumulative_frame_nr();
             let previous = ui
-                .data(|data| data.get_temp::<(u64, String)>(query_id))
-                .filter(|(last_frame, _)| frame.saturating_sub(*last_frame) <= 1);
+                .data(|data| data.get_temp::<PlaylistQuery>(query_id))
+                .filter(|PlaylistQuery(last_frame, _)| frame.saturating_sub(*last_frame) <= 1);
             let fresh = previous.is_none();
-            let mut query = previous.map(|(_, query)| query).unwrap_or_default();
+            let mut query = previous
+                .map(|PlaylistQuery(_, query)| query)
+                .unwrap_or_default();
             let field = playlist_picker(ui, app, items, &mut query, None);
             if fresh {
                 field.request_focus();
             }
-            ui.data_mut(|data| data.insert_temp(query_id, (frame, query)));
+            ui.data_mut(|data| data.insert_temp(query_id, PlaylistQuery(frame, query)));
         },
     );
     if opened.is_none() {
         ui.ui()
-            .data_mut(|data| data.remove::<(u64, String)>(query_id));
+            .data_mut(|data| data.remove::<PlaylistQuery>(query_id));
     }
 }
 

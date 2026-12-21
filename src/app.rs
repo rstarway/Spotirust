@@ -700,6 +700,7 @@ pub struct App {
     pub(crate) history_path: Option<std::path::PathBuf>,
     pub(crate) clearing_history: Option<std::sync::mpsc::Receiver<bool>>,
     sign_out_requested: bool,
+    clear_listener_ui: bool,
     sign_out_writes: Option<SignOutWrites>,
     /// Writes settings, session and history off the UI thread.
     files: std::sync::Arc<fastframe_file::Writer>,
@@ -1516,6 +1517,7 @@ impl App {
             history_path: None,
             clearing_history: None,
             sign_out_requested: false,
+            clear_listener_ui: false,
             sign_out_writes: None,
             files: Default::default(),
             listening: None,
@@ -3968,6 +3970,8 @@ impl App {
     /// Drop local resume state without sending playback commands to any device.
     /// A reconnect to the same account must keep its queue.
     fn forget_playback_session(&mut self) {
+        self.clear_listener_ui |= self.user.is_some() || self.sign_out_requested;
+        self.library.liked_filters.clear();
         self.preview_generation = self.preview_generation.wrapping_add(1);
         // A form or late lyric response must not follow the next account.
         self.dialog = None;
@@ -9633,9 +9637,17 @@ impl App {
                     let due = std::mem::take(&mut self.account_caches_due);
                     let changed = self.user_id() != Some(user.id.as_str());
                     if changed && self.user.is_some() {
-                        self.reset_history();
-                        self.reset_search();
                         self.forget_playback_session();
+                        // Connected already cleared the previous listener and started
+                        // fresh reads. A direct change of verified ID must do both too.
+                        if due {
+                            // The old identity was still visible until Me arrived.
+                            self.reset_history();
+                            self.reset_search();
+                        } else {
+                            self.reset_data();
+                            self.load_playlists();
+                        }
                         self.premium_notice_shown = false;
                     }
                     if free && !self.premium_notice_shown {
@@ -11922,6 +11934,9 @@ impl App {
             self.history.remove(0);
         }
         self.history_index = self.history.len() - 1;
+        self.library
+            .liked_filters
+            .retain(|p, _| self.history.contains(p));
         self.show_devices = false;
         self.ensure_loaded(page);
         self.evict_stale_pages();
@@ -14636,6 +14651,9 @@ impl App {
                 self.apply(action, ctx);
             }
             actions = std::mem::take(&mut self.actions);
+        }
+        if std::mem::take(&mut self.clear_listener_ui) {
+            crate::ui::clear_listener_state(ctx);
         }
         // A waiting duplicate question shows once no other dialog is open,
         // however that one closed.
@@ -36213,6 +36231,182 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn liked_filters_follow_back_navigation_and_leave_with_discarded_pages() {
+        let mut app = cached_liked_app();
+        let ctx = egui::Context::default();
+        let first = Page::LikedByArtist("first".into());
+        let next = Page::LikedByArtist("next".into());
+        app.open(first.clone());
+        app.library
+            .liked_filters
+            .insert(first.clone(), "blue".into());
+        app.open(next.clone());
+        app.library.liked_filters.insert(next.clone(), "red".into());
+        app.apply(Action::Back, &ctx);
+        assert_eq!(app.library.liked_filters[&first], "blue");
+        assert_eq!(app.library.liked_filters[&next], "red");
+        app.open(Page::LikedSongs);
+        assert!(!app.library.liked_filters.contains_key(&next));
+        assert_eq!(app.library.liked_filters[&first], "blue");
+        for i in 0..crate::page_scroll::HISTORY_LIMIT {
+            app.open(Page::LikedByArtist(i.to_string()));
+        }
+        assert!(app.library.liked_filters.is_empty());
+    }
+
+    #[test]
+    fn liked_filter_and_edit_history_do_not_follow_the_next_listener() {
+        let mut app = cached_liked_app();
+        app.locale = crate::i18n::Locale::English;
+        app.network_reachable = true;
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let id = egui::Id::unique(("collection-filter", "Liked Songs"));
+        let draw = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 720.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::collection::liked(app, ui),
+            );
+            out.textures_delta.clear();
+        };
+        draw(&mut app, vec![]);
+        ctx.memory_mut(|m| m.request_focus(id));
+        draw(&mut app, vec![egui::Event::Text("private query".into())]);
+        draw(&mut app, vec![]);
+        let needle = |app: &App| {
+            app.table_rows[&Page::LikedSongs]
+                .view
+                .as_ref()
+                .unwrap()
+                .needle
+                .clone()
+        };
+        assert_eq!(needle(&app), "private query");
+        assert!(egui::text_edit::TextEditState::load(&ctx, id).is_some());
+        app.handle_auth(AuthStatus::SignedOut);
+        app.apply_actions(&ctx);
+        let old_edits = egui::text_edit::TextEditState::load(&ctx, id).is_some();
+        app.handle_auth(AuthStatus::Connected {
+            username: "bob".into(),
+        });
+        app.handle_api(ApiResponse::Me(Ok(User {
+            id: "bob".into(),
+            product: Some("premium".into()),
+            ..Default::default()
+        })));
+        app.apply_actions(&ctx);
+        draw(&mut app, vec![]);
+        assert_eq!((needle(&app), old_edits), (String::new(), false));
+    }
+
+    #[test]
+    fn a_changed_verified_user_cannot_inherit_loaded_likes_or_table_rows() {
+        let mut app = cached_liked_app();
+        let ctx = egui::Context::default();
+        crate::theme::install(&ctx);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            crate::ui::collection::liked(&mut app, ui)
+        });
+        out.textures_delta.clear();
+        let verify = |app: &mut App, id: &str| {
+            app.handle_api(ApiResponse::Me(Ok(User {
+                id: id.into(),
+                product: Some("premium".into()),
+                ..Default::default()
+            })))
+        };
+        app.library
+            .liked_filters
+            .insert(Page::LikedSongs, "blue".into());
+        verify(&mut app, "alice");
+        assert_eq!(app.library.liked_filters[&Page::LikedSongs], "blue");
+        assert_eq!(app.library.liked.items.len(), 100);
+        assert!(app.table_rows.contains_key(&Page::LikedSongs));
+        verify(&mut app, "bob");
+        assert!(
+            app.library.liked.items.is_empty(),
+            "old likes are still visible"
+        );
+        assert!(app.library.liked_filters.is_empty());
+        assert!(!app.table_rows.contains_key(&Page::LikedSongs));
+    }
+
+    #[test]
+    fn switching_listeners_drops_open_pickers_drag_payloads_and_previews() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        let verify = |app: &mut App, id: &str| {
+            app.handle_api(ApiResponse::Me(Ok(User {
+                id: id.into(),
+                product: Some("premium".into()),
+                ..Default::default()
+            })));
+            app.apply_actions(&ctx);
+        };
+        let popup = egui::Id::unique("player-bar-liked-playlists");
+        let preview = egui::Id::unique("collection-loading-preview");
+        let playlist = Arc::new(Playlist {
+            id: "old".into(),
+            ..Default::default()
+        });
+        let weak = Arc::downgrade(&playlist);
+        ctx.data_mut(|d| {
+            d.insert_temp(preview, (egui::Id::unique("old"), playlist));
+            d.insert_temp(popup.with("query"), "private playlist".to_string());
+        });
+        crate::ui::palette::toggle(&ctx);
+        egui::DragAndDrop::set_payload(
+            &ctx,
+            crate::model::DragEntry {
+                uri: "spotify:playlist:old".into(),
+                title: "private".into(),
+                image: None,
+            },
+        );
+        let state = || {
+            (
+                crate::ui::palette::is_open(&ctx),
+                egui::DragAndDrop::has_any_payload(&ctx),
+                ctx.data(|d| d.get_temp::<String>(popup.with("query")))
+                    .is_some(),
+                weak.upgrade().is_some(),
+            )
+        };
+        verify(&mut app, "alice");
+        assert_eq!(state(), (true, true, true, true));
+        verify(&mut app, "bob");
+        assert_eq!(state(), (false, false, false, false));
+    }
+
+    #[test]
+    fn a_new_listener_drops_search_typed_while_waiting_for_identity() {
+        let mut app = connected_listener();
+        app.handle_auth(AuthStatus::Connected {
+            username: "bob".into(),
+        });
+        let generation = app.library.playlists_generation;
+        app.search.query = "private query".into();
+        app.search.typed_at = Some(Instant::now());
+        app.handle_api(ApiResponse::Me(Ok(User {
+            id: "bob".into(),
+            product: Some("premium".into()),
+            ..Default::default()
+        })));
+        assert_eq!(
+            app.library.playlists_generation, generation,
+            "do not duplicate the active playlist request"
+        );
+        assert!(app.search.query.is_empty() && app.search.typed_at.is_none());
+    }
+
+    #[test]
     fn switching_accounts_drops_playlist_drafts_lyrics_and_old_notifications() {
         let mut app = connected_listener();
         app.user = Some(User {
@@ -41262,9 +41456,9 @@ pub(crate) mod tests {
                     app.library.liked.next_offset = None;
                     app.library.liked.revision += 1;
                     if let Some(filter) = filter {
-                        ctx.data_mut(|data| {
-                            data.insert_temp(egui::Id::unique("liked-filter"), filter.to_string())
-                        });
+                        app.library
+                            .liked_filters
+                            .insert(page.clone(), filter.to_string());
                     }
                 } else {
                     let list = app.playlist_pages.get_mut("pl1").unwrap();

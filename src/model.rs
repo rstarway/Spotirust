@@ -663,6 +663,8 @@ pub struct Library {
     /// playlists, so the list is read again once the session comes (#1500).
     pub playlists_over_session: bool,
     pub liked: PagedList<SavedTrack>,
+    /// Nonempty filters for Liked Songs and artist subsets in navigation history.
+    pub liked_filters: HashMap<Page, String>,
     pub albums: PagedList<SavedAlbum>,
     pub artists: CursorList<Artist>,
     pub shows: PagedList<SavedShow>,

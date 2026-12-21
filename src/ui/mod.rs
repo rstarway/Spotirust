@@ -56,6 +56,34 @@ fn playback_target_key(app: &App, now: Option<&crate::app::NowPlaying>) -> u64 {
     }
 }
 
+/// Forget transient listener data even when a new identity arrives without
+/// first drawing the sign-in screen. Keep geometry and application settings.
+pub(crate) fn clear_listener_state(ctx: &Context) {
+    use crate::api::models::{Album, Artist, Playlist, Show};
+
+    palette::close(ctx);
+    egui::Popup::close_all(ctx);
+    egui::DragAndDrop::clear_payload(ctx);
+    ctx.stop_dragging();
+    player_bar::end_tint_session(ctx);
+    player_bar::forget_playlist_picker(ctx);
+    settings::clear_search(ctx);
+    home::set_tile_art(ctx, None);
+    ctx.memory_mut(|memory| {
+        memory.stop_text_input();
+        let data = &mut memory.data;
+        // TextEdit keeps undo snapshots separately from the visible buffers.
+        data.remove_by_type::<egui::text_edit::TextEditState>();
+        data.remove_by_type::<egui::text::CCursorRange>();
+        data.remove_by_type::<widgets::PlaylistQuery>();
+        let preview = loading_preview_id();
+        data.remove::<(Id, Arc<Playlist>)>(preview);
+        data.remove::<(Id, Arc<Album>)>(preview);
+        data.remove::<(Id, Arc<Artist>)>(preview);
+        data.remove::<(Id, Arc<Show>)>(preview);
+    });
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
@@ -379,6 +407,10 @@ pub(crate) fn root_panel_id(id: &str) -> Id {
     egui::ViewportId::ROOT.root_ui_id().with(id)
 }
 
+fn loading_preview_id() -> Id {
+    Id::unique("collection-loading-preview")
+}
+
 /// Keeps the most recent loading preview of each metadata type available to
 /// the loaded hero as an artwork fallback. The fixed typed slot bounds this to
 /// one playlist, album, artist, and show instead of scanning known metadata on
@@ -392,7 +424,7 @@ fn loading_preview<T>(
 where
     T: Send + Sync + 'static,
 {
-    let memory_id = Id::unique("collection-loading-preview");
+    let memory_id = loading_preview_id();
     let key = Id::unique(key);
     if details.get().is_some() {
         ctx.data(|data| data.get_temp::<(Id, Arc<T>)>(memory_id))

@@ -36,7 +36,7 @@ pub fn tile_art_url(ctx: &egui::Context) -> Option<String> {
         .flatten()
 }
 
-fn set_tile_art(ctx: &egui::Context, art: Option<String>) {
+pub(super) fn set_tile_art(ctx: &egui::Context, art: Option<String>) {
     if tile_art_url(ctx) != art {
         ctx.data_mut(|data| data.insert_temp(home_hover_art_id(), art));
         // The central panel sampled the previous tile before drawing Home.
