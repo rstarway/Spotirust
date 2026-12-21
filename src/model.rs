@@ -1424,8 +1424,8 @@ pub enum Action {
     /// A Spotify link from outside the app: its page opens and the window
     /// comes forward, once the account is signed in.
     OpenLink(String),
-    /// Dismiss only the destination visible when the user clicked.
-    DismissLoginLink(String),
+    /// Dismiss only the link delivery visible when the user clicked.
+    DismissLoginLink(u64),
     Back,
     Forward,
     PlayContext {

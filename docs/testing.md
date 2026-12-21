@@ -183,12 +183,14 @@ For a live test, use two test accounts in a disposable Windows profile. Record a
 Run the link and sign-in regressions before packaging.
 
 ```powershell
-cargo test --locked --no-default-features --lib -- pending_heading_shows pending_link_and_connect pending_login_link_is_private a_pending_share_does_not session_loss_drops
+cargo test --locked --no-default-features --lib -- warm_login_links replacement_login_link interrupted_login_keeps pending_heading_shows pending_link_and_connect pending_login_link_is_private a_pending_share_does_not session_loss_drops
 ```
 
 The layout test opens nine destinations in each bundled language at 760 × 520 logical points. It checks the bottom edge of **Ignore link** and scans accessibility labels and values for private test strings. During browser sign-in it opens help, invokes **Copy**, closes help and dismisses the pending link. The only clipboard command must contain the redirect URI. Session tests cover a delayed short-link response and a track lookup interrupted by sign-out. Repeat with a real browser and two accounts before tagging.
 
 The compact sign-in test covers all 17 languages at six zoom levels from 100% to 250%. The bottom of the scroll area is the last usable row. A link can fit inside the window and still be clipped by the card. In a fresh profile, open a playlist link at 760 × 520 and 250% zoom. Both **Ignore link** and **Connect Spotify** should be visible before scrolling. Dismissing the link should leave the sign-in action available.
+
+For a running signed-out player, expand Proxy Settings and scroll down to Apply settings without applying changes. Forward a playlist, replace it with an artist and repeat the same artist URI. Each delivery should bring the prompt into view once. Scroll back down and confirm the draft remains. A late click on the previous prompt must leave the new one intact. Repeat while waiting for the browser.
 
 Check sign-in recovery without opening a browser.
 

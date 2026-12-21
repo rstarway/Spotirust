@@ -1064,6 +1064,9 @@ pub struct App {
     /// A Spotify link handed over from outside, waiting for the account
     /// to be signed in and, for a song, for its album to be known.
     pending_link: Option<String>,
+    /// Identifies a delivery, including a second launch with the same URI.
+    /// The sign-in card and queued dismissals must agree on this number.
+    pub(crate) login_link_delivery: u64,
     /// The song a link opened its album for, as the link named it and as
     /// Spotify plays it, until that page's list has picked its row.
     linked_song: Option<(Page, [String; 2])>,
@@ -1710,6 +1713,7 @@ impl App {
             rootlist_wanted: false,
             editable_by_grant: std::collections::BTreeSet::new(),
             pending_link: None,
+            login_link_delivery: 0,
             linked_song: None,
             link_request: None,
             link_serial: 0,
@@ -14869,6 +14873,7 @@ impl App {
                 // page-change cleanup. Keep any edit dialog and its draft intact.
                 crate::ui::palette::close(ctx);
                 self.show_devices = false;
+                self.login_link_delivery = self.login_link_delivery.wrapping_add(1);
                 // A second launch may repeat a link while its lookup is
                 // pending. Reuse that request and still surface the window.
                 if self.pending_link.as_ref() != Some(&uri) {
@@ -14879,8 +14884,8 @@ impl App {
                 self.open_pending_link();
                 self.actions.push(Action::ShowWindow);
             }
-            Action::DismissLoginLink(uri) => {
-                if self.user.is_none() && self.pending_link.as_ref() == Some(&uri) {
+            Action::DismissLoginLink(delivery) => {
+                if self.user.is_none() && self.login_link_delivery == delivery {
                     self.pending_link = None;
                     self.link_request = None;
                 }
@@ -44412,8 +44417,14 @@ pub(crate) mod tests {
         app.apply_actions(&ctx);
         app.handle_auth(AuthStatus::SignedOut);
         assert_eq!(app.pending_spotify_link(), Some(first));
+        let first_delivery = app.login_link_delivery;
         app.actions.push(Action::OpenLink(latest.into()));
-        app.actions.push(Action::DismissLoginLink(first.into()));
+        app.actions.push(Action::DismissLoginLink(first_delivery));
+        app.apply_actions(&ctx);
+        assert_eq!(app.pending_spotify_link(), Some(latest));
+        let previous = app.login_link_delivery;
+        app.actions.push(Action::OpenLink(latest.into()));
+        app.actions.push(Action::DismissLoginLink(previous));
         app.apply_actions(&ctx);
         assert_eq!(app.pending_spotify_link(), Some(latest));
         app.handle_auth(AuthStatus::Failed("offline".into()));

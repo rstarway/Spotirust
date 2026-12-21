@@ -223,8 +223,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                     color: palette.shadow,
                 })
                 .show(&mut card_ui, |ui| {
+                    let salt = ("login-card-scroll", mode, card.columns);
+                    if !steps
+                        && !guided
+                        && app.pending_spotify_link().is_some()
+                        && ctx.data_mut(|data| {
+                            // Remember a single delivery, never the URI or a scroll state per link.
+                            let seen = data.get_temp_mut_or_default::<u64>(egui::Id::unique(
+                                "login-link-seen",
+                            ));
+                            std::mem::replace(seen, app.login_link_delivery)
+                                != app.login_link_delivery
+                        })
+                    {
+                        // Reset momentum and any old focus scroll target once.
+                        // Preserve the expanded proxy form and its draft.
+                        ctx.memory_mut(|m| m.stop_text_input());
+                        let id = ui.make_persistent_id(egui::IdSalt::new(salt));
+                        egui::scroll_area::State::default().store(&ctx, id);
+                    }
                     let scroll = egui::ScrollArea::vertical()
-                        .id_salt(("login-card-scroll", mode, card.columns))
+                        .id_salt(salt)
                         .max_height(card.content.y)
                         .auto_shrink([false, true])
                         .show(ui, |ui| {
@@ -342,16 +361,20 @@ fn link_heading(locale: crate::i18n::Locale, uri: &str) -> std::borrow::Cow<'sta
 fn dismiss_link(ui: &mut egui::Ui, app: &mut App) {
     let locale = app.locale;
     let palette = app.palette;
-    if theme::link(
-        ui,
-        gettext(locale, "Ignore link"),
-        theme::regular(13.0),
-        palette.secondary,
-    )
-    .clicked()
-        && let Some(uri) = app.pending_spotify_link()
-    {
-        app.actions.push(Action::DismissLoginLink(uri.to_owned()));
+    let delivery = app.login_link_delivery;
+    let clicked = ui
+        .push_id(("dismiss-login-link", delivery), |ui| {
+            theme::link(
+                ui,
+                gettext(locale, "Ignore link"),
+                theme::regular(13.0),
+                palette.secondary,
+            )
+            .clicked()
+        })
+        .inner;
+    if clicked {
+        app.actions.push(Action::DismissLoginLink(delivery));
     }
 }
 

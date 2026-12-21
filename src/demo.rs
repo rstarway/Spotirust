@@ -13989,6 +13989,127 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn warm_login_links_reveal_the_prompt_without_erasing_proxy_edits() {
+        use egui::accesskit::Role;
+        let (ctx, mut app, _) = blank_app("warm-login-link");
+        app.backend.set_offline(true);
+        app.user = None;
+        app.auth = AuthStatus::SignedOut;
+        app.settings.proxy_mode = crate::settings::ProxyMode::Http;
+        app.settings.proxy_host = "draft.invalid".into();
+        let proxy = egui::Id::unique("login-proxy-open");
+        ctx.data_mut(|d| d.insert_temp(proxy, true));
+        let draw = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(304.0, 208.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::login::show(app, ui, false),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let settle = |app: &mut App| {
+            for _ in 0..15 {
+                draw(app, vec![]);
+            }
+            draw(app, vec![])
+        };
+        for waiting in [false, true] {
+            if waiting {
+                app.auth = AuthStatus::WaitingForBrowser {
+                    url: "https://example.invalid".into(),
+                };
+            }
+            for uri in [
+                "spotify:playlist:first",
+                "spotify:artist:second",
+                "spotify:artist:second",
+            ] {
+                settle(&mut app);
+                draw(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(egui::pos2(150.0, 120.0)),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -900.0),
+                            modifiers: egui::Modifiers::NONE,
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
+                        },
+                    ],
+                );
+                let scrolled = settle(&mut app);
+                let apply = accessible_node(&scrolled, "Apply settings", Role::Button);
+                let bounds = scrolled
+                    .nodes
+                    .iter()
+                    .find(|(id, _)| *id == apply)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                assert!(bounds.y0 >= 38.5 && bounds.y1 <= 169.5, "{bounds:?}");
+                app.apply(Action::OpenLink(uri.into()), &ctx);
+                app.actions.clear();
+                let tree = settle(&mut app);
+                let ignore = accessible_node(&tree, "Ignore link", Role::Link);
+                let bounds = tree
+                    .nodes
+                    .iter()
+                    .find(|(id, _)| *id == ignore)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                assert!(
+                    bounds.y0 >= 38.5 && bounds.y1 <= 169.5,
+                    "{uri}, waiting={waiting}: {bounds:?}"
+                );
+                assert!(ctx.data(|d| d.get_temp::<bool>(proxy)).unwrap());
+                assert_eq!(app.settings.proxy_host, "draft.invalid");
+                assert_eq!(app.pending_spotify_link(), Some(uri));
+                assert_eq!(
+                    matches!(app.auth, AuthStatus::WaitingForBrowser { .. }),
+                    waiting
+                );
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_replacement_login_link_ignores_the_previous_dismissal() {
+        use egui::accesskit::{Action as A, Role};
+        let (ctx, mut app, _) = blank_app("replace-login-link");
+        app.backend.set_offline(true);
+        app.auth = AuthStatus::SignedOut;
+        app.user = None;
+        let open = |app: &mut App, uri: &str| {
+            app.apply(Action::OpenLink(uri.into()), &ctx);
+            app.actions.clear();
+            accessible_frame(&ctx, app, vec![]);
+            let tree = accessible_frame(&ctx, app, vec![]);
+            accessible_node(&tree, "Ignore link", Role::Link)
+        };
+        let old = open(&mut app, "spotify:playlist:first");
+        let new = open(&mut app, "spotify:playlist:second");
+        accessible_frame(&ctx, &mut app, vec![accessible_action(old, A::Click, None)]);
+        assert_eq!(app.pending_spotify_link(), Some("spotify:playlist:second"));
+        assert_ne!(old, new);
+        accessible_frame(&ctx, &mut app, vec![accessible_action(new, A::Click, None)]);
+        assert!(app.pending_spotify_link().is_none());
+        app.backend.shutdown();
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn pending_link_and_connect_fit_the_initial_scroll_view_at_high_zoom() {
         use crate::i18n::{LOCALES, gettext};
         use egui::accesskit::Role;
@@ -14131,7 +14252,7 @@ mod tests {
                 vec![accessible_action(waiting_dismiss, A::Click, None)],
             );
             assert!(
-                matches!(app.actions.as_slice(), [Action::DismissLoginLink(value)] if value == uri)
+                matches!(app.actions.as_slice(), [Action::DismissLoginLink(delivery)] if *delivery == app.login_link_delivery)
             );
             let action = app.actions.pop().unwrap();
             app.apply(action, &ctx);

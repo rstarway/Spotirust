@@ -84,6 +84,7 @@ Repeat these checks on the release candidate.
 - [x] Avoid drawing the page twice when the top-left menu measures its icons. Cover first and repeat opens with single-pass and multi-pass layouts.
 - [x] Translate the application menu, keep focus when the memory reading changes and require a separate Enter to run a palette command.
 - [x] Keep Ignore link and Connect Spotify together inside the sign-in card at high zoom. Check all 17 languages in a 760 × 520 window.
+- [x] Reveal incoming links in a scrolled sign-in card without discarding proxy edits. Ignore delayed dismissal of an older link, including a repeated URI.
 - [x] Share a context menu across browsing cards. Verify keyboard activation, duplicate items, reordering and removal.
 - [x] Reuse artist counts and discography rows across frames. Schedule date redraws at the next visible label change.
 - [x] Compare [first and repeat menu opens](docs/performance.md#artist-navigation-and-menu-input) across renderers in fresh demo processes with empty and seeded artwork caches.
