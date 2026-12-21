@@ -158,6 +158,8 @@ Run these checks without a Spotify account or an audio device.
 cargo test --locked --no-default-features --lib -- play_history_follows_verified_accounts reset_data_forgets_local_plays storage_shows_measured_sizes saving_from_the_ui_thread
 ```
 
+Run `cargo test --locked --no-default-features --lib sign_out_before_confirmation` to cover closing the window between the sign-out request and its confirmation. The test saves a session, signs out and submits a late search and queue update before the exit save. The queue panel preference should survive. The account ID, queue entries, resume track and search history should be absent.
+
 For a live test, use two test accounts in a disposable Windows profile. Record a different local play for each. Check the Recent tab and the file shown under **Settings → Storage** after each switch. Clear the second account's local history and restart. The first account should still have its own local play. Distinguish local entries from recent plays supplied by Spotify. Leave any older shared `history.json` untouched.
 
 ## Packaged first run
@@ -668,5 +670,13 @@ Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner`
 ### Now Playing and episode rows
 
 Use a Windows demo build with `--demo-page artist:art0 --demo-show now-credits --demo-size 1500x960`. The paused fixture supplies five artists and synchronized sample lyrics. Try the source title, album link, track menu and cover viewer separately. Check the first and last artist links, follow states and the next lyric line. Repeat with `--demo-show now-credits,light` at 1520 × 1660.
+
+Run these regressions without live playback.
+
+```powershell
+cargo test --locked --no-default-features --lib -- now_playing_ a_restored_queue_click
+```
+
+Hold the pointer down on the artwork, next song or a timed lyric. The tests replace the item or change the output before release. Releasing must do nothing. A fresh click should activate the visible item. The title tests check two rows at 280 and 420 points and keep the full accessible name next to the share button. In a restored queue, a moved song should still play, a missing song should be ignored and a duplicate at the selected position should keep its place.
 
 At 1024 × 738 use `--demo-page episodes`, then `--demo-page show:sh0`. Keep the right panel open. Open the menu on the second episode. The progress bar must end before the menu and a saved episode must offer removal. The episode title, play button and menu must remain independent. Compare the [episode list measurements](performance.md#episode-list-rendering) before changing row virtualization.

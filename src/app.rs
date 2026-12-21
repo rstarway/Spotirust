@@ -8567,25 +8567,26 @@ impl App {
     /// rows as a fresh list instead used to take seconds, threw the
     /// context away, and left Spotify's copy of the queue to reappear.
     fn play_queue_item(&mut self, index: usize, uri: String) {
-        self.resume_load = None;
+        // A refresh can move the song between selection and dispatch.
+        // Preserve the selected occurrence if the queue has duplicates.
+        let find_row = |queue: &Queue| match queue.queue.get(index) {
+            Some(item) if item.uri() == uri => Some(index),
+            _ => queue.queue.iter().position(|item| item.uri() == uri),
+        };
         if self.resume_only() {
-            // Nothing is playing anywhere, so there is no live queue to
-            // consume: play the shown rows as a plain list.
-            let uris: Vec<String> = self
-                .queue
-                .get()
-                .map(|queue| {
-                    queue
-                        .queue
-                        .iter()
-                        .map(|item| item.uri().to_string())
-                        .collect()
-                })
-                .unwrap_or_default();
-            if uris.is_empty() {
+            // Without a live player, play the restored rows as a plain list.
+            let Some(queue) = self.queue.get() else {
                 return;
-            }
-            let (uris, index) = cap_uris(&uris, index as u32);
+            };
+            let Some(position) = find_row(queue) else {
+                return;
+            };
+            let uris: Vec<_> = queue
+                .queue
+                .iter()
+                .map(|item| item.uri().to_owned())
+                .collect();
+            let (uris, index) = cap_uris(&uris, position as u32);
             self.play_request(PlayRequest::tracks(uris).starting_at_index(index), false);
             return;
         }
@@ -8602,16 +8603,11 @@ impl App {
             self.refresh_queue(true);
             return;
         }
-        // The click names a song; if the rows shifted under the pointer,
-        // the song wins over the row number.
-        let position = match queue.queue.get(index) {
-            Some(item) if item.uri() == uri => Some(index),
-            _ => queue.queue.iter().position(|item| item.uri() == uri),
-        };
-        let Some(position) = position else {
+        let Some(position) = find_row(queue) else {
             self.refresh_queue(true);
             return;
         };
+        self.resume_load = None;
         let skips = position + 1;
         let mut items: Vec<_> = queue.queue.drain(..=position).collect();
         let chosen = items.pop().expect("the chosen row was just drained");
@@ -9090,6 +9086,9 @@ impl App {
     }
 
     fn search_account(&self) -> Option<&str> {
+        if self.sign_out_requested {
+            return None;
+        }
         self.user_id()
             .filter(|id| !id.is_empty() && !self.account_caches_due)
     }
@@ -17606,9 +17605,13 @@ impl App {
             self.resume_position_ms = now.position_ms;
         }
         if !self.offline {
-            // A geometry save or early exit before Me must not replace the
-            // verified owner's snapshot with the empty startup screen.
-            let account =
+            // Closing the window may save again while the worker is still
+            // signing out. Only device and window preferences belong on disk.
+            let account = if self.sign_out_requested {
+                SessionState::default()
+            } else {
+                // A geometry save or early exit before Me must not replace the
+                // verified owner's snapshot with the empty startup screen.
                 self.pending_session
                     .as_deref()
                     .cloned()
@@ -17642,7 +17645,8 @@ impl App {
                             .map(|(page, sort)| (page.encode(), *sort))
                             .collect(),
                         ..Default::default()
-                    });
+                    })
+            };
             let session = SessionState {
                 soloist_onboarding: self.soloist_onboarding,
                 soloist_output_volume: Some(self.backend.soloist_output_volume.percent()),
@@ -21408,6 +21412,44 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn sign_out_before_confirmation_keeps_late_account_data_out_of_exit_saves() {
+        let mut app = test_app("exit-during-sign-out");
+        app.backend.set_offline(true);
+        app.user = Some(User {
+            id: "alice".into(),
+            ..Default::default()
+        });
+        app.settings.search_history_account = Some("alice".into());
+        app.settings.search_history = vec!["private".into()];
+        app.resume_track = Some("spotify:track:previous".into());
+        app.save_state();
+        assert!(app.flush_files());
+        assert_eq!(
+            SessionState::load(&app.dirs.session_file())
+                .account_id
+                .as_deref(),
+            Some("alice")
+        );
+
+        app.apply(Action::SignOut, &egui::Context::default());
+        // A final UI tick can run before the worker confirms sign-out.
+        app.remember_search("late result");
+        app.queue = loaded_queue("spotify:track:a", &["spotify:track:b"]);
+        app.show_queue_panel = true;
+        app.save_state();
+        assert!(app.flush_files());
+        let session = SessionState::load(&app.dirs.session_file());
+        assert_eq!(session.queue_open, Some(true));
+        assert!(session.account_id.is_none());
+        assert!(session.last_track.is_none());
+        assert!(session.last_queue_rows.is_empty());
+        let settings = Settings::load(&app.dirs.settings_file());
+        assert!(settings.search_history_account.is_none());
+        assert!(settings.search_history.is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn sign_out_tracks_the_replacement_of_a_queued_session_write() {
         let mut app = test_app("replaced-cleanup");
         app.backend.set_offline(true);
@@ -24804,6 +24846,42 @@ pub(crate) mod tests {
             next.is_empty(),
             "the row above the chosen song went with it"
         );
+    }
+
+    #[test]
+    fn a_restored_queue_click_follows_the_song_and_keeps_a_matching_duplicate() {
+        for (index, expected) in [(0, 1), (2, 2)] {
+            let mut app = headless_app();
+            app.local.connected = true;
+            app.resume_track = Some("spotify:track:a".into());
+            app.queue = loaded_queue(
+                "spotify:track:a",
+                &["spotify:track:b", "spotify:track:c", "spotify:track:c"],
+            );
+            assert!(app.resume_only());
+            app.backend.take_player_commands();
+            app.play_queue_item(index, "spotify:track:c".into());
+            let commands = app.backend.take_player_commands();
+            assert!(
+                matches!(commands.as_slice(), [PlayerCommand::Load(load)]
+                if load.offset_index == Some(expected) && load.uris[expected as usize] == "spotify:track:c"),
+                "{commands:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_restored_queue_click_ignores_a_song_that_has_disappeared() {
+        let mut app = headless_app();
+        app.local.connected = true;
+        app.resume_track = Some("spotify:track:a".into());
+        app.queue = loaded_queue("spotify:track:a", &["spotify:track:b"]);
+        assert!(app.resume_only());
+        app.backend.take_player_commands();
+        app.play_queue_item(0, "spotify:track:c".into());
+        assert!(app.backend.take_player_commands().is_empty());
+        assert!(!app.play_pending("spotify:track:b"));
+        assert_eq!(queue_uris(&app).1, ["spotify:track:b"]);
     }
 
     /// Clear queue removes manual rows and preserves matching context rows.
