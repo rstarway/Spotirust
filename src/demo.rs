@@ -14757,6 +14757,102 @@ mod tests {
     }
 
     #[test]
+    fn fullscreen_lyrics_queue_remains_reachable_without_a_large_cover() {
+        let (ctx, mut app) = accessible_app("lyrics-queue-resize");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::English;
+        app.lyrics_fullscreen = Some(false);
+        app.show_queue_panel = true;
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics_uri = app.now_playing().map(|now| now.uri);
+        let width = app.settings.queue_width;
+        for (w, h) in [(304., 104.), (980., 416.), (1280., 700.)] {
+            let frame = |app: &mut App, events| {
+                view_frame_sized(
+                    &ctx,
+                    app,
+                    events,
+                    crate::ui::lyrics::fullscreen,
+                    egui::vec2(w, h),
+                )
+            };
+            frame(&mut app, vec![]);
+            let rows = frame(&mut app, vec![]);
+            let recent = sidebar_text(&rows, "Recent");
+            assert!(recent.min.y > 0. && recent.max.y < h && recent.max.x < w);
+            if w > 900. {
+                assert!(recent.min.x > w / 2.);
+            }
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(recent.center(), egui::PointerButton::Primary),
+            );
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|action| matches!(action, Action::SetQueueTab(QueueTab::Recents)))
+            );
+            assert_eq!(app.settings.queue_width, width);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn fullscreen_lyrics_follow_the_paused_line_across_window_sizes() {
+        let (ctx, mut app) = accessible_app("lyrics-resize");
+        app.backend.set_offline(true);
+        let remote = app.remote.as_mut().unwrap();
+        remote.state.is_playing = false;
+        remote.state.progress_ms = Some(81_000);
+        app.lyrics_uri = app.now_playing().map(|now| now.uri);
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics_following = true;
+        app.show_lyrics_panel = true;
+        app.lyrics_fullscreen = Some(false);
+        // Include the player and Connect strip. The smallest viewport is
+        // a 760 by 520 window at 250% zoom.
+        let mut frame = 0;
+        for (w, h) in [
+            (1280., 800.),
+            (512., 350.),
+            (304., 208.),
+            (360., 320.),
+            (1280., 800.),
+        ] {
+            let mut shown = None;
+            for step in 0..36 {
+                // In the narrowest view, visit the queue and return.
+                app.show_queue_panel = w == 304. && step < 3;
+                frame += 1;
+                let input = egui::RawInput {
+                    time: Some(f64::from(frame) / 30.0),
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(w, h),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| app.frame_ui(ui));
+                output.textures_delta.clear();
+                shown = output.shapes.iter().find_map(|s| {
+                    let text =
+                        painted_label(&s.shape, "But the night is wide and the road is long")?;
+                    let bounds = egui::Rect::from_min_size(text.pos, text.galley.size());
+                    Some((bounds, s.clip_rect))
+                });
+            }
+            let (bounds, clip) = shown.unwrap_or_else(|| panic!("no active lyric at {w} by {h}"));
+            assert!(
+                clip.expand(1.0).contains_rect(bounds),
+                "{w} by {h}: {bounds:?} in {clip:?}"
+            );
+            assert!(app.lyrics_following);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn fullscreen_lyrics_highlight_preserves_line_layout() {
         let (ctx, mut app) = ui_fixture("lyrics-layout");
         populate(&mut app);

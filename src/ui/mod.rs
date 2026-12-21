@@ -76,7 +76,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         login::show(app, ui, connecting);
         update::show(app, ctx);
         toasts(app, ctx, 20.0);
-        caption_buttons(ui, &app.palette, app.locale);
+        caption_buttons(ui, app);
         fastframe_titlebar::resize(ui);
         return;
     }
@@ -92,7 +92,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             soloist::onboarding(app, ui);
         }
         toasts(app, ctx, 20.0);
-        caption_buttons(ui, &app.palette, app.locale);
+        caption_buttons(ui, app);
         fastframe_titlebar::resize(ui);
         return;
     }
@@ -114,7 +114,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 ui.max_rect().min,
                 vec2(
                     ui.max_rect().width(),
-                    theme::top_bar_height() + theme::titlebar_inset(ui.ctx()),
+                    if app.lyrics_fullscreen.is_some() {
+                        lyrics::CAPTION_HEIGHT
+                    } else {
+                        theme::top_bar_height() + theme::titlebar_inset(ui.ctx())
+                    },
                 ),
             ),
         );
@@ -138,7 +142,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     update::show(app, ctx);
     widgets::drag_ghost(ctx, &app.palette, app.locale, app.backend.art());
     toasts(app, ctx, theme::PLAYER_BAR_HEIGHT + 16.0);
-    caption_buttons(ui, &app.palette, app.locale);
+    caption_buttons(ui, app);
     fastframe_titlebar::resize(ui);
 }
 
@@ -1154,7 +1158,13 @@ pub(super) fn window_controls_reservation(
 /// Draws the caption buttons over the window's top corners in the palette's
 /// colours: Windows' glyphs in the secondary text colour, GNOME's round
 /// buttons in the text colour on the hover surface.
-fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i18n::Locale) {
+fn caption_buttons(ui: &mut egui::Ui, app: &App) {
+    let locale = app.locale;
+    let (palette, header_height) = if app.lyrics_fullscreen.is_some() {
+        (theme::Palette::dark(), lyrics::CAPTION_HEIGHT)
+    } else {
+        (app.palette, theme::CUSTOM_TOP_BAR_HEIGHT)
+    };
     use crate::i18n::gettext;
     let style = fastframe_titlebar::Style {
         icon: if cfg!(target_os = "linux") {
@@ -1163,7 +1173,7 @@ fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i
             palette.secondary
         },
         button: palette.surface_hover,
-        header_height: theme::CUSTOM_TOP_BAR_HEIGHT,
+        header_height,
     };
     // Literal calls, so xgettext extracts each label.
     let minimize = gettext(locale, "Minimize");

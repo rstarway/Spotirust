@@ -367,12 +367,7 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
     }
     // Line wrapping and the space above the sung line both change on resize.
     // Preserve the reader's position when they have paused following.
-    let viewport = ui.available_size();
-    let resized = ui.data_mut(|data| {
-        let previous =
-            data.get_temp_mut_or_default::<egui::Vec2>(egui::Id::unique("lyrics-panel-size"));
-        std::mem::replace(previous, viewport) != viewport
-    });
+    let resized = lyrics_resized(ui, egui::Id::unique("lyrics-panel-size"));
     let follow = app.lyrics_following && (resized || app.lyrics_line_shown != Some(active));
     // The line being sung is bold and in the accent colour; every other
     // line is quiet, regular text, the same before and after it has been
@@ -495,6 +490,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
     app.lyrics_line_shown = Some(active);
 }
 
+fn lyrics_resized(ui: &egui::Ui, id: egui::Id) -> bool {
+    let size = ui.available_size();
+    ui.data_mut(|data| std::mem::replace(data.get_temp_mut_or_default(id), size) != size)
+}
+
+/// Align the window buttons with the compact exit control, clear of the lyrics.
+pub(super) const CAPTION_HEIGHT: f32 = 38.0;
+
 pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
     egui::CentralPanel::default()
         .frame(Frame::new().fill(theme::Palette::dark().window))
@@ -511,23 +514,95 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::ToggleLyricsMilkdrop);
             }
-            let top = theme::titlebar_inset(ui.ctx()) + 24.0;
-            if app.playback_snapshot().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
+            // Measure after the player and Connect strip have taken their rows.
+            let inset = theme::titlebar_inset(ui.ctx());
+            let compact = rect.height() - inset < 300.0;
+            let top = inset + if compact { 4.0 } else { 24.0 };
+            let layout = fullscreen_layout(
+                rect.width(),
+                rect.height() - inset,
+                app.show_queue_panel,
+                app.playback_snapshot().is_some(),
+            );
+            if layout == FullscreenLayout::Cover {
                 with_cover(app, ui, rect, top);
                 return;
             }
-            let width = fullscreen_content_width(rect.width());
+            // Keep the queue available when the large cover no longer fits.
+            // A single column has no divider and never changes the saved width.
+            let mut rect = rect;
+            if layout == FullscreenLayout::Docked {
+                let mut queue = rect;
+                queue.min.x = rect.right() - fullscreen_queue_width(app) - 8.0;
+                queue.max.x -= 8.0;
+                queue.min.y += top.max(CAPTION_HEIGHT);
+                let mut column = ui.new_child(UiBuilder::new().max_rect(queue));
+                super::queue::fullscreen_column(app, &mut column);
+                rect.max.x = queue.left() - 8.0;
+            }
+            let queue_only = layout == FullscreenLayout::QueueOnly;
+            let width = if queue_only {
+                (rect.width() - 16.0).max(0.0)
+            } else {
+                fullscreen_content_width(rect.width())
+            };
             let region = Rect::from_min_max(
                 pos2(rect.center().x - width / 2.0, rect.top() + top),
                 pos2(rect.center().x + width / 2.0, rect.bottom()),
             );
             let mut content = ui.new_child(UiBuilder::new().max_rect(region));
-            fullscreen_header(app, &mut content);
-            content.add_space(20.0);
-            track_heading(app, &mut content);
-            content.add_space(16.0);
+            fullscreen_header(app, &mut content, compact || queue_only);
+            if queue_only {
+                content.shrink_clip_rect(content.available_rect_before_wrap());
+                super::queue::fullscreen_single(app, &mut content);
+                return;
+            }
+            if !compact {
+                content.add_space(20.0);
+                track_heading(app, &mut content);
+                content.add_space(16.0);
+            }
+            content.shrink_clip_rect(content.available_rect_before_wrap());
             fullscreen_contents(app, &mut content);
         });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FullscreenLayout {
+    Cover,
+    Lyrics,
+    Docked,
+    QueueOnly,
+}
+
+const MIN_LYRICS_WITH_COVER: f32 = 260.0;
+
+// Reserve the maximum queue width when choosing a layout. Basing a breakpoint
+// on the saved width would move or remove the divider during its own drag.
+fn fullscreen_layout(width: f32, height: f32, queue: bool, playing: bool) -> FullscreenLayout {
+    let queue_max = super::queue::FULLSCREEN_COLUMN_MAX;
+    let cover_min = if queue {
+        // Margins, two gutters, the smallest cover, lyrics, then queue.
+        96.0 + 128.0 + 160.0 + MIN_LYRICS_WITH_COVER + queue_max
+    } else {
+        COVER_BESIDE_MIN_WIDTH
+    };
+    if playing && width >= cover_min && height >= 480.0 {
+        FullscreenLayout::Cover
+    } else if !queue {
+        FullscreenLayout::Lyrics
+    } else if width >= queue_max + 320.0 {
+        FullscreenLayout::Docked
+    } else {
+        FullscreenLayout::QueueOnly
+    }
+}
+
+fn fullscreen_queue_width(app: &App) -> f32 {
+    app.settings.queue_width.clamp(
+        super::queue::FULLSCREEN_COLUMN_MIN,
+        super::queue::FULLSCREEN_COLUMN_MAX,
+    )
 }
 
 /// The widest the lyrics get beside the cover, so lines stay easy to read.
@@ -546,7 +621,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         pos2(rect.right() - 48.0, rect.bottom() - 40.0),
     );
     let mut header = ui.new_child(UiBuilder::new().max_rect(outer));
-    fullscreen_header(app, &mut header);
+    fullscreen_header(app, &mut header, false);
     let below = Rect::from_min_max(
         pos2(outer.left(), header.min_rect().bottom() + 24.0),
         outer.max,
@@ -559,12 +634,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
     // Without it the room below is untouched, preserving the stock layout.
     let gap = 64.0;
     let queue_width = if app.show_queue_panel {
-        // Shared with the side panel's persisted width; the column's drag
-        // strip below writes the same field.
-        app.settings.queue_width.clamp(
-            super::queue::FULLSCREEN_COLUMN_MIN,
-            super::queue::FULLSCREEN_COLUMN_MAX,
-        )
+        fullscreen_queue_width(app)
     } else {
         0.0
     };
@@ -582,7 +652,10 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         if app.show_queue_panel {
             // The cover docks left; the lyrics take the middle that remains.
             let room = lyrics_end - below.left();
-            let side = (room * 0.42).min(below.height() - 90.0).clamp(160.0, 520.0);
+            let side = (room * 0.42)
+                .min(below.height() - 90.0)
+                .min(room - gap - MIN_LYRICS_WITH_COVER)
+                .clamp(160.0, 520.0);
             let column = Rect::from_min_size(
                 pos2(below.left(), below.center().y - (side + 90.0) / 2.0),
                 vec2(side, side + 90.0),
@@ -955,15 +1028,17 @@ fn cover_uv(view: egui::Vec2, image: egui::Vec2) -> Rect {
     Rect::from_center_size(pos2(0.5, 0.5), size)
 }
 
-fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
+fn fullscreen_header(app: &mut App, ui: &mut egui::Ui, compact: bool) {
     let palette = theme::Palette::dark();
-    ui.horizontal(|ui| {
-        theme::text(
-            ui,
-            gettext(app.locale, "Lyrics"),
-            theme::bold(18.0),
-            palette.text,
-        );
+    // In a window the system controls are painted over this view. Only
+    // reserve the part of their footprint inside the centred column.
+    let caption = fastframe_titlebar::footprint(ui.ctx(), CAPTION_HEIGHT);
+    let window = ui.ctx().content_rect();
+    let mut row = ui.available_rect_before_wrap();
+    row.min.x = row.left().max(window.left() + caption.left);
+    row.max.x = row.right().min(window.right() - caption.right);
+    let mut header = ui.new_child(UiBuilder::new().max_rect(row));
+    header.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::icon_button(
                 ui,
@@ -990,8 +1065,25 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
             {
                 app.actions.push(Action::FollowLyrics);
             }
+            // Keep the exit and Follow controls reachable even when only
+            // the start of the title fits beside them.
+            if ui.available_width() >= 40.0 {
+                let track = compact.then(|| app.playback_snapshot()).flatten();
+                let title = track.as_ref().map_or_else(
+                    || gettext(app.locale, "Lyrics"),
+                    |now| now.title.as_str().into(),
+                );
+                let font = theme::bold(if compact { 15.0 } else { 18.0 });
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(title).font(font).color(palette.text))
+                            .truncate(),
+                    );
+                });
+            }
         });
     });
+    ui.advance_cursor_after_rect(header.min_rect());
 }
 
 fn track_heading(app: &mut App, ui: &mut egui::Ui) {
@@ -1056,13 +1148,31 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 "Couldn't fetch the lyrics: {error}",
             )
             .replace("{error}", error);
-            ui.add_space(8.0);
-            theme::text(ui, message, theme::regular(13.0), palette.text);
-            ui.add_space(8.0);
-            if theme::pill_button(ui, &palette, &gettext(app.locale, "Try again"), false).clicked()
-            {
-                app.actions.push(Action::RetryLyrics);
-            }
+            egui::ScrollArea::vertical()
+                .id_salt("fullscreen-lyrics-error")
+                .min_scrolled_height(0.0)
+                .show(ui, |ui| {
+                    let short = ui.available_height() < 120.0;
+                    if !short {
+                        ui.add_space(8.0);
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(message)
+                                .font(theme::regular(13.0))
+                                .color(palette.text),
+                        )
+                        .wrap(),
+                    );
+                    if !short {
+                        ui.add_space(8.0);
+                    }
+                    if theme::pill_button(ui, &palette, &gettext(app.locale, "Try again"), false)
+                        .clicked()
+                    {
+                        app.actions.push(Action::RetryLyrics);
+                    }
+                });
             return;
         }
         Loadable::Loaded(None) => {
@@ -1107,9 +1217,12 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 || (input.pointer.primary_down() && input.pointer.delta().y != 0.0)
         });
     let following = app.lyrics_following && !manual_scroll;
-    let follow = following && app.lyrics_line_shown != Some(active);
+    let resized = lyrics_resized(ui, egui::Id::unique("fullscreen-lyrics-size"));
+    let follow = following && (resized || app.lyrics_line_shown != Some(active));
     let animation = crate::motion::scroll(ui.ctx(), 0.45);
-    let size = (ui.available_width() * 0.046).clamp(28.0, 42.0);
+    let size = (viewport.width() * 0.046)
+        .clamp(28.0, 42.0)
+        .min((viewport.height() / 4.0).max(16.0));
     // The line being sung takes the theme's accent, though the view is
     // always dark, and grows; each line wraps
     // for its full size all along, so growing can't rewrap its words.
@@ -1125,6 +1238,7 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     ui.spacing_mut().scroll.fade.strength = 0.0;
     egui::ScrollArea::vertical()
         .id_salt(("fullscreen-lyrics-scroll", &now.uri))
+        .min_scrolled_height(0.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
             // Before the first line there is nothing to highlight, so the
@@ -1184,9 +1298,14 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     crate::bidi::layout(ui.painter(), text, font, color, wrap, usize::MAX, None);
                 let galley = scaled(galley, scale);
                 let center = ui.cursor().top() + galley.size().y * 0.5;
-                let edge = ((center - viewport.top()).min(viewport.bottom() - center)
-                    / (size * 2.0))
-                    .clamp(0.0, 1.0);
+                // A wrapped line can span the whole viewport. Never fade
+                // it out just because its centre lies beyond the clip.
+                let edge = if viewport.height() < galley.size().y + size * 4.0 {
+                    1.0
+                } else {
+                    ((center - viewport.top()).min(viewport.bottom() - center) / (size * 2.0))
+                        .clamp(0.0, 1.0)
+                };
                 let at = seek_time(key, &now, line.at_ms);
                 let response = ui
                     .push_id((key, index, at), |ui| {
@@ -1260,6 +1379,19 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::{fullscreen_content_width, preferred_backdrop_art};
+
+    #[test]
+    fn fullscreen_lyrics_reserve_the_queue_dividers_full_range() {
+        use super::{FullscreenLayout::*, fullscreen_layout};
+        assert_eq!(fullscreen_layout(304.0, 104.0, true, true), QueueOnly);
+        assert_eq!(fullscreen_layout(699.0, 580.0, true, true), QueueOnly);
+        assert_eq!(fullscreen_layout(700.0, 580.0, true, true), Docked);
+        assert_eq!(fullscreen_layout(900.0, 580.0, true, true), Docked);
+        assert_eq!(fullscreen_layout(900.0, 580.0, false, true), Cover);
+        assert_eq!(fullscreen_layout(1024.0, 460.0, true, true), Docked);
+        assert_eq!(fullscreen_layout(1024.0, 580.0, true, true), Cover);
+        assert_eq!(fullscreen_layout(1024.0, 580.0, true, false), Docked);
+    }
 
     #[test]
     fn side_panel_lyrics_remain_readable_through_the_highlight_transition() {

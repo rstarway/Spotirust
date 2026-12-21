@@ -98,6 +98,10 @@ pub(crate) fn fullscreen_column_drag_width(saved: f32, delta_x: f32) -> f32 {
 /// the rect; everything here draws inside it.
 pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    // The lyrics backdrop stays dark in both themes. Give the queue its
+    // own surface so light-theme text has the expected background.
+    ui.painter()
+        .rect_filled(ui.max_rect(), theme::RADIUS, palette.panel);
     // Drag strip on the column's left edge: same persisted width the side
     // panel uses, so both follow each resize. Explicit id, stable across
     // frames for the whole drag gesture.
@@ -146,6 +150,18 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     column(app, ui, "queue-fullscreen-scroll");
+}
+
+/// The queue replaces the words where a second column cannot fit.
+pub(super) fn fullscreen_single(app: &mut App, ui: &mut egui::Ui) {
+    Frame::new()
+        .fill(app.palette.panel)
+        .inner_margin(Margin::symmetric(12, 4))
+        .corner_radius(theme::RADIUS)
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            column(app, ui, "queue-fullscreen-scroll");
+        });
 }
 
 pub(super) fn focus_selected_tab(ctx: &egui::Context) {
