@@ -37,6 +37,8 @@ Sign in on Spotify's website. No browser extension is required.
 
 If your build already has a registration your account can use, select **Sign in with Spotify** and approve access. Spotirust loads your library automatically. Local playback has a separate setup step.
 
+In the 0.2.0 development build, the setup instructions and countdowns use the language selected in Spotirust. The Spotify website can use another language. The instructions retain the field names **Client ID**, **Client Secret** and **Redirect URIs** so you can identify them on the dashboard. Never paste a Client Secret into Spotirust.
+
 ### Personal setup on Windows
 
 If you are already signed in but still need to register the app, open **Settings → Account → Setup guide**. You can read the steps and copy the redirect address offline. **Open Spotify dashboard** starts the browser. The guide disappears once the registration is in use.

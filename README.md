@@ -46,6 +46,8 @@ The installer has no Windows Authenticode signature. This beta requires Spotify 
 
 The [0.2.0 development build](TASKS.md#road-to-020) adds paging arrows on Home, a collapsible Now Playing panel, artist release shelves and searchable liked tracks on artist pages. Public profiles reuse the owner name and picture returned with their playlists. The downloads above are still Beta 2.1.
 
+The Windows [sign-in guide](docs/windows.md#sign-in) now follows the app language in all 17 bundled languages. It includes a countdown, a way to resume after saving and a manual option. Spotify still handles consent in your browser.
+
 ## Build from source
 
 On x64 Windows, install Git, Rust via rustup with the MSVC toolchain, Visual Studio C++ Build Tools and the Windows SDK. The repository [pins the Rust toolchain](rust-toolchain.toml). Run these commands from the repository root.

@@ -190,6 +190,15 @@ On Windows, all bundled languages must offer retry after a timeout, refusal or u
 
 For the packaged check, use a test profile and an empty clipboard. Open manual setup, type a partial value and wait a moment. Press Escape, reopen the field and press Ctrl+Z. The field must stay empty. Repeat with **Back**. A partial value must never start sign-in or replace a saved registration.
 
+Check the Windows setup assistant and the manual fallback.
+
+```powershell
+cargo test --locked --no-default-features --lib -- saved_button_is_available manual_setup_translates rejected_registration
+cargo test --locked --no-default-features --test localization
+```
+
+The guide test checks the primary action in both themes for all 17 languages. It covers the save prompt at 4K and 100% to 250% zoom, then checks the other states at the minimum window size and maximum zoom. It injects a stale reply after retry. The manual checks cover the Client Secret warning, both helper controls and the last consent instruction at 760 × 520. A rejected registration should offer import immediately when the field is empty. The imported draft should require a separate sign-in click. These tests run without a browser. Repeat the packaged check with the actual browser and review the translations in context.
+
 Install the setup test prerequisites above and `pywin32`. Test only a trusted local build. The check runs the installer in payload verification mode and launches the player from the selected directory and ZIP. Use the same checkout that produced the candidate.
 
 ```powershell

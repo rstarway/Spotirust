@@ -116,14 +116,15 @@ Repeat these checks on the release candidate.
 - [x] Check [packaged sign-in](docs/testing.md#packaged-first-run) on private Windows desktops. Exercise cold URI launch, restart, repeated HTTPS handoff and dismissal with playback stopped in Russian and English.
 - [x] Start the login UI test with an empty app and default settings. Verify cancellation, manual entry and retry without storing an unconfirmed registration.
 - [x] Keep browser declines, timeouts and provider errors visible on the login screen. Offer a retry with the same registration and a copy button for the local redirect address.
-- [x] Fit the [sign-in card](docs/testing.md#sign-in-layout) at 50–250% zoom. Check the first action and manual field in English and Russian at the smallest logical size. Respect reduced motion and power saving on the splash screen.
+- [x] Fit the [sign-in card](docs/testing.md#sign-in-layout) at 50–250% zoom. Check the first action and manual field in all 17 languages at the smallest logical size. Respect reduced motion and power saving on the splash screen.
 - [x] Allow a direct switch from the waiting Windows assistant to manual setup. Let Escape cancel the browser authorization wait.
 - [x] Cancel the assistant with Escape and ignore late imports during manual entry or a retry. Test both orders of cancellation and completion.
 - [x] Run the Windows form assistant against local fixtures in Chrome and Edge. Confirm asynchronous field updates without repeating writes, preserve existing values and leave agreement and submission to the user.
 - [x] Test fresh Chrome and Edge profiles with default accessibility settings. Wait for the first document while the same window stays active, then follow that document only.
 - [x] Offer an immediate retry after Save. Keep the retry read-only and prevent late results from starting a second sign-in.
 - [x] Show the remaining Save window independently of tab detection. Keep repeated retries in read-only mode if the saved tab was missed.
-- [x] Keep the retry button above the instructions at high zoom. Check both themes in Russian and English up to 250% and at 4K.
+- [x] Keep the retry button above the instructions at high zoom. Check both themes in all 17 languages up to 250% and at 4K.
+- [x] Translate the Windows setup assistant, both timers and the manual fallback. Check that the helper remains available after Spotify rejects an unknown ID and never submits a manual import automatically.
 - [x] Verify the packaged client on the live Spotify dashboard in Chrome with a fresh Spotirust profile. Confirm the name, description and redirect URI in the saved list before submission. The form used required-field labels and omitted the Web API selector.
 - [ ] Repeat live form filling in Edge. Check cancellation and manual setup in both browsers.
 - [x] Verify delayed Save recovery on the live Chrome dashboard. Retry recognized the saved app without a manual paste. After consent, the packaged client loaded Liked Songs and restored the same count in a new process without another prompt.
