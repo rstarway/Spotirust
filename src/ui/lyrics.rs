@@ -76,38 +76,6 @@ fn end_room(viewport: f32, synced: bool, line_height: f32, content_below: Option
 /// How long a line takes to light up or fade.
 const LIGHT_UP_SECONDS: f32 = 0.22;
 
-/// egui retains focus candidates between keyboard navigations. A timed
-/// lyric's id includes its song, output and timestamp so a delayed click
-/// cannot seek a replacement line. Retire only ids that left this view.
-#[derive(Clone, Default)]
-struct LineFocus(Vec<egui::Id>);
-
-impl LineFocus {
-    fn take(ui: &egui::Ui, view: egui::Id) -> Self {
-        ui.data_mut(|data| std::mem::take(data.get_temp_mut_or_default::<Self>(view)))
-    }
-
-    fn record(&mut self, ui: &egui::Ui, index: usize, id: egui::Id) {
-        if let Some(old) = self.0.get_mut(index) {
-            if *old != id {
-                ui.memory_mut(|memory| memory.ignore_focus(*old));
-                *old = id;
-            }
-        } else {
-            self.0.push(id);
-        }
-    }
-
-    fn finish(mut self, ui: &egui::Ui, view: egui::Id, count: usize) {
-        ui.memory_mut(|memory| {
-            for id in self.0.drain(count..) {
-                memory.ignore_focus(id);
-            }
-            *memory.data.get_temp_mut_or_default::<Self>(view) = self;
-        });
-    }
-}
-
 /// Only the incoming and outgoing lines need animation. Keep one transition
 /// per view instead of retaining an egui animation for every song and line.
 #[derive(Clone, Copy, Default)]
@@ -519,8 +487,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
             let mut sung_center = None;
             let mut sung_height = 0.0;
             let mut last_bottom = 0.0;
-            let view = egui::Id::unique("panel-line-focus");
-            let mut focus = LineFocus::take(ui, view);
             for (index, line) in lyrics.lines.iter().enumerate() {
                 let is_active = active == Some(index);
                 let lit = highlighted.level(index);
@@ -562,7 +528,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
                     ui.add(label.sense(sense))
                 };
                 crate::autoscroll::row(ui, &response);
-                focus.record(ui, index, response.id);
                 let rect = response.rect;
                 if is_active {
                     sung_center = Some(rect.center().y);
@@ -577,7 +542,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
                 }
                 ui.add_space(LINE_GAP);
             }
-            focus.finish(ui, view, lyrics.lines.len());
             // Words without timing can only be followed by the clock: sit
             // at the part of the text the song is probably at.
             if app.lyrics_following && !lyrics.synced && now.duration_ms > 0 {
@@ -1376,8 +1340,6 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
             let mut sung_center = None;
             let mut sung_height = 0.0;
             let mut last_bottom = 0.0;
-            let view = egui::Id::unique("fullscreen-line-focus");
-            let mut focus = LineFocus::take(ui, view);
             for (index, line) in lyrics.lines.iter().enumerate() {
                 let is_active = active == Some(index);
                 let lit = highlighted.level(index);
@@ -1424,7 +1386,6 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                         ui.add(egui::Label::new(galley).sense(sense))
                     })
                     .inner;
-                focus.record(ui, index, response.id);
                 let rect = response.rect;
                 if is_active {
                     sung_center = Some(rect.center().y);
@@ -1439,7 +1400,6 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 }
                 ui.add_space(FULLSCREEN_LINE_GAP);
             }
-            focus.finish(ui, view, lyrics.lines.len());
             // Words without timing can only be followed by the clock: sit
             // at the part of the text the song is probably at.
             if following && !lyrics.synced && now.duration_ms > 0 {
@@ -1506,33 +1466,6 @@ mod tests {
         assert_eq!((state.level(1), state.level(2)), (1.0, 0.0));
         state.advance(None, 1.5, 0.0);
         assert_eq!(state.level(1), 0.0);
-    }
-
-    #[test]
-    fn lyric_focus_survives_a_redraw_but_not_replacement_or_removal() {
-        let ctx = egui::Context::default();
-        let view = egui::Id::unique("focus-test");
-        let first = view.with("first");
-        let second = view.with("second");
-        let mut output = ctx.run_ui(Default::default(), |ui| {
-            let draw = |ids: &[egui::Id]| {
-                let mut focus = super::LineFocus::take(ui, view);
-                for (i, &id) in ids.iter().enumerate() {
-                    focus.record(ui, i, id);
-                }
-                focus.finish(ui, view, ids.len());
-            };
-            draw(&[first, second]);
-            ui.memory_mut(|m| m.request_focus(first));
-            draw(&[first, second]);
-            assert!(ui.memory(|m| m.has_focus(first)));
-            draw(&[view.with("new"), second]);
-            assert!(!ui.memory(|m| m.has_focus(first)));
-            ui.memory_mut(|m| m.request_focus(second));
-            draw(&[]);
-            assert!(!ui.memory(|m| m.has_focus(second)));
-        });
-        output.textures_delta.clear();
     }
 
     #[test]

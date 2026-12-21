@@ -322,6 +322,42 @@ pub fn text_rendering() -> fastframe_text::TextRendering {
     })
 }
 
+/// egui 0.38 retains keyboard and screen reader candidates until directional
+/// navigation. Songs, queue entries and virtualized rows use fresh IDs to keep
+/// a held click from activating a different item. Release disappeared controls
+/// after layout, even when the user navigates exclusively with the mouse.
+#[derive(Default)]
+struct FocusCleanup {
+    removed: Vec<egui::Id>,
+}
+
+impl egui::Plugin for FocusCleanup {
+    fn debug_name(&self) -> &'static str {
+        "FocusCleanup"
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        ui.ctx().viewport(|viewport| {
+            let current = &viewport.this_pass.widgets;
+            for (_, widgets) in viewport.prev_pass.widgets.layers() {
+                for widget in widgets {
+                    if widget.enabled && widget.sense.is_focusable() && !current.contains(widget.id)
+                    {
+                        self.removed.push(widget.id);
+                    }
+                }
+            }
+        });
+        if !self.removed.is_empty() {
+            ui.memory_mut(|memory| {
+                for id in self.removed.drain(..) {
+                    memory.ignore_focus(id);
+                }
+            });
+        }
+    }
+}
+
 /// Install fonts, icons, and the base style once.
 pub fn install(ctx: &egui::Context) {
     install_fonts(ctx);
@@ -330,6 +366,7 @@ pub fn install(ctx: &egui::Context) {
     fastframe_titlebar::install(ctx);
     // Colour emoji over every text egui draws (see `crate::emoji`).
     ctx.add_plugin(fastframe_emoji::EmojiPlugin::default());
+    ctx.add_plugin(FocusCleanup::default());
 }
 
 /// Applies the palette to egui's own widgets so dialogs, menus, and text
@@ -1255,6 +1292,46 @@ pub fn subtle(ui: &mut egui::Ui, palette: &Palette, label: &str) -> Response {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn focus_requests_only_reach_controls_still_on_screen() {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+
+        let ctx = egui::Context::default();
+        ctx.add_plugin(FocusCleanup::default());
+        let first = egui::Id::unique("first-track");
+        let second = egui::Id::unique("second-track");
+        let draw = |ids: &[egui::Id], request: Option<egui::Id>| {
+            let mut input = egui::RawInput::default();
+            if let Some(id) = request {
+                input
+                    .events
+                    .push(egui::Event::AccessKitActionRequest(ActionRequest {
+                        target_tree: TreeId::ROOT,
+                        target_node: id.accesskit_id(),
+                        action: Action::Focus,
+                        data: None,
+                    }));
+            }
+            ctx.run_ui(input, |ui| {
+                for &id in ids {
+                    let (_, rect) = ui.allocate_space(egui::vec2(80.0, 24.0));
+                    ui.interact(rect, id, egui::Sense::click());
+                }
+            })
+            .drop_without_applying_deltas();
+            ctx.memory(|m| m.focused())
+        };
+
+        assert_eq!(draw(&[first, second], None), None);
+        assert_eq!(draw(&[first, second], Some(first)), Some(first));
+        assert_eq!(draw(&[second, first], None), Some(first));
+        assert_eq!(draw(&[second], None), None);
+        assert_eq!(draw(&[second], Some(first)), None);
+        assert_eq!(draw(&[second], Some(second)), Some(second));
+        assert_eq!(draw(&[], None), None);
+        assert_eq!(draw(&[], Some(second)), None);
+    }
 
     /// The play disc's hover follows the palette's text (#1426): the
     /// built-in dark theme's is white as it always was, a custom theme's
