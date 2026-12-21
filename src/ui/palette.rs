@@ -20,7 +20,7 @@ fn input_id() -> egui::Id {
 #[derive(Clone, Default)]
 struct PaletteState {
     query: String,
-    selected: usize,
+    selected: Option<usize>,
     stamp: Option<u64>,
     items: Vec<PaletteItem>,
 }
@@ -41,7 +41,7 @@ pub fn toggle(ctx: &egui::Context) {
 
 pub fn close(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<PaletteState>(open_id()));
-    ctx.memory_mut(|m| m.surrender_focus(input_id()));
+    super::widgets::forget_text_edit(ctx, input_id());
 }
 
 #[derive(Clone)]
@@ -49,6 +49,19 @@ enum PaletteTarget {
     Open(Page),
     Action(Action),
     ClearRam,
+}
+
+impl PaletteTarget {
+    /// Match destinations across a refresh, even if names or ranks change.
+    fn id(&self) -> egui::Id {
+        let id = egui::Id::unique("palette-result").with(std::mem::discriminant(self));
+        match self {
+            Self::Open(page) => id.with(page),
+            Self::Action(Action::OpenLink(uri)) => id.with(uri),
+            Self::Action(action) => id.with(std::mem::discriminant(action)),
+            Self::ClearRam => id,
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -305,10 +318,13 @@ impl PaletteState {
     fn move_selection(&mut self, down: usize, up: usize) {
         let count = self.items.len();
         if count == 0 {
-            self.selected = 0;
-        } else {
-            self.selected =
-                (self.selected.min(count - 1) + down % count + count - up % count) % count;
+            self.selected = None;
+        } else if down != 0 || up != 0 {
+            // After a removal, Down selects the first row and Up the last.
+            let start = self
+                .selected
+                .unwrap_or(if down > up { count - 1 } else { 0 });
+            self.selected = Some((start + down % count + count - up % count) % count);
         }
     }
 }
@@ -317,16 +333,18 @@ fn result_row(
     ui: &mut egui::Ui,
     palette: &theme::Palette,
     item: &PaletteItem,
-    selected: &mut usize,
+    selected: &mut Option<usize>,
     index: usize,
     moving: bool,
     enter: bool,
 ) -> bool {
-    let (row, response) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+    let (slot, row) = ui.allocate_space(vec2(ui.available_width(), 38.0));
+    // A release over the old slot must not activate its new occupant.
+    let response = ui.interact(row, slot.with(item.target.id()), Sense::click());
     if !moving && !enter && response.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
-        *selected = index;
+        *selected = Some(index);
     }
-    let active = index == *selected;
+    let active = Some(index) == *selected;
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &item.title));
     if active && moving {
@@ -472,11 +490,22 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             );
             ui.add_space(6.0);
             let reset = edited || state.stamp.is_none();
-            if reset {
-                state.selected = 0;
-            }
+            let previous = state.selected;
+            let stamp = state.stamp;
+            let selected_id = previous
+                .and_then(|i| state.items.get(i))
+                .map(|item| item.target.id());
             state.refresh(app);
+            if reset {
+                state.selected = (!state.items.is_empty()).then_some(0);
+            } else if stamp != state.stamp {
+                // Leave no selection if the old result disappeared. Enter must
+                // wait for a new choice, including on the next frame.
+                state.selected = selected_id
+                    .and_then(|id| state.items.iter().position(|item| item.target.id() == id));
+            }
             state.move_selection(down, up);
+            let moving = down + up > 0 || (!reset && state.selected != previous);
             let height = (screen.bottom() - ui.cursor().top() - frame.total_margin().bottom - 8.0)
                 .clamp(1.0, 320.0);
             let mut scroll = egui::ScrollArea::vertical()
@@ -502,15 +531,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     ui.add_space(12.0);
                 }
                 for (idx, item) in state.items.iter().enumerate() {
-                    if result_row(
-                        ui,
-                        &palette,
-                        item,
-                        &mut state.selected,
-                        idx,
-                        down + up > 0,
-                        enter,
-                    ) {
+                    if result_row(ui, &palette, item, &mut state.selected, idx, moving, enter) {
                         chosen = Some(item.target.clone());
                     }
                 }

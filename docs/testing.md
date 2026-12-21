@@ -406,12 +406,14 @@ These headless tests use generated input and a paused demo. They do not move the
 
 The application menu tests check labels in all 17 languages. In a 304 × 208 viewport, **End** scrolls the last item into view. Moving back up and toggling local playback leaves the check mark set on reopening. Another test changes the memory reading from 99 to 100 MiB while the cache row has focus. Pressing **Down** and **Enter** should open the command palette and keep the current page until a second **Enter**.
 
+In the command palette, select a playlist, reorder the library and press Enter. The same playlist should open. If the playlist disappears while selected, Enter must wait for another choice. Releasing a held click on the replacement or invoking the previous accessibility action must do nothing. A fresh click should still open the result. Closing the palette must also remove the query editor and its undo history.
+
 ```powershell
 cargo test --locked --no-default-features --lib ui::app_menu::tests
 cargo test --locked --no-default-features --lib ui::card_menu::tests
 cargo test --locked --no-default-features --lib artist_view::tests
 cargo test --locked --no-default-features --lib relative_date::tests
-cargo test --locked --no-default-features --lib -- application_menu_ ellipsis_menu_stays_open
+cargo test --locked --no-default-features --lib -- application_menu_ ellipsis_menu_stays_open palette_tracks palette_discards
 cargo test --locked --no-default-features --features demo-memory --lib menu_probe_records_two_visible_outputs
 ```
 

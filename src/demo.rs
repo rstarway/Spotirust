@@ -3134,6 +3134,111 @@ mod tests {
     }
 
     #[test]
+    fn palette_tracks_the_selected_playlist_across_a_library_refresh() {
+        use crate::ui::palette;
+        use egui::{Key, Modifiers};
+        let (ctx, mut app) = accessible_app("palette-refresh");
+        app.backend.set_offline(true);
+        let draw = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| palette::show(app, ui.ctx()),
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let key = |k| vec![keyboard(k, Modifiers::NONE)];
+        let choose_second = |app: &mut App| {
+            app.actions.clear();
+            app.library.playlists = Loadable::Loaded(
+                (0..3)
+                    .map(|i| Playlist {
+                        name: format!("Zebra {i}"),
+                        ..playlist(i)
+                    })
+                    .collect(),
+            );
+            palette::toggle(&ctx);
+            draw(app, vec![]);
+            draw(app, vec![]);
+            draw(app, vec![egui::Event::Text("zebra".into())]);
+            draw(app, key(Key::ArrowDown))
+        };
+
+        choose_second(&mut app);
+        app.library.playlists.get_mut().unwrap().swap(0, 1);
+        draw(&mut app, key(Key::Enter));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::Open(Page::Playlist(id))] if id == "pl1"),
+            "{:?}",
+            app.actions
+        );
+        assert!(!palette::is_open(&ctx));
+
+        let tree = choose_second(&mut app);
+        let old = accessible_node(&tree, "Zebra 1", egui::accesskit::Role::Button);
+        let row = tree
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == old)
+            .unwrap()
+            .1
+            .bounds()
+            .unwrap();
+        let pos = egui::pos2(row.x0 as f32 + 40.0, row.y0 as f32 + 18.0);
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.library.playlists.get_mut().unwrap().remove(1);
+        draw(&mut app, vec![release]);
+        draw(&mut app, vec![]);
+        draw(&mut app, key(Key::Enter));
+        draw(
+            &mut app,
+            vec![accessible_action(old, egui::accesskit::Action::Click, None)],
+        );
+        assert!(app.actions.is_empty() && palette::is_open(&ctx));
+        draw(&mut app, key(Key::ArrowDown));
+        draw(&mut app, key(Key::Enter));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::Open(Page::Playlist(id))] if id == "pl0")
+        );
+        choose_second(&mut app);
+        draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::Open(Page::Playlist(id))] if id == "pl1")
+        );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn palette_discards_the_editor_when_a_query_is_closed() {
+        use crate::ui::palette;
+        let (ctx, mut app) = accessible_app("palette-undo");
+        app.backend.set_offline(true);
+        let id = egui::Id::unique("cmd-palette-input");
+        palette::toggle(&ctx);
+        accessible_frame(&ctx, &mut app, vec![]);
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![egui::Event::Paste("spotify:playlist:AbC123".into())],
+        );
+        assert!(egui::text_edit::TextEditState::load(&ctx, id).is_some());
+        accessible_frame(
+            &ctx,
+            &mut app,
+            vec![keyboard(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(!palette::is_open(&ctx));
+        assert!(egui::text_edit::TextEditState::load(&ctx, id).is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn palette_closing_clears_the_query_and_reopening_resets_scroll() {
         use crate::ui::palette;
         use egui::accesskit::Role;

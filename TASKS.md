@@ -83,6 +83,7 @@ Repeat these checks on the release candidate.
 - [x] Instrument the first and repeat opening of the top-left menu in the [runtime probe](docs/testing.md#read-the-results). Count completed frames with a visible command row and exclude the gap between clicks.
 - [x] Avoid drawing the page twice when the top-left menu measures its icons. Cover first and repeat opens with single-pass and multi-pass layouts.
 - [x] Translate the application menu, keep focus when the memory reading changes and require a separate Enter to run a palette command.
+- [x] Keep the selected command palette result through a library reorder. Cancel outdated clicks and discard editor history on close.
 - [x] Keep Ignore link and Connect Spotify together inside the sign-in card at high zoom. Check all 17 languages in a 760 × 520 window.
 - [x] Reveal incoming links in a scrolled sign-in card without discarding proxy edits. Ignore delayed dismissal of an older link, including a repeated URI.
 - [x] Share a context menu across browsing cards. Verify keyboard activation, duplicate items, reordering and removal.
