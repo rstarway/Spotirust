@@ -966,19 +966,36 @@ fn prepare_table_view(
             }
             _ => view_indices(items, &app.play_counts, needle, sort),
         };
-        let mut view_positions = Vec::new();
-        let view_uris = (sort.is_some() || !needle.is_empty() || plays_shown_rows).then(|| {
-            let mut uris = Vec::new();
-            view_positions.resize(items.len(), None);
-            for &index in &visible {
-                let item = &items[index].0;
-                if widgets::playable_in(app, item, context_uri) {
-                    uris.push(item.uri().to_string());
-                    view_positions[index] = NonZeroUsize::new(uris.len());
+        // Typing more of the same artist or album often keeps every matching row.
+        // Compare ordered occurrences, including duplicates. Clearing a filter
+        // can switch back to native context playback even when all rows match.
+        let play_view = sort.is_some() || !needle.is_empty() || plays_shown_rows;
+        let (visible, view_uris, view_positions) = if let Some(previous) =
+            compatible.filter(|previous| {
+                previous.view_uris.is_some() == play_view && previous.visible.as_ref() == visible
+            }) {
+            (
+                Arc::clone(&previous.visible),
+                previous.view_uris.clone(),
+                Arc::clone(&previous.view_positions),
+            )
+        } else {
+            let mut view_positions = Vec::new();
+            let view_uris = play_view.then(|| {
+                let mut uris = Vec::with_capacity(visible.len());
+                view_positions.resize(items.len(), None);
+                for &index in &visible {
+                    let item = &items[index].0;
+                    if widgets::playable_in(app, item, context_uri) {
+                        uris.push(item.uri().to_string());
+                        view_positions[index] = NonZeroUsize::new(uris.len());
+                    }
                 }
-            }
-            Arc::<[String]>::from(uris)
-        });
+                Arc::<[String]>::from(uris)
+            });
+
+            (visible.into(), view_uris, view_positions.into())
+        };
         let entry = Arc::new(TableCache {
             sort,
             needle: needle.to_string(),
@@ -986,10 +1003,10 @@ fn prepare_table_view(
             user_names_revision: app.user_names_revision,
             local_files: local_files_scan(app),
             plays_order: order,
-            visible: visible.into(),
+            visible,
             view_uris,
             plays_shown_rows,
-            view_positions: view_positions.into(),
+            view_positions,
         });
         if let Some(rows) = app.table_rows.get_mut(page).filter(|rows| source(rows)) {
             rows.view = Some(Arc::clone(&entry));
@@ -6096,6 +6113,70 @@ mod tests {
 
         assert_eq!(calls.get(), visible.len());
         assert_eq!(visible, [3, 0, 1, 2]);
+    }
+
+    #[test]
+    fn unchanged_filter_results_share_playback_until_the_playlist_changes() {
+        let mut app = test_app();
+        let page = Page::Playlist("filter".into());
+        let context = "spotify:playlist:filter";
+        let items = cached_table_items(&mut app, page.clone(), 1, 0, 0, || {
+            let mut rows = make_large_tracks(3);
+            rows.push(rows[0].clone());
+            rows
+        });
+        let prepare = |app: &mut App, needle: &str, revision| {
+            prepare_table_view(
+                app,
+                &page,
+                &items,
+                ViewOptions {
+                    context_uri: Some(context),
+                    needle,
+                    sort: None,
+                    plays_shown_rows: false,
+                },
+                revision,
+            )
+        };
+        let empty = prepare(&mut app, "", 0);
+        assert!(empty.view_uris.is_none());
+        let all = prepare(&mut app, "song", 0);
+        assert_eq!(all.view_uris.as_ref().unwrap().len(), 4);
+        let same = prepare(&mut app, "metadata song", 0);
+        assert_eq!(same.needle, "metadata song");
+        assert_eq!(all.needle, "song");
+        assert!(Arc::ptr_eq(&all.visible, &same.visible));
+        assert!(Arc::ptr_eq(&all.view_positions, &same.view_positions));
+        assert!(Arc::ptr_eq(
+            all.view_uris.as_ref().unwrap(),
+            same.view_uris.as_ref().unwrap()
+        ));
+        assert!(Arc::ptr_eq(&same, &prepare(&mut app, "metadata song", 0)));
+        let duplicates = prepare(&mut app, "song 0", 0);
+        assert_eq!(&*duplicates.visible, &[0, 3]);
+        assert_eq!(duplicates.view_uris.as_ref().unwrap().len(), 2);
+        assert_eq!(duplicates.view_positions[3], NonZeroUsize::new(2));
+        let other = prepare(&mut app, "song 1", 0);
+        assert_eq!(&*other.visible, &[1]);
+        let changed = prepare(&mut app, "song 2", 0);
+        assert_eq!(&*changed.visible, &[2]);
+        assert_eq!(changed.view_uris.as_ref().unwrap()[0], items[2].0.uri());
+        let reset = prepare(&mut app, "song", 0);
+        assert_eq!(&*reset.visible, &*all.visible);
+        app.hidden_songs
+            .insert(context.into(), [items[0].0.uri().to_owned()].into());
+        let hidden = prepare(&mut app, "metadata song", 1);
+        assert_eq!(&*hidden.visible, &*reset.visible);
+        assert_eq!(hidden.view_uris.as_ref().unwrap().len(), 2);
+        assert_eq!(hidden.view_positions[0], None);
+        assert_eq!(hidden.view_positions[3], None);
+        app.hidden_songs.clear();
+        let unhidden = prepare(&mut app, "song", 2);
+        assert_eq!(unhidden.view_uris.as_ref().unwrap().len(), 4);
+        let original = prepare(&mut app, "", 2);
+        assert!(original.view_uris.is_none());
+        assert!(original.view_positions.is_empty());
     }
 
     #[test]
