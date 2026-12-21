@@ -2,7 +2,7 @@
 
 use egui::{Align, Color32, Frame, Layout, Margin, Rect, Sense, UiBuilder, pos2, vec2};
 
-use crate::app::App;
+use crate::app::{App, NowPlaying};
 use crate::i18n::{gettext, pgettext};
 use crate::model::{Action, Loadable};
 use crate::theme::{self, Icon};
@@ -159,7 +159,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                 }
                 // Follow the song in the actual visible area. A second viewport
                 // would center the line behind the transport in short windows.
-                let now = app.now_playing();
+                let now = app.playback_snapshot();
                 let has_lines = now.is_some()
                     && matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental);
                 if short && !has_lines {
@@ -167,9 +167,9 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                         .id_salt("lyrics-status")
                         .min_scrolled_height(0.0)
                         .auto_shrink([false, false])
-                        .show(ui, |ui| contents(app, ui, now));
+                        .show(ui, |ui| contents(app, ui, now.as_deref()));
                 } else {
-                    contents(app, ui, now);
+                    contents(app, ui, now.as_deref());
                 }
             });
     });
@@ -252,7 +252,27 @@ fn panel_colors(palette: &theme::Palette) -> (Color32, Color32) {
     (readable(palette.secondary), readable(palette.accent))
 }
 
-fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying>) {
+// A release must still point at the same song, output and timestamp.
+// Hash the playback identity once for the whole view, even on long songs.
+fn seek_key(app: &App, now: &NowPlaying, synced: bool) -> Option<u64> {
+    (synced && app.lyrics_uri.as_deref() == Some(now.uri.as_str()))
+        .then(|| egui::util::hash((&now.uri, super::playback_target_key(app, Some(now)))))
+}
+
+fn seek_time(key: Option<u64>, now: &NowPlaying, timestamp: Option<u32>) -> Option<u32> {
+    key?;
+    timestamp.filter(|&at| now.duration_ms == 0 || at <= now.duration_ms)
+}
+
+fn seek_line(app: &mut App, now: &NowPlaying, at: u32) {
+    app.actions.push(Action::SeekTrack {
+        uri: now.uri.clone(),
+        at,
+        target: app.target(),
+    });
+}
+
+fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<&NowPlaying>) {
     let palette = app.palette;
     let Some(now) = now else {
         widgets::empty_state(
@@ -335,6 +355,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying
     };
 
     let active = lyrics.active_line(now.position_ms);
+    let key = seek_key(app, now, lyrics.synced);
+    let mut seek = None;
     let compact = ui.available_height() < 100.0;
     let size = if compact { 14.0 } else { LINE_SIZE };
     // Read wheel input before the scroll area consumes it.
@@ -400,13 +422,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying
                 } else {
                     line.text.as_str()
                 };
-                let sense = if lyrics.synced {
+                let at = seek_time(key, now, line.at_ms);
+                let sense = if at.is_some() {
                     Sense::click()
                 } else {
                     Sense::hover()
                 };
-                let response = if crate::bidi::is_rtl(text) {
-                    let galley = crate::bidi::layout(
+                let label = if crate::bidi::is_rtl(text) {
+                    egui::Label::new(crate::bidi::layout(
                         ui.painter(),
                         text,
                         font,
@@ -414,13 +437,15 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying
                         ui.available_width(),
                         usize::MAX,
                         None,
-                    );
-                    ui.add(egui::Label::new(galley).sense(sense))
+                    ))
                 } else {
-                    ui.add(
-                        egui::Label::new(egui::RichText::new(text).font(font).color(color))
-                            .sense(sense),
-                    )
+                    egui::Label::new(egui::RichText::new(text).font(font).color(color))
+                };
+                let response = if at.is_some() {
+                    ui.push_id((key, index, at), |ui| ui.add(label.sense(sense)))
+                        .inner
+                } else {
+                    ui.add(label.sense(sense))
                 };
                 crate::autoscroll::row(ui, &response);
                 let rect = response.rect;
@@ -429,12 +454,8 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying
                     sung_height = rect.height();
                 }
                 last_bottom = rect.bottom();
-                if lyrics.synced
-                    && response.clicked()
-                    && let Some(at_ms) = line.at_ms
-                {
-                    app.actions.push(Action::Seek(at_ms));
-                    app.lyrics_following = true;
+                if response.clicked() {
+                    seek = at;
                 }
                 if is_active && follow {
                     show_sung_line(ui, rect, None);
@@ -467,6 +488,10 @@ fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying
         },
     );
     crate::autoscroll::lyrics(ui, scroll.id);
+    if let Some(at) = seek {
+        seek_line(app, now, at);
+        app.lyrics_following = true;
+    }
     app.lyrics_line_shown = Some(active);
 }
 
@@ -487,7 +512,7 @@ pub fn fullscreen(app: &mut App, ui: &mut egui::Ui) {
                 app.actions.push(Action::ToggleLyricsMilkdrop);
             }
             let top = theme::titlebar_inset(ui.ctx()) + 24.0;
-            if app.now_playing().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
+            if app.playback_snapshot().is_some() && rect.width() >= COVER_BESIDE_MIN_WIDTH {
                 with_cover(app, ui, rect, top);
                 return;
             }
@@ -667,7 +692,7 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
 /// The playing song's cover filling the top of `column`, with its title and
 /// artists beneath, aligned to its left edge or centred.
 fn big_cover(app: &mut App, ui: &mut egui::Ui, column: Rect, align: Align) {
-    let Some(now) = app.now_playing() else {
+    let Some(now) = app.playback_snapshot() else {
         return;
     };
     let side = column.width();
@@ -723,7 +748,7 @@ fn fullscreen_content_width(viewport_width: f32) -> f32 {
     (viewport_width * 0.72).clamp(400.0, 960.0).min(available)
 }
 
-fn preferred_backdrop_art(small: Option<String>, large: Option<String>) -> Option<String> {
+fn preferred_backdrop_art<'a>(small: Option<&'a str>, large: Option<&'a str>) -> Option<&'a str> {
     small.or(large)
 }
 
@@ -772,7 +797,7 @@ fn milkdrop_backdrop(app: &mut App, ui: &mut egui::Ui, rect: Rect) -> bool {
     ui.painter()
         .with_clip_rect(rect)
         .image(texture, rect, UV, tint);
-    if app.now_playing().is_some_and(|now| now.playing) {
+    if app.playback_snapshot().is_some_and(|now| now.playing) {
         theme::visualiser_frame(&ctx, Some(app.milkdrop_pane_fps()));
     }
     true
@@ -795,7 +820,7 @@ pub fn immersive(app: &mut App, ui: &mut egui::Ui) -> bool {
         Picture::Waiting => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
         Picture::None => app.actions.push(Action::LeaveImmersive),
     }
-    if app.now_playing().is_some_and(|now| now.playing) {
+    if app.playback_snapshot().is_some_and(|now| now.playing) {
         theme::visualiser_frame(&ctx, Some(app.milkdrop_pane_fps()));
     }
     let moved = ctx.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
@@ -846,13 +871,14 @@ fn background(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if milkdrop_backdrop(app, ui, rect) {
         return;
     }
-    let art = app
-        .now_playing()
-        .and_then(|now| preferred_backdrop_art(now.art_small, now.art_url));
+    let now = app.playback_snapshot();
+    let art = now
+        .as_ref()
+        .and_then(|now| preferred_backdrop_art(now.art_small.as_deref(), now.art_url.as_deref()));
     let painter = ui.painter().with_clip_rect(rect);
     let image = app
         .lyrics_backdrop
-        .texture(ui.ctx(), app.backend.art(), art.as_deref())
+        .texture(ui.ctx(), app.backend.art(), art)
         .map(|texture| (texture.id(), texture.resolution_vec2()));
     // Art that fills its picture is one layer the size of the window, already
     // as dark as it ends up. The art, a veil and a gradient were three, and
@@ -969,7 +995,7 @@ fn fullscreen_header(app: &mut App, ui: &mut egui::Ui) {
 }
 
 fn track_heading(app: &mut App, ui: &mut egui::Ui) {
-    if let Some(now) = app.now_playing() {
+    if let Some(now) = app.playback_snapshot() {
         ui.horizontal(|ui| {
             let size = 52.0;
             let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
@@ -1008,7 +1034,7 @@ fn track_heading(app: &mut App, ui: &mut egui::Ui) {
 
 fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
     let palette = theme::Palette::dark();
-    let Some(now) = app.now_playing() else {
+    let Some(now) = app.playback_snapshot() else {
         widgets::empty_state(
             ui,
             &palette,
@@ -1059,10 +1085,12 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
             );
             return;
         }
-        Loadable::Loaded(Some(lyrics)) => lyrics.clone(),
+        Loadable::Loaded(Some(lyrics)) => lyrics,
     };
 
     let active = lyrics.active_line(now.position_ms);
+    let key = seek_key(app, &now, lyrics.synced);
+    let mut seek = None;
     // A Follow click resets the remembered line after drawing. Other frames
     // record the shown line before any line-click action restores following.
     if !app
@@ -1159,8 +1187,9 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                 let edge = ((center - viewport.top()).min(viewport.bottom() - center)
                     / (size * 2.0))
                     .clamp(0.0, 1.0);
+                let at = seek_time(key, &now, line.at_ms);
                 let response = ui
-                    .scope(|ui| {
+                    .push_id((key, index, at), |ui| {
                         ui.multiply_opacity(edge * edge * (3.0 - 2.0 * edge));
                         ui.add(egui::Label::new(galley).sense(sense))
                     })
@@ -1171,12 +1200,8 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
                     sung_height = rect.height();
                 }
                 last_bottom = rect.bottom();
-                if lyrics.synced
-                    && response.clicked()
-                    && let Some(at_ms) = line.at_ms
-                {
-                    app.actions.push(Action::Seek(at_ms));
-                    app.actions.push(Action::FollowLyrics);
+                if response.clicked() {
+                    seek = at;
                 }
                 if is_active && follow {
                     show_sung_line(ui, rect, Some(animation));
@@ -1225,6 +1250,10 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
             .request_repaint_after(std::time::Duration::from_millis(u64::from(
                 next - now.position_ms,
             )));
+    }
+    if let Some(at) = seek {
+        seek_line(app, &now, at);
+        app.actions.push(Action::FollowLyrics);
     }
 }
 
@@ -1435,16 +1464,11 @@ mod tests {
 
     #[test]
     fn fullscreen_backdrop_prefers_small_art_with_large_art_as_fallback() {
-        let small = "small".to_string();
-        let large = "large".to_string();
         assert_eq!(
-            preferred_backdrop_art(Some(small.clone()), Some(large.clone())),
-            Some(small)
+            preferred_backdrop_art(Some("small"), Some("large")),
+            Some("small")
         );
-        assert_eq!(
-            preferred_backdrop_art(None, Some(large.clone())),
-            Some(large)
-        );
+        assert_eq!(preferred_backdrop_art(None, Some("large")), Some("large"));
         assert_eq!(preferred_backdrop_art(None, None), None);
     }
 

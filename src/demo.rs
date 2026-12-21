@@ -4570,6 +4570,91 @@ mod tests {
         }
     }
 
+    fn lyrics_line_gestures(view: fn(&mut App, &mut egui::Ui)) {
+        let (ctx, mut app) = accessible_app("lyrics-gesture");
+        app.backend.set_offline(true);
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        app.lyrics_following = false;
+        app.lyrics_uri = Some(app.now_playing().unwrap().uri);
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(&ctx, app, events, view, egui::vec2(1280.0, 800.0))
+        };
+        let text = "Every window holding someone's evening";
+        let click_line = |app: &mut App| {
+            draw(app, vec![]);
+            let pos = sidebar_text(&draw(app, vec![]), text).center();
+            assert!(pos.y < 800.0);
+            pointer_click(pos, egui::PointerButton::Primary)
+        };
+        for change in [
+            "timestamp",
+            "destination",
+            "song",
+            "stale",
+            "past-end",
+            "untimed",
+        ] {
+            let mut press = click_line(&mut app);
+            let release = press.pop().unwrap();
+            draw(&mut app, press);
+            let lyrics = app.lyrics.get_mut().unwrap().as_mut().unwrap();
+            match change {
+                "timestamp" => lyrics.lines[1].at_ms = Some(47_000),
+                "destination" => app.selected_device = Some("new-output".into()),
+                "song" => {
+                    let before = app.lyrics_uri.take();
+                    app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(3)));
+                    app.lyrics_uri = Some(app.now_playing().unwrap().uri);
+                    assert_ne!(before, app.lyrics_uri);
+                }
+                "stale" => app.lyrics_uri = Some("spotify:track:previous".into()),
+                "past-end" => lyrics.lines[1].at_ms = Some(u32::MAX),
+                "untimed" => lyrics.synced = false,
+                _ => unreachable!(),
+            }
+            let check = |app: &mut App, events| {
+                draw(app, events);
+                assert!(
+                    !app.lyrics_following
+                        && !app.actions.iter().any(|a| matches!(
+                            a,
+                            Action::Seek(_) | Action::SeekTrack { .. } | Action::FollowLyrics
+                        )),
+                    "{change}: {:?}",
+                    app.actions
+                );
+            };
+            check(&mut app, vec![release]);
+            if matches!(change, "stale" | "past-end" | "untimed") {
+                let click = click_line(&mut app);
+                check(&mut app, click);
+            }
+            app.lyrics_uri = Some(app.now_playing().unwrap().uri);
+            app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        }
+        let click = click_line(&mut app);
+        draw(&mut app, click);
+        let now = app.now_playing().unwrap();
+        let sought = app.actions.iter().any(|action| {
+            matches!(action, Action::SeekTrack { uri, at: 46_500, target }
+                if uri == &now.uri && target == &app.target())
+        });
+        assert!(sought, "{:?}", app.actions);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn lyrics_line_gestures_in_the_side_panel() {
+        lyrics_line_gestures(crate::ui::lyrics::side_panel);
+    }
+
+    #[test]
+    fn lyrics_line_gestures_in_fullscreen() {
+        lyrics_line_gestures(crate::ui::lyrics::fullscreen);
+    }
+
     #[test]
     fn short_panel_lyrics_keep_the_sung_line_visible_and_clickable() {
         for locale in [crate::i18n::Locale::English, crate::i18n::Locale::Russian] {
@@ -4608,7 +4693,9 @@ mod tests {
                 &mut app,
                 pointer_click(rect.center(), egui::PointerButton::Primary),
             );
-            assert!(matches!(app.actions.as_slice(), [Action::Seek(at)] if *at == time));
+            assert!(
+                matches!(app.actions.as_slice(), [Action::SeekTrack { at, .. }] if *at == time)
+            );
             for size in [
                 egui::vec2(440.0, 620.0),
                 egui::vec2(304.0, 210.0),
