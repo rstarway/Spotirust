@@ -171,7 +171,7 @@ fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
     }
     crate::autoscroll::show(
         ui,
-        (scroll_id, scroll_tabs),
+        (scroll_id, scroll_tabs, app.queue_tab == QueueTab::Recents),
         egui::ScrollArea::vertical()
             .min_scrolled_height(0.0)
             .auto_shrink([false, false])
@@ -616,9 +616,12 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
         return;
     }
 
-    // Show error inline if we have items but also an error on next page.
-    if let Some(err) = error {
-        widgets::error_with_retry(ui, app, &err, Some(|| Action::LoadMoreRecents));
+    // A first-page failure can coexist with local plays. A failed
+    // continuation belongs below the rows, where the reader requested it.
+    if app.recents.after.is_none()
+        && let Some(err) = &error
+    {
+        widgets::error_with_retry(ui, app, err, Some(|| Action::LoadMoreRecents));
         ui.add_space(6.0);
     }
 
@@ -654,7 +657,14 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
         );
     });
 
-    // Footer: loading more or load more trigger
+    // Only an explicit retry can resume pagination after an error.
+    if let Some(err) = error {
+        if app.recents.after.is_some() {
+            ui.add_space(8.0);
+            widgets::error_with_retry(ui, app, &err, Some(|| Action::LoadMoreRecents));
+        }
+        return;
+    }
     if loading {
         ui.add_space(8.0);
         widgets::loading_row(ui, &palette, app.locale);
@@ -665,18 +675,16 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
         // Check if scroll is near end (same heuristic as widgets::load_more_when_near_end)
         let clip = ui.clip_rect();
         let cursor = ui.cursor().top();
-        if can_load && cursor - clip.bottom() < 900.0 {
-            app.actions.push(Action::LoadMoreRecents);
-        }
-        if theme::soft_button(
+        let near_end = cursor - clip.bottom() < 900.0;
+        let clicked = theme::soft_button(
             ui,
             &palette,
             Some(Icon::Refresh),
             &gettext(app.locale, "Load more"),
             false,
         )
-        .clicked()
-        {
+        .clicked();
+        if can_load && (near_end || clicked) {
             app.actions.push(Action::LoadMoreRecents);
         }
     }

@@ -12419,7 +12419,20 @@ impl App {
         }
         self.recents.error = None;
         let short_page = (page.items.len() as u32) < limit;
-        let cursor = page.cursors.as_ref().and_then(|c| c.before.clone());
+        // A full response can still repeat the previous boundary. Keep
+        // its new plays but do not keep asking for that page. Numeric
+        // before cursors are timestamps and must move backwards.
+        let cursor = page.cursors.and_then(|c| c.before).filter(|next| {
+            if next.trim().is_empty() {
+                return false;
+            }
+            self.recents.after.as_ref().is_none_or(|previous| {
+                match (previous.parse::<u64>(), next.parse::<u64>()) {
+                    (Ok(older_than), Ok(next)) => next < older_than,
+                    _ => next != previous,
+                }
+            })
+        });
         let mut seen: std::collections::HashSet<(String, Option<String>)> = self
             .recents
             .items
@@ -31123,6 +31136,30 @@ pub(crate) mod tests {
         );
         assert!(!app.recents.complete);
         assert_eq!(app.recents.after.as_deref(), Some("cursor-1"));
+    }
+
+    #[test]
+    fn recents_stop_at_an_invalid_boundary_without_dropping_new_plays() {
+        for next in ["1000", "1200", "", "  "] {
+            let mut app = test_app("recents-boundary");
+            app.absorb_recents(
+                history(
+                    vec![play("spotify:track:a", "2026-09-01T10:00:00Z")],
+                    Some("1000"),
+                ),
+                1,
+            );
+            app.absorb_recents(
+                history(
+                    vec![play("spotify:track:b", "2026-09-01T09:00:00Z")],
+                    Some(next),
+                ),
+                1,
+            );
+            assert_eq!(app.recents.items.len(), 2);
+            assert!(!app.recents.can_load_more(), "requested {next:?} again");
+            assert!(app.recents.after.is_none());
+        }
     }
 
     /// The sidebar's Recently played order is newest first. Paging back

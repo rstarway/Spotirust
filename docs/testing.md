@@ -263,10 +263,10 @@ At a 760 × 520 window size and 250% app zoom, the content area has at most 304 
 
 With Search focused at the same zoom, press Ctrl+B. Focus should move to the library toggle. Escape should return to Search without changing the query. Repeat with Ctrl+Shift+Q and check that focus moves to the selected Queue or Recent tab. Shrink the window until the tabs scroll with the songs, then enlarge it. Press Enter to activate the focused tab. Check both the side panel and the queue beside full-screen lyrics.
 
-For the Recent tab, compare `--demo-show recents`, `--demo-show recents-empty` and `--demo-show recents-error`. The first view should show sample history. At 760 × 520 and 250% zoom, check that the empty view explains where plays will appear and that a network failure leaves Retry visible above the player. Repeat at 1024 × 700 and 200% zoom in the light theme. The narrow panel tests click Retry with and without existing rows and check which page reloads.
+For the Recent tab, compare `--demo-show recents`, `--demo-show recents-empty` and `--demo-show recents-error`. The first view should show sample history. At 760 × 520 and 250% zoom, check that the empty view explains where plays will appear and that a network failure leaves Retry visible above the player. Repeat at 1024 × 700 and 200% zoom in the light theme. Scroll the Queue, switch to Recent and then return. Each tab should keep its own position in the side panel and in fullscreen. If the next history page fails, the existing tracks should stay visible. Retry should appear below them and request one page only when clicked. A repeated or newer timestamp must stop pagination without losing new rows.
 
 ```powershell
-cargo test --locked --no-default-features --features demo-memory --lib -- compact_panel panel_minimum short_library_scroll short_window queue_header_keeps_keyboard_focus short_recents_ narrow_recents_
+cargo test --locked --no-default-features --features demo-memory --lib -- compact_panel panel_minimum short_library_scroll short_window queue_header_keeps_keyboard_focus recents_ queue_tabs_
 ```
 
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.

@@ -13848,6 +13848,121 @@ mod tests {
     }
 
     #[test]
+    fn recents_wait_for_retry_when_the_next_page_fails() {
+        let (ctx, mut app) = accessible_app("recents-retry");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::English;
+        app.queue_tab = QueueTab::Recents;
+        app.recents.items.truncate(2);
+        app.rebuild_recents();
+        let size = egui::vec2(320.0, 360.0);
+        let view = crate::ui::queue::side_panel;
+        app.actions.clear();
+        view_frame_sized(&ctx, &mut app, vec![], view, size);
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a, Action::LoadMoreRecents))
+        );
+        app.recents.error = Some("connection closed".into());
+        app.actions.clear();
+        for _ in 0..3 {
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+        }
+        assert!(
+            !app.actions
+                .iter()
+                .any(|a| matches!(a, Action::LoadMoreRecents)),
+            "a failed page requested itself without a click"
+        );
+        let labels = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let retry = sidebar_text(&labels, "Retry");
+        assert!(retry.top() > 2.0 * crate::theme::COMPACT_ROW_HEIGHT);
+        assert!(!labels.iter().any(|(text, _)| text == "Load more"));
+        view_frame_sized(
+            &ctx,
+            &mut app,
+            pointer_click(retry.center(), egui::PointerButton::Primary),
+            view,
+            size,
+        );
+        assert_eq!(
+            app.actions
+                .iter()
+                .filter(|a| matches!(a, Action::LoadMoreRecents))
+                .count(),
+            1
+        );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn queue_tabs_keep_separate_scroll_positions() {
+        for view in [
+            crate::ui::queue::side_panel as fn(&mut App, &mut egui::Ui),
+            crate::ui::queue::fullscreen_column,
+        ] {
+            let (ctx, mut app) = accessible_app("queue-scroll");
+            app.backend.set_offline(true);
+            app.locale = crate::i18n::Locale::English;
+            app.queue_tab = QueueTab::Recents;
+            app.recents.complete = true;
+            let first = app.recents_view[0].track.name.clone();
+            let frame = |app: &mut App, events| {
+                view_frame_sized(&ctx, app, events, view, egui::vec2(360.0, 280.0))
+            };
+            frame(&mut app, vec![]);
+            let top = sidebar_text(&frame(&mut app, vec![]), &first).top();
+            app.queue_tab = QueueTab::Queue;
+            frame(&mut app, vec![]);
+            let initial = frame(&mut app, vec![]);
+            let title = initial
+                .iter()
+                .find(|(t, rect)| rect.top() > 45.0 && !t.is_empty())
+                .unwrap()
+                .0
+                .clone();
+            for _ in 0..22 {
+                frame(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(egui::pos2(150.0, 165.0)),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -10.0),
+                            modifiers: egui::Modifiers::NONE,
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
+                        },
+                    ],
+                );
+            }
+            let scrolled = frame(&mut app, vec![]);
+            assert!(
+                !scrolled
+                    .iter()
+                    .any(|(text, r)| text == &title && r.top() > 45.0)
+            );
+            app.queue_tab = QueueTab::Recents;
+            let recent = frame(&mut app, vec![]);
+            assert!(
+                recent
+                    .iter()
+                    .any(|(text, r)| text == &first && (r.top() - top).abs() < 1.0),
+                "history inherited queue position"
+            );
+            app.queue_tab = QueueTab::Queue;
+            let restored = frame(&mut app, vec![]);
+            assert!(
+                !restored
+                    .iter()
+                    .any(|(text, r)| text == &title && r.top() > 45.0)
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn short_recents_explains_empty_history_above_the_player() {
         use crate::i18n::{Locale, gettext};
         for locale in [Locale::English, Locale::Russian] {
@@ -13886,6 +14001,8 @@ mod tests {
             app.queue_tab = QueueTab::Recents;
             app.recents.loaded_once = true;
             app.recents.loading = false;
+            app.recents.items.truncate(1);
+            app.rebuild_recents();
             app.recents.error = Some("The service could not fetch the next group of recently played songs. Please try again later.".into());
             let size = egui::vec2(240.0, 350.0);
             let view = crate::ui::queue::fullscreen_column;
