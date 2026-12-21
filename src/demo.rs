@@ -4947,6 +4947,224 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_artist_press_does_not_follow_a_replaced_credit() {
+        use crate::ui::now_playing::side_panel;
+
+        let (ctx, mut app) = accessible_app("preview-artist-refresh");
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        let mut song = track(0);
+        song.artists = vec![artist_ref(0)];
+        // Keep all three hit targets in place by using uncached artists.
+        song.artists[0].id = Some("oldcredit".into());
+        song.artists[0].uri = Some("spotify:artist:oldcredit".into());
+        song.artists[0].name = "Same artist label".into();
+        let state = &mut app.remote.as_mut().unwrap().state;
+        state.is_playing = false;
+        state.item = Some(PlayableItem::from(song.clone()));
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame(&ctx, app, events, side_panel)
+        };
+        draw(&mut app, vec![]);
+        let painted = draw(&mut app, vec![]);
+        let positions = painted
+            .iter()
+            .filter(|(name, _)| name == "Same artist label")
+            .map(|(_, rect)| rect.center())
+            .collect::<Vec<_>>();
+        assert_eq!(positions.len(), 3, "{positions:?}");
+        for (index, pos) in positions.into_iter().enumerate() {
+            let new_id = format!("newcredit{index}");
+            let mut press = pointer_click(pos, egui::PointerButton::Primary);
+            let release = press.pop().unwrap();
+            draw(&mut app, press);
+            song.artists[0].id = Some(new_id.clone());
+            song.artists[0].uri = Some(format!("spotify:artist:{new_id}"));
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(song.clone()));
+            draw(&mut app, vec![release]);
+            assert!(
+                app.actions.is_empty(),
+                "opened a new destination at {pos:?}: {:?}",
+                app.actions
+            );
+            draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == &new_id),
+                "{pos:?}: {:?}",
+                app.actions
+            );
+        }
+    }
+
+    #[test]
+    fn now_playing_artist_count_opens_all_credits_and_disappears_when_names_fit() {
+        use crate::ui::now_playing::side_panel;
+        use egui::accesskit::{Action as Access, Role};
+
+        for compact in [false, true] {
+            let (ctx, mut app) = accessible_app("preview-artist-count");
+            app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+            app.locale = crate::i18n::Locale::English;
+            let mut song = track(0);
+            song.artists = (0..5).map(artist_ref).collect();
+            song.artists[0].name = "طويل ".repeat(24);
+            let state = &mut app.remote.as_mut().unwrap().state;
+            state.is_playing = false;
+            state.item = Some(PlayableItem::from(song.clone()));
+            let draw = |app: &mut App, events| {
+                app.actions.clear();
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, if compact { 132.0 } else { 1900.0 }),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| side_panel(app, ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            draw(&mut app, vec![]);
+            let tree = draw(&mut app, vec![]);
+            let button = accessible_node(&tree, "Show all · Artists (+4)", Role::Button);
+            let bounds = |id| {
+                tree.nodes
+                    .iter()
+                    .find(|(node, _)| *node == id)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap()
+            };
+            let count = bounds(button);
+            // The same artist is also linked from About and Credits.
+            let first = tree
+                .nodes
+                .iter()
+                .filter(|(_, node)| {
+                    node.role() == Role::Link && node.label() == Some(song.artists[0].name.as_str())
+                })
+                .filter_map(|(_, node)| node.bounds())
+                .find(|rect| rect.y0 < count.y1 && rect.y1 > count.y0)
+                .expect("artist link beside the count");
+            let share = bounds(accessible_node(&tree, "Copy link", Role::Button));
+            assert!(
+                first.x1 <= count.x0 && count.x1 <= share.x0,
+                "{first:?} {count:?} {share:?}"
+            );
+            assert!(
+                count.y0 >= 0.0 && count.y1 <= if compact { 132.0 } else { 1900.0 },
+                "{count:?}"
+            );
+            let events = if compact {
+                vec![accessible_action(button, Access::Click, None)]
+            } else {
+                pointer_click(
+                    egui::pos2(count.x0 as f32 + 5.0, count.y0 as f32 + 5.0),
+                    egui::PointerButton::Primary,
+                )
+            };
+            draw(&mut app, events);
+            assert!(app.actions.is_empty(), "{:?}", app.actions);
+            for _ in 0..24 {
+                draw(&mut app, vec![]);
+            }
+            let expanded = draw(&mut app, vec![]);
+            let less = accessible_node(&expanded, "Show less", Role::Link);
+            if compact {
+                let top = expanded
+                    .nodes
+                    .iter()
+                    .find(|(id, _)| *id == less)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                assert!(
+                    top.y0 >= 0.0 && top.y1 <= 132.0,
+                    "credits stayed off screen: {top:?}"
+                );
+            }
+            let last = accessible_node(&expanded, &artist(4).name, Role::Link);
+            draw(&mut app, vec![accessible_action(last, Access::Click, None)]);
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::Artist(id))] if id == "art4")
+            );
+            song.artists.truncate(2);
+            song.artists[0].name = "One".into();
+            song.artists[1].name = "Two".into();
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(song));
+            let short = draw(&mut app, vec![]);
+            accessible_node(&short, "One", Role::Link);
+            accessible_node(&short, "Two", Role::Link);
+            assert!(!short.nodes.iter().any(|(_, node)| {
+                node.label()
+                    .is_some_and(|s| s.starts_with("Show all · Artists"))
+            }));
+        }
+    }
+
+    #[test]
+    fn now_playing_links_keep_their_destination_during_metadata_refreshes() {
+        use crate::ui::now_playing::side_panel;
+
+        let (ctx, mut app) = accessible_app("preview-source-refresh");
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        app.locale = crate::i18n::Locale::English;
+        let mut song = track(0);
+        song.name = "Same song".into();
+        let state = &mut app.remote.as_mut().unwrap().state;
+        state.is_playing = false;
+        state.item = Some(PlayableItem::from(song.clone()));
+        state.context = Some(Context {
+            uri: "spotify:playlist:sourceA".into(),
+            kind: "playlist".into(),
+        });
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame(&ctx, app, events, side_panel)
+        };
+        draw(&mut app, vec![]);
+        let painted = draw(&mut app, vec![]);
+        let title = sidebar_text(&painted, &song.name).center();
+        let source = sidebar_text(&painted, "Playlist").center();
+        let album = sidebar_text(&painted, &song.album.as_ref().unwrap().name).center();
+        let cover = egui::pos2(title.x, title.y - 100.0);
+        for (index, pos) in [source, title, album, cover].into_iter().enumerate() {
+            let mut press = pointer_click(pos, egui::PointerButton::Primary);
+            let release = press.pop().unwrap();
+            draw(&mut app, press);
+            let state = &mut app.remote.as_mut().unwrap().state;
+            let expected = if index == 0 {
+                state.context.as_mut().unwrap().uri = "spotify:playlist:sourceB".into();
+                Page::Playlist("sourceB".into())
+            } else {
+                let id = format!("changed{index}");
+                let album = song.album.as_mut().unwrap();
+                album.id = id.clone();
+                album.uri = format!("spotify:album:{id}");
+                state.item = Some(PlayableItem::from(song.clone()));
+                Page::Album(id)
+            };
+            draw(&mut app, vec![release]);
+            assert!(
+                app.actions.is_empty(),
+                "replaced destination at {pos:?}: {:?}",
+                app.actions
+            );
+            draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(page)] if *page == expected),
+                "{pos:?}: {:?}",
+                app.actions
+            );
+        }
+    }
+
+    #[test]
     fn now_playing_long_titles_use_two_rows_and_keep_the_actions_clear() {
         use crate::model::Action;
         use crate::ui::now_playing::side_panel;

@@ -236,7 +236,111 @@ fn item_title(
     destination.filter(|_| response.clicked())
 }
 
-fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: bool) {
+/// Keep whole artist links where possible. If even the first name needs to
+/// be shortened, keep it clickable and reserve room for the remaining count.
+fn artist_row(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) -> bool {
+    let artists = &now.artists;
+    let font = theme::regular(14.0);
+    let palette = app.palette;
+    let color = palette.secondary;
+    let count_font = theme::bold(12.0);
+    let height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let measure = |text: &str, font: &egui::FontId| {
+        ui.painter()
+            .layout_no_wrap(text.to_owned(), font.clone(), color)
+            .size()
+            .x
+            .ceil()
+    };
+    let width = ui.available_width();
+    const GAP: f32 = 6.0;
+    // Measure separate links just as artist_links draws them. Stop at the
+    // first overflow rather than shaping the whole list for a narrow panel.
+    let mut overflow = None;
+    let mut visible = artists.len();
+    if artists.len() > 1 {
+        let comma = measure(", ", &font);
+        let button = measure(&format!("+{}", artists.len() - 1), &count_font) + 12.0;
+        let available = (width - button - GAP).max(1.0);
+        let mut used = measure(&artists[0].name, &font);
+        let mut end = used.min(available);
+        let mut fit = 1;
+        for artist in &artists[1..] {
+            let step = comma + measure(&artist.name, &font);
+            // Keep the separator and minimum label room used by artist_links.
+            let needed = used + step.max(font.size * 1.6);
+            if needed > width {
+                visible = fit;
+                overflow = Some((end, button));
+                break;
+            }
+            used += step;
+            if needed <= available {
+                end = used;
+                fit += 1;
+            }
+        }
+    }
+
+    let height = if overflow.is_some() {
+        height.max(20.0)
+    } else {
+        height
+    };
+    let (id, rect) = ui.allocate_space(vec2(width, height));
+    // Metadata can replace an artist ID without changing the song or name.
+    let id = artists[..visible].iter().fold(id, |id, a| id.with(&a.id));
+    let mut names = rect;
+    if let Some((_, button_width)) = overflow {
+        names.max.x = (rect.right() - button_width - GAP).max(rect.left());
+    }
+    let mut line = super::line::Line::new(ui, id, names, 0.0);
+    widgets::artist_links(&mut line, app, &artists[..visible], font, color);
+    let Some((used, button_width)) = overflow else {
+        return false;
+    };
+
+    let label = format!("+{}", artists.len() - visible);
+    let button = Rect::from_min_size(
+        rect.left_top() + vec2(used + GAP, 0.0),
+        vec2(button_width, height),
+    );
+    let response = ui
+        .interact(button, id.with(("credits", visible)), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_ui(|ui| {
+            ui.label(&now.subtitle);
+        });
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::Role::Button,
+            ui.is_enabled(),
+            format!(
+                "{} · {} ({label})",
+                gettext(app.locale, "Show all"),
+                gettext(app.locale, "Artists")
+            ),
+        )
+    });
+    let fill = if response.hovered() {
+        palette.surface_hover
+    } else {
+        palette.surface
+    };
+    ui.painter().rect_filled(button, 10, fill);
+    ui.painter().text(
+        button.center(),
+        egui::Align2::CENTER_CENTER,
+        label,
+        count_font,
+        palette.text,
+    );
+    theme::focus_ring(ui, &response);
+    response.clicked()
+}
+
+fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: bool) -> bool {
+    let mut reveal = false;
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
@@ -276,11 +380,7 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: boo
                     theme::text(ui, &now.subtitle, theme::regular(14.0), palette.secondary);
                 }
             } else {
-                let font = theme::regular(14.0);
-                let height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-                let (id, rect) = ui.allocate_space(vec2(ui.available_width(), height));
-                let mut line = super::line::Line::new(ui, id, rect, 0.0);
-                widgets::artist_links(&mut line, app, &now.artists, font, palette.secondary);
+                reveal = artist_row(app, ui, now);
             }
         });
         if !controls {
@@ -330,6 +430,7 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: boo
             app.actions.push(Action::ToggleSaved(now.uri.clone()));
         }
     });
+    reveal
 }
 
 /// Keep the source separate from the current item. A song in a playlist
@@ -380,7 +481,18 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
             |ui| {
                 ui.set_width(width);
                 if let Some(destination) = destination {
-                    if theme::link(ui, title, theme::bold(15.0), palette.text).clicked() {
+                    // The same song can move to a new playlist between press and release.
+                    let source = match &destination {
+                        Action::Open(page) => Some(page),
+                        _ => None, // An episode deep link is already scoped by the item URI.
+                    };
+                    if ui
+                        .push_id(source, |ui| {
+                            theme::link(ui, title, theme::bold(15.0), palette.text)
+                        })
+                        .inner
+                        .clicked()
+                    {
                         app.actions.push(destination);
                     }
                 } else {
@@ -519,7 +631,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                         let reveal = pinned.unwrap_or_else(|| header(app, ui));
                         // Retire widget IDs when the song or destination changes mid-press.
                         let target = super::playback_target_key(app, Some(&now));
-                        ui.push_id((&now.uri, target), |ui| {
+                        ui.push_id((&now.uri, target, &now.album_id, &now.show_id), |ui| {
                             panel_body(app, ui, &now, generation.is_some(), reveal, compact);
                         });
                     });
@@ -583,16 +695,17 @@ fn panel_body(
     ui.spacing_mut().item_spacing.y = 16.0;
     let card_w = ui.available_width().max(180.0);
 
-    if compact {
+    let show_artists = if compact {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             panel_artwork(app, ui, now, 36.0);
-            item_details(app, ui, now, true);
-        });
+            item_details(app, ui, now, true)
+        })
+        .inner
     } else {
         panel_artwork(app, ui, now, card_w);
-        item_details(app, ui, now, false);
-    }
+        item_details(app, ui, now, false)
+    };
 
     if !now.is_episode {
         lyrics_preview_card(app, ui, &now.uri, now.position_ms, now.duration_ms);
@@ -605,7 +718,7 @@ fn panel_body(
         about_artist_card(app, ui, artist_id, &artist_ref.name, online);
     }
 
-    credits_card(app, ui, now, reveal_credits);
+    credits_card(app, ui, now, reveal_credits || show_artists);
 
     next_in_queue_card(app, ui);
 
@@ -1064,47 +1177,55 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
             let limit = if expanded { now.artists.len() } else { 3 };
             for (index, artist) in now.artists.iter().take(limit).enumerate() {
                 let id = artist.id.as_deref().filter(|id| crate::link::is_id(id));
-                let follow = id.and_then(|id| {
-                    let uri = format!("spotify:artist:{id}");
-                    app.is_saved(&uri)
-                        .map(|state| (uri, follow_label(locale, state)))
-                });
-                let role = if index == 0 {
-                    &main_artist_role
-                } else {
-                    &artist_role
-                };
-                let mut open = false;
-                let mut details = |ui: &mut egui::Ui| {
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        if id.is_some() {
-                            open = theme::link(ui, &artist.name, theme::medium(15.0), palette.text)
-                                .clicked();
-                        } else {
-                            theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
-                        }
-                        theme::text(ui, role.as_ref(), theme::regular(13.5), palette.secondary);
+                ui.push_id((index, id), |ui| {
+                    let follow = id.and_then(|id| {
+                        let uri = format!("spotify:artist:{id}");
+                        app.is_saved(&uri)
+                            .map(|state| (uri, follow_label(locale, state)))
                     });
-                };
-                if let Some((uri, label)) = follow {
-                    let button = |ui: &mut egui::Ui| follow_button(ui, &label, &artist.name);
-                    let clicked =
-                        if ui.available_width() - theme::soft_button_width(ui, &label) >= 124.0 {
+                    let role = if index == 0 {
+                        &main_artist_role
+                    } else {
+                        &artist_role
+                    };
+                    let mut open = false;
+                    let mut details = |ui: &mut egui::Ui| {
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 1.0;
+                            if id.is_some() {
+                                open = theme::link(
+                                    ui,
+                                    &artist.name,
+                                    theme::medium(15.0),
+                                    palette.text,
+                                )
+                                .clicked();
+                            } else {
+                                theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
+                            }
+                            theme::text(ui, role.as_ref(), theme::regular(13.5), palette.secondary);
+                        });
+                    };
+                    if let Some((uri, label)) = follow {
+                        let button = |ui: &mut egui::Ui| follow_button(ui, &label, &artist.name);
+                        let clicked = if ui.available_width() - theme::soft_button_width(ui, &label)
+                            >= 124.0
+                        {
                             egui::Sides::new().shrink_left().show(ui, details, button).1
                         } else {
                             details(ui);
                             button(ui)
                         };
-                    if clicked {
-                        app.actions.push(Action::ToggleSaved(uri));
+                        if clicked {
+                            app.actions.push(Action::ToggleSaved(uri));
+                        }
+                    } else {
+                        details(ui);
                     }
-                } else {
-                    details(ui);
-                }
-                if open && let Some(id) = id {
-                    app.actions.push(Action::Open(Page::Artist(id.to_owned())));
-                }
+                    if open && let Some(id) = id {
+                        app.actions.push(Action::Open(Page::Artist(id.to_owned())));
+                    }
+                });
             }
 
             if !now.album_name.is_empty() {
