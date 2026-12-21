@@ -13476,6 +13476,43 @@ mod tests {
     }
 
     #[test]
+    fn compact_home_keeps_short_single_word_labels_on_one_line() {
+        let (ctx, mut app) = accessible_app("compact-home-labels");
+        app.locale = crate::i18n::Locale::German;
+        let mut draw = |width| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 600.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| crate::ui::home::show(&mut app, ui),
+            );
+            out.textures_delta.clear();
+            out
+        };
+        for width in [624.0, 660.0, 1100.0] {
+            draw(width);
+            let out = draw(width);
+            let label = out
+                .shapes
+                .iter()
+                .find_map(|s| painted_label(&s.shape, "Lieblingssongs"))
+                .unwrap();
+            assert_eq!(
+                label.galley.rows.len(),
+                1,
+                "width {width}, {:?}",
+                label.galley.size()
+            );
+            assert!(!label.galley.elided, "width {width}");
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn home_liked_songs_tile_keeps_its_primary_click_only() {
         let (ctx, mut app) = accessible_app("home-liked-tile");
         let view = crate::ui::home::show;

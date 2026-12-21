@@ -107,6 +107,7 @@ Repeat these checks on the release candidate.
 - [x] Keep the command palette and keyboard selection inside the window from 304×208 to 3840×2160 logical points. Check repeated arrow keys, backdrop dismissal, sign-out and Escape over full-screen lyrics.
 - [x] Ignore blank image URLs and keep the square playlist cover in Home, Search, profile and library thumbnails. Retain the wide banner for the page header and fall back to show art for episodes without usable images.
 - [x] Constrain filter overflow shading to the chip row. Compare narrow Search in light Russian and dark English at 1024×700 and verify loaded artwork after the initial frame.
+- [x] Keep short single words on one line when compact Home tiles have room. Check the German Liked Songs label at three widths.
 - [x] Center the main column at 3840×2160, align Home shortcuts with eight shelf cards and keep Settings within a single group width. Compare six screens at 1024×700, 1920×1080 and 3840×2160. Exercise Search, Settings and Home at 100–250% app zoom.
 - [ ] Verify the same layouts on 150% and 200% Windows displays, including dragging between monitors and scrolling an artist with a wide banner.
 - [ ] Check Search and Settings on Windows at high display scaling. Verify keyboard focus and the equalizer's band order across a live resize.

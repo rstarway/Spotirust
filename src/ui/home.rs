@@ -396,8 +396,9 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                     } else {
                         (height - 8.0).min(48.0)
                     };
+                    let compact = tile_width < 180.0;
                     let inset = if show_play { play_size + 12.0 } else { 8.0 };
-                    let text_rect = Rect::from_min_max(
+                    let mut text_rect = Rect::from_min_max(
                         pos2(
                             cover.right() + if height >= 64.0 { 16.0 } else { 10.0 },
                             rect.top(),
@@ -405,20 +406,43 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         pos2(rect.right() - inset, rect.bottom()),
                     );
                     if text_rect.is_positive() {
-                        let label = widgets::ellipsized(
-                            ui,
-                            name,
-                            theme::bold(if tile_width < 180.0 {
-                                13.0
-                            } else if height >= 64.0 {
-                                16.0
-                            } else {
-                                14.0
-                            }),
-                            palette.text,
-                            text_rect.width().floor(),
-                            2,
-                        );
+                        let layout = |size, width: f32, rows| {
+                            widgets::ellipsized(
+                                ui,
+                                name,
+                                theme::bold(size),
+                                palette.text,
+                                width.floor(),
+                                rows,
+                            )
+                        };
+                        let size = if compact {
+                            13.0
+                        } else if height >= 64.0 {
+                            16.0
+                        } else {
+                            14.0
+                        };
+                        let mut label = layout(size, text_rect.width(), 2);
+                        // Avoid leaving a few letters of one word on their
+                        // own line. Keep the two rows if the full word still
+                        // needs them, and never take space from Play.
+                        if compact
+                            && !show_play
+                            && label.rows.len() == 2
+                            && !label.elided
+                            && !name.contains(char::is_whitespace)
+                        {
+                            let snug = Rect::from_min_max(
+                                pos2(cover.right() + 6.0, rect.top()),
+                                pos2(rect.right() - 6.0, rect.bottom()),
+                            );
+                            let single = layout(12.0, snug.width(), 1);
+                            if !single.elided && single.size().x <= snug.width() {
+                                text_rect = snug;
+                                label = single;
+                            }
+                        }
                         if label.elided {
                             response.clone().on_hover_text(name);
                         }
