@@ -1291,6 +1291,10 @@ msgstr "Lokale Wiedergabe wird neu gestartet"
 msgid "Local playback needs Spotify Premium"
 msgstr "Lokale Wiedergabe erfordert Spotify Premium"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "Das Löschen des lokalen Verlaufs auf dem Datenträger konnte nicht bestätigt werden. Versuche es erneut."
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "Wiedergabeverlauf gelöscht"

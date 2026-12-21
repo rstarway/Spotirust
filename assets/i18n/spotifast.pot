@@ -1268,6 +1268,10 @@ msgstr ""
 msgid "Local playback needs Spotify Premium"
 msgstr ""
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr ""
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr ""

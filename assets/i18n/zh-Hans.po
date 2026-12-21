@@ -1256,6 +1256,10 @@ msgstr "正在重启本地播放"
 msgid "Local playback needs Spotify Premium"
 msgstr "本地播放需要 Spotify Premium"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "无法确认磁盘上的本地历史记录是否已清除。请重试。"
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "播放记录已清除"

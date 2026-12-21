@@ -73,9 +73,14 @@ impl History {
     /// Hands the history to `files` if it changed since the last save. A
     /// write that fails leaves it to be written by the next save.
     pub fn save(&mut self, files: &fastframe_file::Writer, path: &Path) {
-        let failed = self.failed.swap(false, Ordering::SeqCst);
-        if !std::mem::take(&mut self.dirty) && !failed {
+        if !self.needs_save() {
             return;
+        }
+        self.dirty = false;
+        if self.failed.load(Ordering::SeqCst) {
+            // A clear may still be verifying the previous write after flush.
+            // Retrying must not erase the failure it is about to observe.
+            self.failed = Arc::default();
         }
         match serde_json::to_string(&self.plays) {
             Ok(text) => {
@@ -492,10 +497,15 @@ mod tests {
         history.save(&files, &blocked.join("history.json"));
         assert!(files.flush(Duration::from_secs(10)));
         assert!(history.needs_save(), "the failed write is still to be done");
+        let previous = history.failed.clone();
 
         let path = dir.join("history.json");
         history.save(&files, &path);
         assert!(files.flush(Duration::from_secs(10)));
+        assert!(
+            previous.load(Ordering::SeqCst),
+            "a retry must preserve the outcome observed by a pending clear"
+        );
         assert!(!history.needs_save());
         assert_eq!(History::load(&path).unwrap().plays().len(), 1);
         std::fs::remove_dir_all(dir).unwrap();

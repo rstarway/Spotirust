@@ -1286,6 +1286,10 @@ msgstr "Yerel çalma yeniden başlatılıyor"
 msgid "Local playback needs Spotify Premium"
 msgstr "Yerel çalma için Spotify Premium gerekir"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "Yerel geçmişin diskten silindiği doğrulanamadı. Tekrar dene."
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "Çalma geçmişi temizlendi"

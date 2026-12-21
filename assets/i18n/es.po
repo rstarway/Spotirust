@@ -1289,6 +1289,10 @@ msgstr "Reiniciando la reproducción local"
 msgid "Local playback needs Spotify Premium"
 msgstr "La reproducción local necesita Spotify Premium"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "No se pudo confirmar que se borrara el historial local del disco. Vuelve a intentarlo."
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "Historial de reproducción borrado"

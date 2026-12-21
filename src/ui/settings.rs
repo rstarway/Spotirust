@@ -2906,19 +2906,15 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                 }
             });
             filtered_row(ui, &palette, &needle, &storage, &storage_rows[2], |ui| {
+                let label = if app.clearing_play_history() {
+                    gettext(locale, "Clearing…")
+                } else {
+                    gettext(locale, "Clear history")
+                };
                 if ui
-                    .add_enabled_ui(
-                        app.history_path.is_some() && app.clearing_history.is_none(),
-                        |ui| {
-                            theme::soft_button(
-                                ui,
-                                &palette,
-                                Some(Icon::Trash),
-                                &gettext(locale, "Clear history"),
-                                false,
-                            )
-                        },
-                    )
+                    .add_enabled_ui(app.can_clear_play_history(), |ui| {
+                        theme::soft_button(ui, &palette, Some(Icon::Trash), &label, false)
+                    })
                     .inner
                     .clicked()
                 {

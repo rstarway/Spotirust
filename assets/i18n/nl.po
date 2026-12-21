@@ -1287,6 +1287,10 @@ msgstr "Lokaal afspelen wordt opnieuw gestart"
 msgid "Local playback needs Spotify Premium"
 msgstr "Lokaal afspelen vereist Spotify Premium"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "Het wissen van de lokale geschiedenis op schijf kon niet worden bevestigd. Probeer het opnieuw."
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "Afspeelgeschiedenis gewist"

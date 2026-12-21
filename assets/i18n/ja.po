@@ -1273,6 +1273,10 @@ msgstr "ローカル再生を再起動しています"
 msgid "Local playback needs Spotify Premium"
 msgstr "ローカル再生にはSpotify Premiumが必要です"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "ディスク上のローカル履歴が消去されたことを確認できませんでした。もう一度お試しください。"
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "再生履歴を消去しました"

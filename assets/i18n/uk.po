@@ -1296,6 +1296,10 @@ msgstr "Перезапуск локального відтворення"
 msgid "Local playback needs Spotify Premium"
 msgstr "Для локального відтворення потрібен Spotify Premium"
 
+#: src/app.rs
+msgid "Could not confirm that local history was cleared on disk. Try again."
+msgstr "Не вдалося підтвердити очищення локальної історії на диску. Спробуй ще раз."
+
 #: src/app.rs:14184
 msgid "Play history cleared"
 msgstr "Історію прослуховування очищено"

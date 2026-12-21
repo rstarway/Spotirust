@@ -456,6 +456,13 @@ struct SignOutWrites {
     failures: std::sync::mpsc::Receiver<()>,
 }
 
+/// An explicit clear can outlive the session that requested it. Retain only
+/// the completion signal, without an account ID, path or listening history.
+struct HistoryClear {
+    result: std::sync::mpsc::Receiver<bool>,
+    detached: bool,
+}
+
 pub struct App {
     pub dirs: AppDirs,
     #[cfg(windows)]
@@ -698,7 +705,7 @@ pub struct App {
     pub plays: crate::history::History,
     /// Set only after the verified account's local history has loaded.
     pub(crate) history_path: Option<std::path::PathBuf>,
-    pub(crate) clearing_history: Option<std::sync::mpsc::Receiver<bool>>,
+    clearing_history: Option<HistoryClear>,
     sign_out_requested: bool,
     clear_listener_ui: bool,
     sign_out_writes: Option<SignOutWrites>,
@@ -3431,10 +3438,7 @@ impl App {
                     result,
                 } => self.handle_proxy_applied(request, config, result),
                 Event::Error(message) => self.toast_error(message),
-                Event::AccountCacheRemovalFailed => self.toast_error(gettext(
-                    self.locale,
-                    "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust.",
-                )),
+                Event::AccountCacheRemovalFailed => self.warn_incomplete_cleanup(),
                 Event::GrantRemovalFailed => self.toast_error(gettext(
                     self.locale,
                     "Some sign-in data could not be removed. Check storage permissions and revoke access in your Spotify account.",
@@ -3986,7 +3990,6 @@ impl App {
         self.cover_uploads.clear();
         self.uploaded_covers.clear();
         self.toasts.clear();
-        self.clearing_history = None;
         self.show_devices = false;
         self.linked_song = None;
         self.lyrics = Loadable::NotLoaded;
@@ -5293,28 +5296,56 @@ impl App {
         }
     }
 
+    pub(crate) fn clearing_play_history(&self) -> bool {
+        self.clearing_history
+            .as_ref()
+            .is_some_and(|clear| !clear.detached)
+    }
+
+    pub(crate) fn can_clear_play_history(&self) -> bool {
+        self.history_path.is_some() && !self.sign_out_requested && self.clearing_history.is_none()
+    }
+
     fn poll_history_clear(&mut self, ctx: &egui::Context) {
         let Some(pending) = &self.clearing_history else {
             return;
         };
-        match pending.try_recv() {
+        // SignedOut clears the old listener's toasts. Deliver any failure
+        // after that reset, even if the writer has already finished.
+        if self.sign_out_requested {
+            return;
+        }
+        let saved = match pending.result.try_recv() {
             Err(std::sync::mpsc::TryRecvError::Empty) => {
                 ctx.request_repaint_after(Duration::from_millis(100));
+                return;
             }
-            result => {
-                self.clearing_history = None;
-                self.storage_usage.invalidate();
-                if matches!(result, Ok(true)) {
-                    self.toast(gettext(self.locale, "Play history cleared"));
-                } else {
-                    self.toast_error(if self.locale.tag() == "ru" {
-                        "Не удалось подтвердить очистку истории на диске. Повтори попытку."
-                    } else {
-                        "Could not confirm that local history was cleared on disk. Try again."
-                    });
-                }
+            result => matches!(result, Ok(true)),
+        };
+        let detached = pending.detached;
+        self.clearing_history = None;
+        if detached {
+            if !saved {
+                self.warn_incomplete_cleanup();
             }
+            return;
         }
+        self.storage_usage.invalidate();
+        if saved {
+            self.toast(gettext(self.locale, "Play history cleared"));
+        } else {
+            self.toast_error(gettext(
+                self.locale,
+                "Could not confirm that local history was cleared on disk. Try again.",
+            ));
+        }
+    }
+
+    fn warn_incomplete_cleanup(&mut self) {
+        self.toast_error(gettext(
+            self.locale,
+            "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust.",
+        ));
     }
 
     fn poll_sign_out_writes(&mut self, ctx: &egui::Context) {
@@ -5328,10 +5359,7 @@ impl App {
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.sign_out_writes = None,
             Ok(()) => {
                 self.sign_out_writes = None;
-                self.toast_error(gettext(
-                    self.locale,
-                    "Some cached data could not be removed. Check folder permissions and close other copies of Spotirust.",
-                ));
+                self.warn_incomplete_cleanup();
             }
         }
     }
@@ -12379,7 +12407,9 @@ impl App {
     }
 
     fn reset_history(&mut self) {
-        self.clearing_history = None;
+        if let Some(clear) = &mut self.clearing_history {
+            clear.detached = true;
+        }
         self.save_history();
         self.history_path = None;
         self.plays = Default::default();
@@ -16234,10 +16264,13 @@ impl App {
                 });
             }
             Action::ClearPlayHistory => {
-                if let Some(path) = &self.history_path
-                    && self.clearing_history.is_none()
+                if self.can_clear_play_history()
+                    && let Some(path) = &self.history_path
                 {
-                    self.clearing_history = Some(self.plays.clear_saved(self.files.clone(), path));
+                    self.clearing_history = Some(HistoryClear {
+                        result: self.plays.clear_saved(self.files.clone(), path),
+                        detached: false,
+                    });
                     self.rebuild_recents();
                     ctx.request_repaint();
                 }
@@ -36441,6 +36474,138 @@ pub(crate) mod tests {
         app.backend.shutdown();
     }
 
+    fn finish_history_clear(app: &mut App, ctx: &egui::Context) {
+        let start = Instant::now();
+        while app.clearing_history.is_some() {
+            app.poll_history_clear(ctx);
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn history_clear_survives_sign_out_and_never_credits_the_next_listener() {
+        for failed in [false, true] {
+            let mut app = listener_app();
+            let ctx = egui::Context::default();
+            let alice = app.dirs.history_file("alice");
+            let bob = app.dirs.history_file("bob");
+            std::fs::create_dir_all(&app.dirs.state).unwrap();
+            std::fs::write(&alice, r#"[{"track":{"uri":"spotify:track:previous"}}]"#).unwrap();
+            std::fs::write(&bob, b"[]").unwrap();
+            app.receive_history(
+                "alice",
+                7,
+                Some(crate::history::History::load(&alice).unwrap()),
+            );
+            let (entered, start) = std::sync::mpsc::channel();
+            let (resume, wait) = std::sync::mpsc::channel();
+            let wait = std::sync::Mutex::new(wait);
+            let old = alice.clone();
+            app.files = Arc::new(fastframe_file::Writer::with_write(move |path, bytes, _| {
+                if path == old {
+                    entered.send(()).unwrap();
+                    wait.lock()
+                        .unwrap()
+                        .recv_timeout(Duration::from_secs(10))
+                        .unwrap();
+                    if failed {
+                        return Err(std::io::ErrorKind::PermissionDenied.into());
+                    }
+                }
+                std::fs::write(path, bytes)
+            }));
+            app.apply(Action::ClearPlayHistory, &ctx);
+            assert!(app.clearing_play_history());
+            start.recv_timeout(Duration::from_secs(5)).unwrap();
+            app.apply(Action::SignOut, &ctx);
+            app.handle_auth(AuthStatus::SignedOut);
+            app.handle_api(ApiResponse::Me(Ok(User {
+                id: "bob".into(),
+                ..Default::default()
+            })));
+            app.receive_history(
+                "bob",
+                app.account_caches_generation,
+                Some(Default::default()),
+            );
+            assert_eq!(app.history_path.as_ref(), Some(&bob));
+            assert!(!app.clearing_play_history());
+            assert!(!app.can_clear_play_history());
+            assert!(app.toasts.is_empty());
+            resume.send(()).unwrap();
+            assert!(app.flush_files());
+            finish_history_clear(&mut app, &ctx);
+            assert!(app.can_clear_play_history());
+            assert_eq!(std::fs::read(&bob).unwrap(), b"[]");
+            assert!(app.recents_view.is_empty());
+            assert_eq!(
+                crate::history::History::load(&alice).unwrap().is_empty(),
+                !failed
+            );
+            assert_eq!(app.toasts.len(), usize::from(failed));
+            if failed {
+                let warning = &app.toasts[0];
+                assert_eq!(warning.kind, ToastKind::Error);
+                assert!(!warning.message.contains("alice"));
+                assert!(!warning.message.contains("previous"));
+            }
+            app.backend.shutdown();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn history_clear_locked_file_warns_after_reset_and_can_be_retried() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut app = listener_app();
+        let ctx = egui::Context::default();
+        let path = app.dirs.history_file("alice");
+        std::fs::create_dir_all(&app.dirs.state).unwrap();
+        let original = r#"[{"track":{"uri":"spotify:track:previous"}}]"#;
+        std::fs::write(&path, original).unwrap();
+        app.receive_history(
+            "alice",
+            7,
+            Some(crate::history::History::load(&path).unwrap()),
+        );
+        // Permit reads but deny replacement of the actual temporary history file.
+        let lock = std::fs::File::options()
+            .read(true)
+            .share_mode(1)
+            .open(&path)
+            .unwrap();
+        app.apply(Action::ClearPlayHistory, &ctx);
+        assert!(app.flush_files());
+        app.apply(Action::SignOut, &ctx);
+        app.poll_history_clear(&ctx);
+        assert!(app.toasts.is_empty());
+        app.handle_auth(AuthStatus::SignedOut);
+        finish_history_clear(&mut app, &ctx);
+        assert!(app.flush_files());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Error);
+        drop(lock);
+        app.toasts.clear();
+        app.handle_api(ApiResponse::Me(Ok(User {
+            id: "alice".into(),
+            ..Default::default()
+        })));
+        app.receive_history(
+            "alice",
+            app.account_caches_generation,
+            Some(crate::history::History::load(&path).unwrap()),
+        );
+        assert_eq!(app.plays.plays().len(), 1);
+        app.apply(Action::ClearPlayHistory, &ctx);
+        finish_history_clear(&mut app, &ctx);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "[]");
+        assert_eq!(app.toasts.len(), 1);
+        assert_eq!(app.toasts[0].kind, ToastKind::Info);
+        app.backend.shutdown();
+    }
+
     #[test]
     fn history_clear_reports_disk_failure_and_allows_retry() {
         let mut app = headless_app();
@@ -36452,15 +36617,7 @@ pub(crate) mod tests {
         app.toasts.clear();
         app.apply(Action::ClearPlayHistory, &ctx);
         assert!(app.toasts.is_empty());
-        let wait = |app: &mut App| {
-            let start = Instant::now();
-            while app.clearing_history.is_some() {
-                app.poll_history_clear(&ctx);
-                assert!(start.elapsed() < Duration::from_secs(10));
-                std::thread::sleep(Duration::from_millis(1));
-            }
-        };
-        wait(&mut app);
+        finish_history_clear(&mut app, &ctx);
         assert_eq!(app.toasts.last().unwrap().kind, ToastKind::Error);
         assert!(app.plays.needs_save());
         app.files = Arc::new(fastframe_file::Writer::with_write(|_, bytes, _| {
@@ -36468,7 +36625,7 @@ pub(crate) mod tests {
             Ok(())
         }));
         app.apply(Action::ClearPlayHistory, &ctx);
-        wait(&mut app);
+        finish_history_clear(&mut app, &ctx);
         assert_eq!(app.toasts.last().unwrap().kind, ToastKind::Info);
         assert!(!app.plays.needs_save());
         app.backend.shutdown();
