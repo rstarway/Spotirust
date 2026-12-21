@@ -4649,6 +4649,193 @@ mod tests {
     }
 
     #[test]
+    fn now_playing_long_titles_use_two_rows_and_keep_the_actions_clear() {
+        use crate::model::Action;
+        use crate::ui::now_playing::side_panel;
+        use egui::accesskit::{Action as Access, Role};
+
+        for width in [crate::theme::SIDE_PANEL_MIN_WIDTH, 420.0] {
+            let (ctx, mut app) = accessible_app("preview-title");
+            app.locale = crate::i18n::Locale::English;
+            let mut song = track(0);
+            let draw = |app: &mut App, events| {
+                app.actions.clear();
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1280.0, 900.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| side_panel(app, ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            app.settings.queue_width = width;
+            for title in [
+                "Очень длинное название песни ".repeat(9),
+                "Unbroken".repeat(18),
+                "أغنية طويلة ".repeat(12),
+            ] {
+                song.name.clone_from(&title);
+                let state = &mut app.remote.as_mut().unwrap().state;
+                state.is_playing = false;
+                state.item = Some(PlayableItem::from(song.clone()));
+                draw(&mut app, vec![]);
+                let tree = draw(&mut app, vec![]);
+                let bounds = |id| {
+                    tree.nodes
+                        .iter()
+                        .find(|(n, _)| *n == id)
+                        .unwrap()
+                        .1
+                        .bounds()
+                        .unwrap()
+                };
+                let node = accessible_node(&tree, &title, Role::Link);
+                let label = bounds(node);
+                let share = bounds(accessible_node(&tree, "Copy link", Role::Button));
+                assert!((35.0..=68.0).contains(&(label.y1 - label.y0)), "{label:?}");
+                assert!(
+                    label.x0 >= 1280.0 - f64::from(width) && label.x1 < share.x0,
+                    "{label:?} {share:?}"
+                );
+                draw(&mut app, vec![accessible_action(node, Access::Click, None)]);
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::Open(Page::Album(id))] if id == "alb0")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn now_playing_does_not_open_a_replacement_album_on_release() {
+        use crate::model::Action;
+        use crate::ui::now_playing::side_panel;
+
+        let (ctx, mut app) = accessible_app("cover-skip");
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        let state = &mut app.remote.as_mut().unwrap().state;
+        state.is_playing = false;
+        state.item = Some(PlayableItem::from(track(0)));
+        let pos = egui::pos2(1140.0, 170.0);
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(&ctx, app, events, side_panel, egui::vec2(1280.0, 640.0));
+            app.actions
+                .retain(|a| !matches!(a, Action::PreviewTrack(_)));
+        };
+        draw(&mut app, vec![]);
+        draw(&mut app, press);
+        app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(1)));
+        draw(&mut app, vec![release]);
+        assert!(
+            app.actions.is_empty(),
+            "opened a different album: {:?}",
+            app.actions
+        );
+        draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+        assert!(matches!(app.actions.as_slice(), [Action::Open(Page::Album(id))] if id == "alb1"));
+    }
+
+    #[test]
+    fn now_playing_does_not_play_a_replacement_queue_row_on_release() {
+        use crate::model::Action;
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("next-replaced");
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        let next = |index| {
+            let mut item = track(index);
+            item.name = "Next track".into();
+            Loadable::Loaded(Queue {
+                queue: vec![PlayableItem::from(item)],
+                ..Default::default()
+            })
+        };
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(&ctx, app, events, side_panel, egui::vec2(1280.0, 2200.0))
+        };
+        app.queue = next(1);
+        draw(&mut app, vec![]);
+        let pos = sidebar_text(&draw(&mut app, vec![]), "Next track").center();
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.queue = next(2);
+        draw(&mut app, vec![release]);
+        assert!(
+            app.actions.is_empty(),
+            "played a different row: {:?}",
+            app.actions
+        );
+        draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::PlayFromRow { uri, index: 0, .. }] if uri == &track(2).uri)
+        );
+    }
+
+    #[test]
+    fn now_playing_lyrics_do_not_seek_a_new_timestamp_under_the_pointer() {
+        use crate::lyrics::{Line, Lyrics};
+        use crate::model::Action;
+        use crate::ui::now_playing::side_panel;
+
+        let (ctx, mut app) = accessible_app("preview-timestamp");
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        app.lyrics_uri = Some(app.playback_snapshot().unwrap().uri.clone());
+        app.lyrics = Loadable::Loaded(Some(Lyrics {
+            synced: true,
+            lines: (0..4)
+                .map(|i| Line {
+                    text: format!("Line {i}"),
+                    at_ms: Some(80_000 + i * 10_000),
+                })
+                .collect(),
+            ..Default::default()
+        }));
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame(&ctx, app, events, side_panel)
+        };
+        draw(&mut app, vec![]);
+        let pos = sidebar_text(&draw(&mut app, vec![]), "Line 1").center();
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.remote.as_mut().unwrap().state.progress_ms = Some(91_000);
+        let moved = draw(&mut app, vec![release]);
+        assert!(sidebar_text(&moved, "Line 2").contains(pos));
+        assert!(
+            app.actions.is_empty(),
+            "sought the wrong line: {:?}",
+            app.actions
+        );
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.selected_device = Some("different-output".into());
+        draw(&mut app, vec![release]);
+        assert!(
+            app.actions.is_empty(),
+            "sought on a different device: {:?}",
+            app.actions
+        );
+        draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::SeekTrack { at: 100_000, .. }]
+        ));
+    }
+
+    #[test]
     fn now_playing_slide_keeps_the_column_fixed_and_clicks_inside_the_moving_cover() {
         use crate::ui::now_playing::{begin_open, side_panel};
         let (ctx, mut app) = accessible_app("slide-cover");

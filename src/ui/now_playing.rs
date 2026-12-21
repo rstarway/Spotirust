@@ -187,6 +187,54 @@ pub(super) fn supports_item_actions(uri: &str) -> bool {
         .is_some_and(crate::link::is_id)
 }
 
+fn item_title(
+    ui: &mut egui::Ui,
+    now: &NowPlaying,
+    font: egui::FontId,
+    color: Color32,
+) -> Option<Action> {
+    let destination = item_destination(now);
+    let (sense, role) = if destination.is_some() {
+        (Sense::click(), egui::Role::Link)
+    } else {
+        (Sense::hover(), egui::Role::Label)
+    };
+    let galley = crate::bidi::layout(
+        ui.painter(),
+        &now.title,
+        font,
+        color,
+        ui.available_width(),
+        2,
+        Some(crate::bidi::ELLIPSIS),
+    );
+    let (pos, galley, mut response) = egui::Label::new(galley)
+        .selectable(false)
+        .sense(sense)
+        .layout_in_ui(ui);
+    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), &now.title));
+    if galley.elided || galley.text().ends_with(crate::bidi::ELLIPSIS) && galley.text() != now.title
+    {
+        response = response.on_hover_text(&now.title);
+    }
+    if destination.is_some() {
+        theme::focus_ring(ui, &response);
+        if response.hovered() {
+            for row in &galley.rows {
+                let rect = row.rect().translate(pos.to_vec2());
+                ui.painter().hline(
+                    rect.x_range(),
+                    rect.bottom() - 1.0,
+                    egui::Stroke::new(1.0, color),
+                );
+            }
+        }
+        response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    }
+    ui.painter().galley(pos, galley, color);
+    destination.filter(|_| response.clicked())
+}
+
 fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
     let palette = app.palette;
     let locale = app.locale;
@@ -205,12 +253,8 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
             ui.set_width(text_w.max(1.0));
             ui.spacing_mut().item_spacing.y = 2.0;
             let font = theme::bold(if width >= 320.0 { 24.0 } else { 20.0 });
-            if let Some(destination) = item_destination(now) {
-                if theme::link(ui, &now.title, font, palette.text).clicked() {
-                    app.actions.push(destination);
-                }
-            } else {
-                theme::text(ui, &now.title, font, palette.text);
+            if let Some(action) = item_title(ui, now, font, palette.text) {
+                app.actions.push(action);
             }
             if now.is_episode || now.artists.is_empty() {
                 if now.is_episode
@@ -304,7 +348,7 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
         .or(now.art_small.as_deref())
         .filter(|url| !url.is_empty());
     let menu = supports_item_actions(&now.uri);
-    let menu_id = ui.make_persistent_id("now-track-menu");
+    let menu_id = egui::Id::unique("now-track-menu");
     // Never apply an already open menu's command to the next song.
     if changed {
         egui::Popup::close_id(ui.ctx(), menu_id);
@@ -443,87 +487,23 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
                     content.set_clip_rect(ui.clip_rect().intersect(bounds));
                     let ui = &mut content;
 
-                    let reveal_credits = panel_header(app, ui, &now, changed);
+                    let reveal_credits = ui
+                        .push_id(("now-header", &now.uri), |ui| {
+                            panel_header(app, ui, &now, changed)
+                        })
+                        .inner;
                     ui.add_space(14.0);
 
                     egui::ScrollArea::vertical()
                         .id_salt("now-playing-view-scroll")
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            ui.spacing_mut().item_spacing.y = 16.0;
-                            let card_w = ui.available_width().max(180.0);
-
-                            let destination = item_destination(&now);
-                            let sense = if destination.is_some() {
-                                Sense::click()
-                            } else {
-                                Sense::hover()
-                            };
-                            let (art_rect, art_resp) =
-                                ui.allocate_exact_size(Vec2::splat(card_w), sense);
-                            let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
-                            widgets::paint_cover(
-                                ui,
-                                &palette,
-                                art_url,
-                                art_rect,
-                                8.0,
-                                Icon::Music,
-                                Some(app.backend.art()),
-                            );
-                            if let Some(destination) = destination {
-                                let name = if now.album_name.is_empty() {
-                                    &now.title
-                                } else {
-                                    &now.album_name
-                                };
-                                art_resp.widget_info(|| {
-                                    egui::WidgetInfo::labeled(
-                                        egui::Role::Link,
-                                        ui.is_enabled(),
-                                        name,
-                                    )
-                                });
-                                theme::focus_ring(ui, &art_resp);
-                                if art_resp
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    app.actions.push(destination);
-                                }
-                            }
-
-                            item_details(app, ui, &now);
-
-                            if !now.is_episode {
-                                lyrics_preview_card(
-                                    app,
-                                    ui,
-                                    &now.uri,
-                                    now.position_ms,
-                                    now.duration_ms,
-                                );
-                            }
-
-                            if !now.is_episode
-                                && let Some(artist_ref) = now.artists.first()
-                                && let Some(artist_id) =
-                                    artist_ref.id.as_deref().filter(|id| !id.is_empty())
-                            {
-                                about_artist_card(
-                                    app,
-                                    ui,
-                                    artist_id,
-                                    &artist_ref.name,
-                                    generation.is_some() && !now.is_episode,
-                                );
-                            }
-
-                            credits_card(app, ui, &now, reveal_credits);
-
-                            next_in_queue_card(app, ui);
-
-                            ui.add_space(8.0);
+                            // Keep a single scroll state, but retire widget IDs when
+                            // the song or playback destination changes mid-press.
+                            let target = super::playback_target_key(app, Some(&now));
+                            ui.push_id((&now.uri, target), |ui| {
+                                panel_body(app, ui, &now, generation.is_some(), reveal_credits);
+                            });
                         });
                 });
             });
@@ -537,6 +517,70 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
     }
+}
+
+fn panel_body(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: &NowPlaying,
+    online: bool,
+    reveal_credits: bool,
+) {
+    let palette = app.palette;
+    ui.spacing_mut().item_spacing.y = 16.0;
+    let card_w = ui.available_width().max(180.0);
+
+    let destination = item_destination(now);
+    let sense = if destination.is_some() {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (art_rect, art_resp) = ui.allocate_exact_size(Vec2::splat(card_w), sense);
+    let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
+    widgets::paint_cover(
+        ui,
+        &palette,
+        art_url,
+        art_rect,
+        8.0,
+        Icon::Music,
+        Some(app.backend.art()),
+    );
+    if let Some(destination) = destination {
+        let name = if now.album_name.is_empty() {
+            &now.title
+        } else {
+            &now.album_name
+        };
+        art_resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), name));
+        theme::focus_ring(ui, &art_resp);
+        if art_resp
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            app.actions.push(destination);
+        }
+    }
+
+    item_details(app, ui, now);
+
+    if !now.is_episode {
+        lyrics_preview_card(app, ui, &now.uri, now.position_ms, now.duration_ms);
+    }
+
+    if !now.is_episode
+        && let Some(artist_ref) = now.artists.first()
+        && let Some(artist_id) = artist_ref.id.as_deref().filter(|id| !id.is_empty())
+    {
+        about_artist_card(app, ui, artist_id, &artist_ref.name, online);
+    }
+
+    credits_card(app, ui, now, reveal_credits);
+
+    next_in_queue_card(app, ui);
+
+    ui.add_space(8.0);
 }
 
 fn lyrics_background(palette: &Palette, tint: Option<Color32>) -> Color32 {
@@ -641,11 +685,17 @@ fn lyrics_preview_card(
                             Some(crate::bidi::ELLIPSIS),
                         );
                         remaining = remaining.saturating_sub(galley.rows.len());
-                        let resp = ui.add(
-                            egui::Label::new(galley)
-                                .selectable(false)
-                                .sense(Sense::click()),
-                        );
+                        // The visible slot can advance to the following lyric
+                        // between pointer-down and pointer-up.
+                        let resp = ui
+                            .push_id((index, line.at_ms), |ui| {
+                                ui.add(
+                                    egui::Label::new(galley)
+                                        .selectable(false)
+                                        .sense(Sense::click()),
+                                )
+                            })
+                            .inner;
                         resp.widget_info(|| {
                             egui::WidgetInfo::labeled(
                                 egui::Role::Button,
@@ -931,7 +981,8 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
     let palette = app.palette;
     let locale = app.locale;
     let title = gettext(locale, "Credits");
-    let expanded_id = ui.make_persistent_id("now-credits-expanded");
+    let expanded_id = egui::Id::unique("now-credits-expanded");
+    let item_id = egui::Id::unique("now-credits-item").with(&now.uri);
     let expandable = now.artists.len() > 3
         || credit_album(app, now).is_some_and(|album| {
             album.label.as_deref().is_some_and(|s| !s.trim().is_empty())
@@ -945,12 +996,11 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
             crate::motion::scroll(ui.ctx(), 0.23),
         );
         if expandable {
-            ui.data_mut(|data| data.insert_temp(expanded_id, now.uri.clone()));
+            ui.data_mut(|data| data.insert_temp(expanded_id, item_id));
         }
     }
-    let mut expanded = expandable
-        && ui
-            .data(|data| data.get_temp::<String>(expanded_id).as_deref() == Some(now.uri.as_str()));
+    let mut expanded =
+        expandable && ui.data(|data| data.get_temp::<egui::Id>(expanded_id) == Some(item_id));
     let main_artist_role = gettext(locale, "Main Artist");
     let artist_role = gettext(locale, "Artist");
     let album_role = gettext(locale, "Album");
@@ -978,9 +1028,9 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
                             expanded = !expanded;
                             ui.data_mut(|data| {
                                 if expanded {
-                                    data.insert_temp(expanded_id, now.uri.clone());
+                                    data.insert_temp(expanded_id, item_id);
                                 } else {
-                                    data.remove::<String>(expanded_id);
+                                    data.remove::<egui::Id>(expanded_id);
                                 }
                             });
                         }
@@ -1158,7 +1208,11 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
                     );
                 });
             });
-            let play = row.response.interact(Sense::click());
+            let play = ui.interact(
+                row.response.rect,
+                row.response.id.with(item.uri()),
+                Sense::click(),
+            );
             play.widget_info(|| {
                 egui::WidgetInfo::labeled(
                     egui::Role::Button,

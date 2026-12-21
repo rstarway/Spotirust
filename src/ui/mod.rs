@@ -43,6 +43,19 @@ use crate::backend::AuthStatus;
 use crate::model::{Action, Loadable, Page, ToastKind};
 use crate::theme::{self, Icon};
 
+/// Keep in-flight gestures on their original output, even when a Connect
+/// snapshot has only a device name.
+fn playback_target_key(app: &App, now: Option<&crate::app::NowPlaying>) -> u64 {
+    match app.target() {
+        crate::app::Target::Local => egui::util::hash("local"),
+        crate::app::Target::Remote(Some(id)) => egui::util::hash(("remote", id)),
+        // A remote playback snapshot may omit the device id.
+        crate::app::Target::Remote(None) => {
+            egui::util::hash(("unnamed", now.and_then(|item| item.device_name.as_deref())))
+        }
+    }
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let ctx = &ctx;

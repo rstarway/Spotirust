@@ -119,14 +119,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
 
     // A seek belongs to a song on one device. Volume belongs to the
     // device and should keep working when the next song starts.
-    let target_key = match app.target() {
-        crate::app::Target::Local => egui::util::hash("local"),
-        crate::app::Target::Remote(Some(id)) => egui::util::hash(("remote", id)),
-        // A remote playback snapshot may omit the device id.
-        crate::app::Target::Remote(None) => {
-            egui::util::hash(("unnamed", now.and_then(|item| item.device_name.as_deref())))
-        }
-    };
+    let target_key = super::playback_target_key(app, now);
     let seek_id = egui::Id::unique("seek-slider").with(egui::util::hash((
         target_key,
         now.map(|item| item.uri.as_str()),
