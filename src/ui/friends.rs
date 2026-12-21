@@ -20,7 +20,6 @@ const CLOSE_GLYPH_INSET: i8 = 6;
 
 pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let locale = app.locale;
     let fit = super::right_panel_fit(
         ui,
         "friends-panel",
@@ -39,47 +38,39 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             bottom: 0,
         }));
     let response = panel.show(ui, |ui| {
+        let short = ui.available_height() < 152.0;
         Frame::new()
             .fill(palette.panel)
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
-            .inner_margin(Margin::symmetric(12, 12))
+            .inner_margin(Margin::symmetric(12, if short { 4 } else { 12 }))
             .show(ui, |ui| {
-                super::short_panel(ui, "friends", |ui| {
-                    super::transition::panel(ui, "friends", app.budget);
-                    ui.set_min_size(ui.available_size());
-                    let mut close = false;
-                    egui::Sides::new().shrink_left().show(
-                        ui,
-                        |ui| {
-                            ui.add_space(4.0);
-                            theme::text(
-                                ui,
-                                gettext(locale, "Listening activity"),
-                                theme::bold(16.0),
-                                palette.text,
-                            );
-                        },
-                        |ui| {
-                            close = theme::icon_button(
-                                ui,
-                                Icon::X,
-                                18.0,
-                                palette.secondary,
-                                palette.text,
-                                &gettext(locale, "Close"),
-                            )
-                            .clicked();
-                        },
-                    );
-                    if close {
-                        app.actions.push(Action::ToggleFriendsPanel);
-                    }
-                    ui.add_space(12.0);
-                    egui::ScrollArea::vertical()
-                        .id_salt("friends-panel-scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| contents(app, ui));
-                });
+                super::transition::panel(ui, "friends", app.budget);
+                ui.set_min_size(ui.available_size());
+                // In a short window let the header move with the rows.
+                // A nested scroll area would trap the wheel below the title.
+                if short {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                }
+                let header = |app: &mut App, ui: &mut egui::Ui| {
+                    let id = egui::Id::unique("friends-header");
+                    ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+                        draw_header(app, ui)
+                    });
+                    ui.add_space(if short { 2.0 } else { 12.0 });
+                };
+                if !short {
+                    header(app, ui);
+                }
+                egui::ScrollArea::vertical()
+                    .id_salt(("friends-panel-scroll", short))
+                    .min_scrolled_height(0.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if short {
+                            header(app, ui);
+                        }
+                        contents(app, ui);
+                    });
             });
     });
     // The Listening activity panel shares the Queue panel's width, so switching
@@ -90,6 +81,38 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     {
         app.settings.queue_width = width;
         app.actions.push(Action::SettingsChanged);
+    }
+}
+
+fn draw_header(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    let locale = app.locale;
+    let mut close = false;
+    egui::Sides::new().shrink_left().show(
+        ui,
+        |ui| {
+            ui.add_space(4.0);
+            theme::text(
+                ui,
+                gettext(locale, "Listening activity"),
+                theme::bold(16.0),
+                palette.text,
+            );
+        },
+        |ui| {
+            close = theme::icon_button(
+                ui,
+                Icon::X,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(locale, "Close"),
+            )
+            .clicked();
+        },
+    );
+    if close {
+        app.actions.push(Action::ToggleFriendsPanel);
     }
 }
 
@@ -150,9 +173,14 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     top: 0,
                     bottom: 0,
                 });
-                picked = picked.or(inset
-                    .show(ui, |ui| row(app, ui, &palette, friend, now))
-                    .inner);
+                // Polling can reorder the list between pressing and releasing a key.
+                let id = egui::Id::unique("activity-row").with(&friend.user_uri);
+                let response = ui.scope_builder(egui::UiBuilder::new().scope_id(id), |ui| {
+                    inset
+                        .show(ui, |ui| row(app, ui, &palette, friend, now))
+                        .inner
+                });
+                picked = picked.or(response.inner);
                 ui.add_space(ROW_GAP);
             }
             app.actions.extend(picked);
@@ -179,7 +207,10 @@ fn row(
         .filter(|now| now.uri == friend.track_uri)
         .map(|now| now.playing);
     ui.horizontal_top(|ui| {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::click());
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(AVATAR), Sense::hover());
+        // A refresh may replace the song while the pointer is down.
+        let id = ui.scope_id().with(("play", &friend.track_uri));
+        let response = ui.interact(rect, id, Sense::click());
         if ui.is_rect_visible(rect) {
             widgets::paint_cover(
                 ui,
@@ -215,6 +246,9 @@ fn row(
         } else {
             gettext(app.locale, "Play {song}").replace("{song}", &friend.track_name)
         };
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &hint));
+        theme::focus_ring(ui, &response);
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(hint)
@@ -237,7 +271,14 @@ fn row(
             egui::Sides::new().shrink_left().show(
                 ui,
                 |ui| {
-                    theme::text(ui, &friend.user_name, theme::semibold(13.5), palette.text);
+                    let font = theme::semibold(13.5);
+                    if let Some(id) = crate::link::profile_id(&friend.user_uri) {
+                        if theme::link(ui, &friend.user_name, font, palette.text).clicked() {
+                            action = Some(Action::Open(Page::User(id.into_owned())));
+                        }
+                    } else {
+                        theme::text(ui, &friend.user_name, font, palette.text);
+                    }
                 },
                 |ui| {
                     if friend.playing {

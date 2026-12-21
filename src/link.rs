@@ -300,6 +300,16 @@ fn is_web_host(host: &str) -> bool {
     )
 }
 
+/// Decode the profile segment once. Context URIs with an owner are
+/// playlists or collections, never links to the owner.
+pub(crate) fn profile_id(uri: &str) -> Option<std::borrow::Cow<'_, str>> {
+    let segment = uri.strip_prefix("spotify:user:")?;
+    let id = percent_encoding::percent_decode_str(segment)
+        .decode_utf8()
+        .ok()?;
+    user_id(&id).then_some(id)
+}
+
 pub(crate) fn user_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 128
@@ -318,6 +328,24 @@ pub(crate) fn is_id(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_uris_reject_contexts_and_decode_names_once() {
+        for uri in ["spotify:user:Zoé~3", "spotify:user:Zo%C3%A9~3"] {
+            assert_eq!(profile_id(uri).as_deref(), Some("Zoé~3"));
+        }
+        for uri in [
+            "spotify:user:",
+            "spotify:artist:Ana",
+            "spotify:user:Ana:collection",
+            "spotify:user:Ana:playlist:1",
+            "spotify:user:%252F",
+            "spotify:user:%FF",
+            "spotify:user:a%3Ab",
+        ] {
+            assert!(profile_id(uri).is_none());
+        }
+    }
 
     #[test]
     fn legacy_profile_links_decode_once_and_stay_in_one_path_segment() {

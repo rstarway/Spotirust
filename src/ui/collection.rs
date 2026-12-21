@@ -3580,14 +3580,9 @@ fn playlist_hero<'a>(
         .id
         .as_deref()
         .filter(|id| crate::link::user_id(id))
-        .or_else(|| {
-            playlist
-                .owner
-                .uri
-                .as_deref()?
-                .strip_prefix("spotify:user:")
-                .filter(|id| crate::link::user_id(id))
-        });
+        .map(std::borrow::Cow::Borrowed)
+        .or_else(|| crate::link::profile_id(playlist.owner.uri.as_deref()?));
+    let owner = owner.as_deref();
     if let Some((_, target)) = byline.first_mut()
         && let Some(id) = owner
     {

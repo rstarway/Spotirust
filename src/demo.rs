@@ -902,7 +902,7 @@ fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
                   artist: &str,
                   context: Option<(&str, &str)>| {
         crate::session_reads::FriendActivity {
-            user_uri: format!("spotify:user:{}", name.to_lowercase()),
+            user_uri: format!("spotify:user:{}", name.to_lowercase().replace(' ', "-")),
             user_name: name.into(),
             image_url: None,
             timestamp_ms: now - minutes * 60_000,
@@ -14662,6 +14662,155 @@ mod tests {
         assert_eq!(app.settings.bitrate, 160);
         assert!(!app.settings.normalisation);
         assert_eq!(app.settings.audio_cache_mb, 4096);
+        app.backend.shutdown();
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn short_activity_shows_a_name_and_song_and_scrolls_to_the_last_friend() {
+        for locale in [crate::i18n::Locale::English, crate::i18n::Locale::Russian] {
+            let (ctx, mut app) = accessible_app("short-friends");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.friends = Loadable::Loaded(demo_friends());
+            let frame = |app: &mut App, events| {
+                view_frame_sized(
+                    &ctx,
+                    app,
+                    events,
+                    crate::ui::friends::side_panel,
+                    egui::vec2(304.0, 80.0),
+                )
+            };
+            frame(&mut app, vec![]);
+            let rows = frame(&mut app, vec![]);
+            for text in ["Ana", "Northern Lights"] {
+                let rect = sidebar_text(&rows, text);
+                assert!(
+                    rect.top() >= 4.0 && rect.bottom() <= 76.0,
+                    "{text} {rect:?}"
+                );
+            }
+            let mut last = None;
+            for _ in 0..50 {
+                let rows = frame(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(egui::pos2(190.0, 40.0)),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -10.0),
+                            modifiers: egui::Modifiers::NONE,
+                            phase: egui::TouchPhase::Move,
+                            source: egui::MouseWheelSource::Unknown,
+                        },
+                    ],
+                );
+                if let Some((_, r)) = rows
+                    .iter()
+                    .find(|(t, r)| t == "Lee" && r.top() >= 5.0 && r.bottom() <= 74.0)
+                {
+                    last = Some(r.center());
+                    break;
+                }
+            }
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(
+                    last.expect("last friend reachable"),
+                    egui::PointerButton::Primary,
+                ),
+            );
+            assert!(
+                matches!(app.actions.as_slice(), [Action::Open(Page::User(user))] if user == "lee")
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[cfg(feature = "demo")]
+    #[test]
+    fn friend_names_open_profiles_without_playing_their_tracks() {
+        use egui::accesskit::{Action as Access, Role};
+        let (ctx, mut app) = accessible_app("friends-profile");
+        app.backend.set_offline(true);
+        let mut friends = demo_friends();
+        friends[0].user_uri = "spotify:user:Zo%C3%A9~3".into();
+        friends[1].user_uri = "spotify:user:test:collection".into();
+        app.friends = Loadable::Loaded(friends.clone());
+        let view = crate::ui::friends::side_panel;
+        let size = egui::vec2(304.0, 440.0);
+        view_frame_sized(&ctx, &mut app, vec![], view, size);
+        let painted = view_frame_sized(&ctx, &mut app, vec![], view, size);
+        for (name, id) in [("Ana", Some("Zoé~3")), ("Marek", None)] {
+            let at = sidebar_text(&painted, name).center();
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                pointer_click(at, egui::PointerButton::Primary),
+                view,
+                size,
+            );
+            match id {
+                Some(id) => assert!(
+                    matches!(app.actions.as_slice(), [Action::Open(Page::User(user))] if user == id),
+                    "{:?}",
+                    app.actions
+                ),
+                None => assert!(app.actions.is_empty()),
+            }
+        }
+        let avatar = sidebar_text(&painted, "Ana").left_center() + egui::vec2(-30.0, 5.0);
+        let mut press = pointer_click(avatar, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        view_frame_sized(&ctx, &mut app, press, view, size);
+        friends[0].track_uri = "spotify:track:replacement".into();
+        app.friends = Loadable::Loaded(friends.clone());
+        view_frame_sized(&ctx, &mut app, vec![release], view, size);
+        assert!(app.actions.is_empty(), "a changed song started on release");
+        view_frame_sized(
+            &ctx,
+            &mut app,
+            pointer_click(avatar, egui::PointerButton::Primary),
+            view,
+            size,
+        );
+        assert!(
+            matches!(app.actions.as_slice(), [Action::PlayUris { uris, index: 0 }] if uris == &["spotify:track:replacement"])
+        );
+        app.actions.clear();
+        let draw = |app: &mut App, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    events,
+                    ..Default::default()
+                },
+                |ui| view(app, ui),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        let id = accessible_node(&draw(&mut app, vec![]), "Ana", Role::Link);
+        assert_eq!(
+            draw(&mut app, vec![accessible_action(id, Access::Focus, None)]).focus,
+            id
+        );
+        friends.swap(0, 2);
+        app.friends = Loadable::Loaded(friends);
+        let reordered = draw(&mut app, vec![]);
+        assert_eq!(accessible_node(&reordered, "Ana", Role::Link), id);
+        assert_eq!(reordered.focus, id);
+        app.actions.clear();
+        draw(
+            &mut app,
+            vec![keyboard(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        assert!(
+            matches!(app.actions.as_slice(), [Action::Open(Page::User(user))] if user == "Zoé~3")
+        );
         app.backend.shutdown();
     }
 

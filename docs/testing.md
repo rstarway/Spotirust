@@ -663,6 +663,7 @@ The public profile endpoint returns a prefix. Request limits of 100, 200 and 500
 1. Open **Profile** from the avatar menu, then open a different profile through a playlist owner. Compare its name, avatar and public playlist count with Spotify. Check an empty profile and a profile with more than 100 owned public playlists.
 2. On the larger profile, filter by a title. Select **Find more playlists** above the filter and check that the query survives. Clear the query and verify that the original cards keep their order. The [playlist catalog](https://developer.spotify.com/documentation/web-api/reference/get-list-users-playlists) can start in a different order. Check that additional cards belong to this user, are explicitly public and appear only once.
 3. Interrupt a catalog request, retry, then leave and reopen the profile. Check that the first page stays visible during a retry and that a late response cannot replace the new page. Repeat at 1024 × 700 and at 200% zoom on a 4K screen.
+4. Open **Listening activity** and select a friend’s name. Check that the profile opens with playback unchanged. Return and repeat with Tab and Enter. Let the list refresh while a name has focus. Enter should still open the same profile. The avatar controls the song. In the offline test, a song change during a click must cancel that action. At 760 × 520 and 250% zoom, check that the first name and song are readable, then scroll to the last name and open it.
 
 ### Playlist controls and artwork
 

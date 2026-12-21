@@ -1614,11 +1614,6 @@ enum NameRead {
     Playlist(String, Option<String>),
 }
 
-/// The user id at the end of `spotify:user:…`.
-fn user_id(uri: &str) -> String {
-    uri.rsplit(':').next().unwrap_or_default().to_string()
-}
-
 /// The playlist id a context names, if it is a playlist.
 fn playlist_id(uri: &str) -> Option<String> {
     uri.contains(":playlist:")
@@ -1694,8 +1689,9 @@ pub async fn friend_activity(
         let names = names.lock().await;
         let users: BTreeSet<String> = live
             .iter()
-            .map(|entry| user_id(&entry.user_uri))
-            .filter(|id| !names.profiles.contains_key(id))
+            .filter_map(|entry| crate::link::profile_id(&entry.user_uri))
+            .filter(|id| !names.profiles.contains_key(id.as_ref()))
+            .map(|id| id.into_owned())
             .collect();
         let lists: BTreeSet<String> = live
             .iter()
@@ -1722,11 +1718,11 @@ pub async fn friend_activity(
         let Some(PlayableItem::Track(track)) = tracks.get(&entry.track_uri) else {
             continue;
         };
-        let user_id = user_id(&entry.user_uri);
-        let profile = names.profiles.get(&user_id);
+        let id = crate::link::profile_id(&entry.user_uri);
+        let profile = id.as_deref().and_then(|id| names.profiles.get(id));
         let user_name = profile
             .and_then(|profile| profile.name.clone())
-            .unwrap_or_else(|| user_id.clone());
+            .unwrap_or_else(|| id.map_or_else(|| entry.user_uri.clone(), |id| id.into_owned()));
         let image_url = profile.and_then(|profile| profile.image_url.clone());
         let album = track.album.as_ref().filter(|album| !album.uri.is_empty());
         let artist = track.artists.first();
