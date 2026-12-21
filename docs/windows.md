@@ -106,7 +106,7 @@ To remove old diagnostics, quit all copies of Spotirust, including the tray play
 
 Spotirust removes recognized Soloist account directories, including their player logs, after stopping the player. It refuses to open or remove a redirected account directory. Unexpected entries can cause a removal warning.
 
-Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. Removing access at Spotify does not delete local files.
+Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. On sign-out the development build cancels the active lookup, then tries to remove recognized lyric cache entries for all accounts in this Windows profile. Locked files can remain. The app leaves unrecognized files and redirected directories alone. Removing access at Spotify does not delete local files.
 
 Older builds used a shared `history.json` with no account identifier. Spotirust leaves this file in place and does not import it. **Clear history** does not change it. If you used an older build, keep a backup before removing that file from the state directory.
 

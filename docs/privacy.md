@@ -26,4 +26,6 @@ The app stores sign-in grants using platform storage. It also keeps preferences,
 
 Signing out leaves preferences and can leave logs, cached lyrics and account-specific history on disk. The browser may remain signed in. Clearing local history does not remove Spotify’s record of plays. See [signing out on a shared PC](windows.md#signing-out-on-a-shared-pc) for the order of steps and possible failures.
 
+The development build replaces web links and Spotify URIs in diagnostic messages with `<link>`. Web API request logs keep the route, status and elapsed time. For example, a profile request appears as `/users/:id/playlists`. These filters apply to new messages. Local file paths, device names, free text and older logs can still contain personal details.
+
 When reporting a problem, include the app version and steps to reproduce it. Remove account details, browser addresses, private playlist names and sign-in information from screenshots and logs.
