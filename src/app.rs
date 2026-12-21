@@ -32832,6 +32832,21 @@ pub(crate) mod tests {
         }
     }
 
+    pub(crate) fn wait_for_artwork_clear(app: &mut App) {
+        assert!(app.clearing_art_cache);
+        // Wait for the disk worker to close its directory handle before
+        // inspecting the cache or letting the temporary profile go away.
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            app.handle_events();
+            if !app.clearing_art_cache {
+                return;
+            }
+            assert!(Instant::now() < deadline, "artwork clear timed out");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
     /// The media controls are handed a downloaded file, never a URL: macOS
     /// loads cover art itself and dereferences a failed load without
     /// checking it, so a URL that does not answer aborts the process. The
@@ -32864,6 +32879,11 @@ pub(crate) mod tests {
         app.actions.push(Action::ClearArtCache);
         app.apply_actions(&ctx);
         assert_eq!(app.media_art_file(&ctx, url), None);
+        wait_for_artwork_clear(&mut app);
+        assert!(
+            !file.try_exists().unwrap(),
+            "the cached cover survived the clear"
+        );
     }
 
     /// Changes the conditions as the power reader would.
