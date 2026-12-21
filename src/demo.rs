@@ -14766,6 +14766,28 @@ mod tests {
     }
 
     #[test]
+    fn fullscreen_lyrics_reuse_one_scroll_state_across_tracks() {
+        let (ctx, mut app) = accessible_app("lyrics-scroll-reuse");
+        app.backend.set_offline(true);
+        app.lyrics_fullscreen = Some(false);
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics_following = false;
+        for song in 0..48 {
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(song)));
+            app.lyrics_uri = app.now_playing().map(|now| now.uri);
+            view_frame_sized(
+                &ctx,
+                &mut app,
+                vec![],
+                crate::ui::lyrics::fullscreen,
+                egui::vec2(1280., 800.),
+            );
+            assert_eq!(ctx.data(|data| data.count::<egui::scroll_area::State>()), 1);
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn fullscreen_queue_centres_the_art_and_lyrics_together() {
         let (ctx, mut app) = accessible_app("queue-lyrics-wide");
         app.backend.set_offline(true);
