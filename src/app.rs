@@ -23614,7 +23614,6 @@ pub(crate) mod tests {
             1
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
     }
 
     /// The session remembers fullscreen lyrics and the mode they left, and a
@@ -23645,7 +23644,6 @@ pub(crate) mod tests {
             None
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
     }
 
     #[test]
@@ -30115,7 +30113,6 @@ pub(crate) mod tests {
             restored.flush_files();
             assert_eq!(Settings::load(&restored.dirs.settings_file()), accepted);
         }
-        std::fs::remove_dir_all(app.dirs.config.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -30147,7 +30144,6 @@ pub(crate) mod tests {
         );
         restarted.backend.shutdown();
         assert_eq!(restarted.locale, Locale::PortugueseBrazil);
-        std::fs::remove_dir_all(app.dirs.config.parent().unwrap()).unwrap();
     }
 
     /// What a scan reports when Omarchy is (or is not) followed.
@@ -30441,7 +30437,6 @@ pub(crate) mod tests {
         assert!(app.window_hidden);
         assert_eq!(app.resume_track.as_deref(), Some("spotify:track:playing"));
         assert_eq!(app.resume_position_ms, 123_000);
-        std::fs::remove_dir_all(app.dirs.config.parent().unwrap()).unwrap();
     }
 
     /// Follow system shows the chosen light palette in light mode and the
@@ -30602,7 +30597,6 @@ pub(crate) mod tests {
             "a hook never selects a custom theme"
         );
         assert!(app.settings.custom_theme.is_none());
-        std::fs::remove_dir_all(app.dirs.config.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -30624,7 +30618,6 @@ pub(crate) mod tests {
         assert!(app.custom_themes.find("old.json").is_some());
         assert!(app.settings.custom_theme.is_none());
         assert!(app.settings.custom_theme_cache.is_none());
-        std::fs::remove_dir_all(app.dirs.config.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -31391,7 +31384,6 @@ pub(crate) mod tests {
         });
         assert!(app.library.episodes.items.is_empty() && !app.library.episodes.loaded_once);
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
     }
 
     #[test]
@@ -31626,7 +31618,6 @@ pub(crate) mod tests {
         });
         assert_eq!(app.home.podcasts, episodes(0), "a failure keeps the shelf");
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(app.dirs.config.parent().unwrap());
     }
 
     /// Closing and reopening restores queue rows and their manual split.
@@ -31658,7 +31649,9 @@ pub(crate) mod tests {
             &["spotify:track:b", "spotify:track:ctx1"],
         );
         app.save_session();
-        app.flush_files();
+        assert!(app.flush_files());
+        app.backend.shutdown();
+        drop(app);
 
         let options = AppOptions {
             media_controls: false,
@@ -31684,6 +31677,7 @@ pub(crate) mod tests {
             1,
             "the remembered hand-queued song keeps its own section"
         );
+        app.backend.shutdown();
     }
 
     #[test]
@@ -44426,16 +44420,8 @@ pub(crate) mod tests {
     /// supplied it; edit grants wait for a fresh session answer.
     #[test]
     fn the_last_playlist_tree_stays_visible_for_its_account() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-rootlist-restart-test-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
+        let profile = crate::paths::TestProfile::new("rootlist-restart");
+        let dirs = profile.dirs();
         let options = || AppOptions {
             media_controls: false,
             restore_sign_in: false,
@@ -44471,7 +44457,8 @@ pub(crate) mod tests {
         }]);
         assert!(app.session_dirty);
         app.save_session();
-        app.flush_files();
+        assert!(app.flush_files());
+        app.backend.shutdown();
         drop(app);
 
         let mut restored = App::new(
@@ -44492,6 +44479,8 @@ pub(crate) mod tests {
         assert!(restored.pending_session.is_none());
         // A mismatch discards the snapshot. Test a matching first login
         // independently against the original file.
+        assert!(restored.flush_files());
+        restored.backend.shutdown();
         drop(restored);
         let mut restored = App::new(
             &Waker::default(),
@@ -44515,8 +44504,11 @@ pub(crate) mod tests {
             restored.rootlist_cache, None,
             "signing out removes the account's cached tree"
         );
-        drop(restored);
-        let _ = std::fs::remove_dir_all(root);
+        assert!(restored.flush_files());
+        restored.backend.shutdown();
+        let cleared = SessionState::load(&dirs.session_file());
+        assert!(cleared.rootlist.is_none());
+        assert!(cleared.account_id.is_none());
     }
 
     #[test]
