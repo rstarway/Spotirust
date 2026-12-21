@@ -15,7 +15,7 @@
 
 ## Road to 0.2.0
 
-The source version is **0.2.0-alpha.10**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+The source version is **0.2.0-alpha.11**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
