@@ -6038,29 +6038,7 @@ mod tests {
     }
 
     fn test_app() -> App {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-table-cache-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        App::new(
-            &crate::backend::Waker::default(),
-            crate::paths::AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            crate::settings::Settings::default(),
-            crate::app::AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        )
+        crate::app::tests::isolated_app(&crate::backend::Waker::default(), "collection")
     }
 
     struct KeyboardTable {

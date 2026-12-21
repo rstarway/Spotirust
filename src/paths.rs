@@ -24,6 +24,53 @@ pub struct AppDirs {
     pub cache: PathBuf,
 }
 
+/// Keep this guard after the services that own the profile's files.
+#[cfg(test)]
+pub(crate) struct TestProfile {
+    root: PathBuf,
+    files: Option<std::sync::Arc<fastframe_file::Writer>>,
+}
+
+#[cfg(test)]
+impl TestProfile {
+    pub(crate) fn new(case: &str) -> Self {
+        // Process IDs and test labels can repeat, including within one run.
+        let root =
+            std::env::temp_dir().join(format!("spotirust-test-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&root)
+            .unwrap_or_else(|e| panic!("could not create profile for {case}: {e}"));
+        Self { root, files: None }
+    }
+
+    pub(crate) fn dirs(&self) -> AppDirs {
+        AppDirs {
+            config: self.root.join("config"),
+            state: self.root.join("state"),
+            cache: self.root.join("cache"),
+        }
+    }
+
+    pub(crate) fn with_writer(mut self, files: &std::sync::Arc<fastframe_file::Writer>) -> Self {
+        self.files = Some(files.clone());
+        self
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestProfile {
+    fn drop(&mut self) {
+        // Writer::drop signals its thread without waiting for queued
+        // jobs. A late write could recreate the deleted directory.
+        if self
+            .files
+            .as_ref()
+            .is_none_or(|files| files.flush(fastframe_file::FLUSH_TIMEOUT))
+        {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+}
+
 impl From<fastframe_dirs::Dirs> for AppDirs {
     fn from(dirs: fastframe_dirs::Dirs) -> Self {
         Self {

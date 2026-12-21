@@ -732,11 +732,8 @@ mod cover_art_tests {
 
 #[cfg(test)]
 mod shortcuts_tests {
-    use crate::app::{App, AppOptions};
     use crate::backend::Waker;
     use crate::model::Dialog;
-    use crate::paths::AppDirs;
-    use crate::settings::Settings;
     use crate::theme;
 
     /// The shortcuts list is taller than a laptop window, so it scrolls,
@@ -747,25 +744,7 @@ mod shortcuts_tests {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             theme::install(&ctx);
-            let root = std::env::temp_dir().join(format!(
-                "spotifast-shortcuts-done-{}-{height}",
-                std::process::id()
-            ));
-            let mut app = App::new(
-                &Waker::default(),
-                AppDirs {
-                    config: root.join("config"),
-                    state: root.join("state"),
-                    cache: root.join("cache"),
-                },
-                Settings::default(),
-                AppOptions {
-                    media_controls: false,
-                    restore_sign_in: false,
-                    tray: false,
-                    autostart: false,
-                },
-            );
+            let mut app = crate::app::tests::isolated_app(&Waker::default(), "shortcuts");
             app.dialog = Some(Dialog::Shortcuts);
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, height));
             let mut tree = None;

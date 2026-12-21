@@ -1130,7 +1130,7 @@ fn startup_splash(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{app::AppOptions, backend::Waker, paths::AppDirs, settings::Settings};
+    use crate::{app::AppOptions, backend::Waker, settings::Settings};
 
     #[test]
     fn pending_heading_shows_only_the_destination_kind() {
@@ -1189,17 +1189,10 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         theme::install(&ctx);
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-proxy-short-login-{}",
-            std::process::id()
-        ));
+        let profile = crate::paths::TestProfile::new("proxy-short-login");
         let mut app = App::new(
             &Waker::default(),
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
+            profile.dirs(),
             Settings {
                 proxy_mode: ProxyMode::Http,
                 ..Default::default()

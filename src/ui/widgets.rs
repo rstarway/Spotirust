@@ -4702,10 +4702,8 @@ pub fn copyable_text(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::{App, AppOptions};
+    use crate::app::App;
     use crate::model::{Action, Page};
-    use crate::paths::AppDirs;
-    use crate::settings::Settings;
 
     #[test]
     fn editing_a_proxy_endpoint_clears_its_password_but_password_entry_is_preserved() {
@@ -5015,29 +5013,7 @@ mod tests {
     }
 
     fn test_app() -> App {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-virtual-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos()
-        ));
-        App::new(
-            &crate::backend::Waker::default(),
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        )
+        crate::app::tests::isolated_app(&crate::backend::Waker::default(), "widgets")
     }
 
     fn run_on(

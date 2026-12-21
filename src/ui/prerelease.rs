@@ -554,9 +554,6 @@ fn countdown(ui: &mut egui::Ui, parts: [i64; 4], locale: crate::i18n::Locale, co
 mod tests {
     use super::*;
     use crate::api::models::Track;
-    use crate::app::AppOptions;
-    use crate::paths::AppDirs;
-    use crate::settings::Settings;
 
     #[test]
     fn artwork_wash_keeps_secondary_labels_readable_for_light_and_saturated_colors() {
@@ -596,28 +593,10 @@ mod tests {
 
     #[test]
     fn clicking_a_repeated_preview_track_starts_that_occurrence() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-prerelease-occurrence-{}",
-            std::process::id()
-        ));
         let ctx = egui::Context::default();
         let waker = crate::backend::Waker::default();
         waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
+        let mut app = crate::app::tests::isolated_app(&waker, "prerelease");
         app.attach(&ctx);
         app.local_ready = true;
         let mut data = Prerelease::decode(

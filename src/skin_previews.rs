@@ -350,6 +350,24 @@ struct Threads {
     updates: Receiver<Update>,
     pictures: Receiver<Decoded>,
     generation: Option<u64>,
+    // Drop the receivers first to release a decoder blocked on a full channel.
+    #[cfg(test)]
+    workers: PreviewWorkers,
+}
+
+// Only tests wait for writes to finish before deleting their temporary cache.
+// The UI must remain free to close without waiting for skin rendering.
+#[cfg(test)]
+#[derive(Default)]
+struct PreviewWorkers(Vec<std::thread::JoinHandle<()>>);
+
+#[cfg(test)]
+impl Drop for PreviewWorkers {
+    fn drop(&mut self) {
+        for worker in self.0.drain(..) {
+            let _ = worker.join();
+        }
+    }
 }
 
 impl Drop for Threads {
@@ -366,27 +384,42 @@ fn start(cache: PathBuf, ctx: &egui::Context) -> Option<Threads> {
     });
     let (update_sender, updates) = channel();
     let (picture_sender, pictures) = sync_channel(DECODED_WAITING);
-    let (for_drawing, context) = (link.clone(), ctx.clone());
-    let spawn = std::thread::Builder::new()
-        .name("skin-previews".into())
-        .stack_size(DRAWING_STACK)
-        .spawn(move || drawing_thread(for_drawing, cache, update_sender, context));
-    let (for_decoding, context) = (link.clone(), ctx.clone());
-    let spawn = spawn.and_then(|_| {
-        std::thread::Builder::new()
-            .name("skin-thumbnails".into())
-            .spawn(move || decoding_thread(for_decoding, picture_sender, context))
-    });
-    if let Err(error) = spawn {
-        log::warn!("could not start drawing skin previews: {error}");
-        return None;
-    }
-    Some(Threads {
+    // Arm shutdown before spawning. If starting the decoder fails, dropping
+    // this guard also wakes the drawing thread when its queue is empty.
+    let threads = Threads {
         link,
         updates,
         pictures,
         generation: None,
-    })
+        #[cfg(test)]
+        workers: PreviewWorkers::default(),
+    };
+    #[cfg(test)]
+    let mut threads = threads;
+    let (for_drawing, context) = (threads.link.clone(), ctx.clone());
+    let drawing = std::thread::Builder::new()
+        .name("skin-previews".into())
+        .stack_size(DRAWING_STACK)
+        .spawn(move || drawing_thread(for_drawing, cache, update_sender, context));
+    let (for_decoding, context) = (threads.link.clone(), ctx.clone());
+    let spawn = drawing.and_then(|_drawing| {
+        #[cfg(test)]
+        threads.workers.0.push(_drawing);
+        std::thread::Builder::new()
+            .name("skin-thumbnails".into())
+            .spawn(move || decoding_thread(for_decoding, picture_sender, context))
+    });
+    match spawn {
+        Ok(_decoder) => {
+            #[cfg(test)]
+            threads.workers.0.push(_decoder);
+        }
+        Err(error) => {
+            log::warn!("could not start drawing skin previews: {error}");
+            return None;
+        }
+    }
+    Some(threads)
 }
 
 /// The previews as the window knows them. Belongs to the window's thread.
@@ -680,7 +713,8 @@ mod tests {
         frames(&mut previews, &ctx, &cache, &choices, 1, |previews| {
             is_picture(previews.thumb(name))
         });
-        let _ = std::fs::remove_dir_all(&root);
+        drop(previews);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Every `.wmz` in `$SPOTIFAST_SKIN_SAMPLES`, when set, through the cards'
@@ -716,7 +750,8 @@ mod tests {
                 choice.name
             );
         }
-        let _ = std::fs::remove_dir_all(&root);
+        drop(previews);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -766,7 +801,7 @@ mod tests {
         }
         assert_eq!(stored("none"), 0);
         drop(previews);
-        let _ = std::fs::remove_dir_all(root);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -785,7 +820,7 @@ mod tests {
         std::fs::write(&mark, vec![0; MAX_TRIES - 1]).unwrap();
         assert_eq!(draw(&job, &root), Some(root.join("stem.png")));
         assert!(!mark.exists());
-        let _ = std::fs::remove_dir_all(root);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -809,7 +844,7 @@ mod tests {
             is_picture(now.clone()) && now != before
         });
         drop(previews);
-        let _ = std::fs::remove_dir_all(root);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -832,7 +867,7 @@ mod tests {
             "at most the built-in skins'"
         );
         drop(previews);
-        let _ = std::fs::remove_dir_all(root);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

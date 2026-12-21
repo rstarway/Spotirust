@@ -197,7 +197,7 @@ See the [Windows testing guide](docs/testing.md#graphics-and-memory) for the con
 
 ## Test stability
 
-- [x] Isolate headless app profiles. Reproduced a saved track leaking into another test's initial session. A regression test covers isolation and cleanup. The late play-search test passed in full runs with 4, 12 and 24 threads and with `demo`.
+- [x] Isolate headless app profiles. Reproduced a saved track leaking into another test's initial session. A regression test covers isolation and cleanup. The late play-search test passed in full runs with 4, 12 and 24 threads and with `demo`. Tests for UI and authorization now use separate temporary profiles. A teardown regression checks that dropping a player closes the worker's command receiver even when a sender survives.
 
 ## Release review
 

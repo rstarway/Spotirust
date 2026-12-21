@@ -2208,10 +2208,35 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::AppOptions;
-    use crate::paths::AppDirs;
     use crate::settings::Settings;
     use std::sync::Arc;
+
+    fn ui_fixture(case: &str) -> (egui::Context, App) {
+        let (ctx, app, _) = attached_app(case, egui::Context::default());
+        (ctx, app)
+    }
+
+    fn attached_app(case: &str, ctx: egui::Context) -> (egui::Context, App, crate::backend::Waker) {
+        let waker = crate::backend::Waker::default();
+        waker.attach(&ctx);
+        let mut app = crate::app::tests::isolated_app(&waker, case);
+        app.attach(&ctx);
+        (ctx, app, waker)
+    }
+
+    #[test]
+    fn concurrent_frames_with_the_same_case_use_independent_profiles() {
+        let (_, first, _) = blank_app("repeat");
+        let (_, second, _) = blank_app("repeat");
+        let root = first.dirs.config.parent().unwrap().to_owned();
+        let other = second.dirs.config.parent().unwrap().to_owned();
+        assert_ne!(root, other);
+        assert!(root.is_dir() && other.is_dir());
+        drop(first);
+        assert!(!root.exists() && other.is_dir());
+        drop(second);
+        assert!(!other.exists());
+    }
 
     fn accessible_app(name: &str) -> (egui::Context, App) {
         let (ctx, mut app, _) = blank_app(name);
@@ -2220,28 +2245,9 @@ mod tests {
     }
 
     fn blank_app(name: &str) -> (egui::Context, App, crate::backend::Waker) {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-a11y-{name}-{}", std::process::id()));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app, waker) = attached_app(name, ctx);
         // These frames never advance the clock or take pictures.
         app.reveal_theme_changes = false;
         (ctx, app, waker)
@@ -13030,28 +13036,7 @@ mod tests {
     /// A toast is wide enough to avoid wrapping every word.
     #[test]
     fn a_toast_is_wide_enough_to_read() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-toast-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("toast-test");
         populate(&mut app);
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -13105,28 +13090,7 @@ mod tests {
     /// Done button somewhere past the edge of the screen.
     #[test]
     fn the_shortcuts_dialog_fits_a_small_window() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-shortcuts-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("shortcuts-test");
         populate(&mut app);
         app.dialog = Some(Dialog::Shortcuts);
 
@@ -13220,28 +13184,7 @@ mod tests {
     /// used to reverse the two buttons.
     #[test]
     fn interface_zoom_puts_minus_on_the_left() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-zoom-order-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("zoom-order-test");
         populate(&mut app);
         app.settings.zoom = 1.0;
         app.open(Page::Settings);
@@ -13293,7 +13236,6 @@ mod tests {
             percent.1
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The frame rate is a dial with detents: it stops at the rates
@@ -13302,28 +13244,7 @@ mod tests {
     #[cfg(feature = "milkdrop")]
     #[test]
     fn the_frame_rate_dial_steps_between_its_stops() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-fps-dial-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("fps-dial-test");
         populate(&mut app);
         app.settings.milkdrop_screen_hz = 144;
         app.settings.milkdrop_fps = 60;
@@ -13389,28 +13310,7 @@ mod tests {
     /// MilkDrop's until the window's screen has said.
     #[test]
     fn the_visualizer_dial_knows_the_screen_without_milkdrop() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-screen-dial-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("screen-dial-test");
         populate(&mut app);
         app.open(Page::Settings);
 
@@ -13462,7 +13362,6 @@ mod tests {
             "MilkDrop's screen until the window's has said: {said:?}"
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -13512,30 +13411,7 @@ mod tests {
     /// Rule: side-panel headers stay on one line at their narrowest width.
     #[test]
     fn the_narrowest_panels_keep_their_headers_on_one_row() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-queue-header-test-{}",
-            std::process::id()
-        ));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("queue-header-test");
         populate(&mut app);
         app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
         app.settings.lyrics_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
@@ -13611,30 +13487,7 @@ mod tests {
     /// With nothing reported, the row is not drawn.
     #[test]
     fn the_queue_names_where_the_song_plays_from() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-playing-from-test-{}",
-            std::process::id()
-        ));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("playing-from-test");
         populate(&mut app);
         app.show_queue_panel = true;
 
@@ -13888,27 +13741,7 @@ mod tests {
 
     #[test]
     fn fullscreen_lyrics_highlight_preserves_line_layout() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-lyrics-layout-{}", std::process::id()));
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("lyrics-layout");
         populate(&mut app);
         app.show_lyrics_panel = true;
         app.lyrics_fullscreen = Some(false);
@@ -14736,28 +14569,7 @@ mod tests {
     /// Every page, panel, and dialog lays out without panicking.
     #[test]
     fn every_surface_renders_headless() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-render-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("render-test");
         populate(&mut app);
         // These frames never advance the clock or take pictures.
         app.reveal_theme_changes = false;
@@ -14848,35 +14660,13 @@ mod tests {
         app.lyrics_fullscreen = Some(false);
         frame(&ctx, &mut app);
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Virtual queue rows and library cards still draw a long list, and the
     /// library still asks for the next page when the end is near.
     #[test]
     fn a_long_virtual_queue_and_library_still_draw() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-virtual-long-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("virtual-long");
         populate(&mut app);
         if let Loadable::Loaded(queue) = &mut app.queue {
             let seed = queue.queue.clone();
@@ -14906,7 +14696,6 @@ mod tests {
             frame(&ctx, &mut app);
         }
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// A drag in flight renders, and releasing it over an owned playlist
@@ -14922,30 +14711,7 @@ mod tests {
     }
 
     fn drop_songs_on_sidebar(count: usize) {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-drag-test-{}-{count}",
-            std::process::id()
-        ));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("drag-test");
         populate(&mut app);
         app.library
             .playlists
@@ -15019,7 +14785,6 @@ mod tests {
             dragged.iter().map(PlayableItem::uri).collect::<Vec<_>>()
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -15423,30 +15188,7 @@ mod tests {
     /// receives when a table song is dragged.
     #[test]
     fn dragging_the_now_playing_song_supplies_a_playlist_row() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-now-playing-drag-test-{}",
-            std::process::id()
-        ));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("now-playing-drag-test");
         populate(&mut app);
         for _ in 0..3 {
             frame(&ctx, &mut app);
@@ -15490,7 +15232,6 @@ mod tests {
             }],
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Dropping a dragged song on the queue button in the player bar queues
@@ -16440,28 +16181,7 @@ mod tests {
     /// its automatic order.
     #[test]
     fn dragging_within_the_pinned_block_reorders_it() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-reorder-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("reorder-test");
         populate(&mut app);
         app.settings.pinned_contexts =
             vec!["spotify:playlist:pl2".into(), "spotify:playlist:pl4".into()];
@@ -16513,34 +16233,12 @@ mod tests {
         );
         assert!(app.settings.sidebar_order.is_empty());
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Reordering unpinned playlists creates a custom sidebar order.
     #[test]
     fn dropping_between_unpinned_playlists_creates_the_custom_order() {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-unpinned-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("unpinned-test");
         populate(&mut app);
         assert!(app.settings.pinned_contexts.is_empty());
         assert!(app.settings.sidebar_order.is_empty());
@@ -16591,7 +16289,6 @@ mod tests {
             [crate::settings::LIKED_SONGS_KEY]
         );
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -17331,27 +17028,7 @@ mod tests {
     /// before asking the server.
     #[test]
     fn dragging_a_row_within_a_playlist_reorders_it() {
-        let root = std::env::temp_dir().join(format!("spotifast-move-test-{}", std::process::id()));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
-        let ctx = egui::Context::default();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app) = ui_fixture("move-test");
         populate(&mut app);
         app.open(Page::Playlist("pl1".into()));
         for _ in 0..3 {
@@ -17455,7 +17132,6 @@ mod tests {
         assert!(!app.playlist_busy, "a sorted view accepted a move");
         assert_eq!(order(&app), expected);
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -17636,31 +17312,9 @@ mod tests {
     /// the sidebar search field.
     #[test]
     fn clicking_search_in_library_shelf_focuses_search_field() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-sidebar-search-focus-test-{}",
-            std::process::id()
-        ));
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
-        let waker = crate::backend::Waker::default();
-        waker.attach(&ctx);
-        let mut app = App::new(
-            &waker,
-            dirs,
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
-        app.attach(&ctx);
+        let (ctx, mut app, _) = attached_app("sidebar-search-focus-test", ctx);
         populate(&mut app);
 
         // Use the button's actual bounds: the header can gain controls
@@ -17711,7 +17365,6 @@ mod tests {
         );
 
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(root);
     }
 
     /// The badges at the right end of the top bar sit in a right-to-left

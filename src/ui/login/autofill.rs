@@ -920,31 +920,11 @@ mod tests {
     }
 
     fn signed_out(name: &str) -> (egui::Context, crate::app::App) {
-        use crate::{
-            app::{App, AppOptions},
-            backend::{AuthStatus, Waker},
-            paths::AppDirs,
-            settings::Settings,
-        };
+        use crate::backend::{AuthStatus, Waker};
         let ctx = egui::Context::default();
         crate::theme::install(&ctx);
         ctx.enable_accesskit();
-        let root = std::env::temp_dir().join(format!("spotirust-{name}-{}", std::process::id()));
-        let mut app = App::new(
-            &Waker::default(),
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
+        let mut app = crate::app::tests::isolated_app(&Waker::default(), name);
         app.backend.set_offline(true);
         app.auth = AuthStatus::SignedOut;
         app.actions.clear();

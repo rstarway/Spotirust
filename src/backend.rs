@@ -1381,6 +1381,17 @@ pub struct Backend {
     top_tracks_requests: std::sync::Mutex<Vec<(TopPeriod, u32, bool, u64)>>,
 }
 
+impl Drop for Backend {
+    fn drop(&mut self) {
+        // The worker holds its own sender for async replies, so dropping the
+        // UI sender alone cannot end its receive loop. Explicit shutdown
+        // still joins the thread. A fallback drop must not block the UI.
+        if self.thread.is_some() {
+            let _ = self.commands.send(Command::Shutdown);
+        }
+    }
+}
+
 impl Backend {
     pub fn spawn(
         dirs: AppDirs,
@@ -8521,7 +8532,7 @@ mod authorization_tests {
 
     #[test]
     fn opening_the_picker_again_does_not_start_a_second_receiver_scan() {
-        let (runtime, mut worker, _) = worker("coalesce-receiver-scan");
+        let (_profile, runtime, mut worker, _) = worker("coalesce-receiver-scan");
         let _entered = runtime.enter();
         let pending = runtime.spawn(std::future::pending::<()>());
         let id = pending.id();
@@ -8534,7 +8545,7 @@ mod authorization_tests {
 
     #[test]
     fn playlist_cache_store_does_not_hold_up_the_command_loop() {
-        let (runtime, mut worker, events) = worker("playlist-cache-command-loop");
+        let (_profile, runtime, mut worker, events) = worker("playlist-cache-command-loop");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
@@ -8543,7 +8554,6 @@ mod authorization_tests {
             .dirs
             .account_playlist_cache_dir("alice")
             .join("mix.json");
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         let lock = playlist_cache_lock(&path).unwrap();
         let (commands, receiver) = mpsc::unbounded_channel();
         commands
@@ -8581,13 +8591,11 @@ mod authorization_tests {
             "a pending disk write blocked the command loop"
         );
         assert_eq!(read_playlist_manifest(&path).unwrap().snapshot, "old");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn sign_out_removes_only_known_snapshots_and_lyrics_and_reports_leftovers() {
-        let (runtime, mut worker, events) = worker("purge-selective");
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        let (_profile, runtime, mut worker, events) = worker("purge-selective");
         let home = worker.dirs.home_cache_file("alice");
         let lyrics = worker.dirs.lyrics_cache_dir();
         let snapshots = home.parent().unwrap();
@@ -8645,30 +8653,27 @@ mod authorization_tests {
         for file in keep {
             assert_eq!(std::fs::read(file).unwrap(), b"sentinel");
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn late_playlist_cache_read_does_not_recreate_a_signed_out_account() {
-        let (runtime, worker, _events) = worker("purge-late-read");
+        let (_profile, runtime, worker, _events) = worker("purge-late-read");
         let path = worker.dirs.playlist_cache_file("alice", "mix");
         let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         std::fs::create_dir_all(&root).unwrap();
         assert!(runtime.block_on(read_playlist_cache(path)).is_err());
         assert!(!worker.dirs.playlist_cache_dir().exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(any(windows, unix))]
     #[test]
     fn linked_cache_root_rejects_snapshot_and_lyrics_access() {
-        let (runtime, mut worker, _events) = worker("purge-linked-root");
+        let (_profile, runtime, mut worker, _events) = worker("purge-linked-root");
         let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         worker.dirs.cache = root.join("linked-cache");
         let other = root.join("other");
         std::fs::create_dir_all(&other).unwrap();
         if !crate::storage::link_test_directory(&other, &worker.dirs.cache) {
-            std::fs::remove_dir_all(root).unwrap();
             return;
         }
         let snapshot = worker.dirs.home_cache_file("alice");
@@ -8699,17 +8704,15 @@ mod authorization_tests {
         for file in [&snapshot, &lyrics] {
             assert_eq!(std::fs::read(file).unwrap(), br#"{"found":null}"#);
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn sign_out_finishes_with_a_queued_write_behind_a_busy_account() {
-        let (runtime, mut worker, events) = worker("purge-locked-write");
+        let (_profile, runtime, mut worker, events) = worker("purge-locked-write");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
             .unwrap();
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         let path = worker.dirs.playlist_cache_file("alice", "mix");
         let lock = playlist_cache_lock(&path).unwrap();
         std::fs::write(&path, b"sentinel").unwrap();
@@ -8743,18 +8746,16 @@ mod authorization_tests {
                 .count(),
             1
         );
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn snapshot_writes_and_ordered_reads_do_not_block_other_commands() {
-        let (_owner, mut worker, events) = worker("snapshot-command-loop");
+        let (_profile, _owner, mut worker, events) = worker("snapshot-command-loop");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
             .unwrap();
         let path = worker.dirs.library_cache_file("alice");
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         // Hold the only disk worker until the command loop replies. A
         // timeout releases it even when the implementation regresses.
         let runtime = tokio::runtime::Builder::new_current_thread()
@@ -8805,13 +8806,11 @@ mod authorization_tests {
         let cache: crate::account_cache::Cache<Vec<Playlist>> =
             serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
         assert_eq!(cache.data[0].id, "4");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn sign_out_skips_busy_playlist_cache_but_removes_unlocked_accounts() {
-        let (_runtime, worker, _events) = worker("purge-locked");
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
+        let (_profile, _runtime, worker, _events) = worker("purge-locked");
         let alice = worker.dirs.playlist_cache_file("alice", "a");
         let bob = worker.dirs.playlist_cache_file("bob", "b");
         for file in [&alice, &bob] {
@@ -8827,13 +8826,12 @@ mod authorization_tests {
         purge_playlist_caches(&dir).unwrap();
         purge_playlist_caches(&dir).unwrap();
         assert!(!dir.exists());
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(any(windows, unix))]
     #[test]
     fn linked_cache_never_purges_another_directory_on_sign_out() {
-        let (_runtime, worker, _events) = worker("linked-cache");
+        let (_profile, _runtime, worker, _events) = worker("linked-cache");
         let dirs = &worker.dirs;
         let root = dirs.cache.parent().unwrap().to_path_buf();
         let unrelated = root.join("unrelated");
@@ -8875,12 +8873,11 @@ mod authorization_tests {
     /// written when it happens is removed with the rest, not left behind.
     #[test]
     fn signing_out_removes_the_account_caches_after_pending_writes() {
-        let (runtime, mut worker, events) = worker("sign-out-purges-caches");
+        let (_profile, runtime, mut worker, events) = worker("sign-out-purges-caches");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
             .unwrap();
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         let others = [
             worker.dirs.library_cache_file("alice"),
             worker.dirs.home_cache_file("alice"),
@@ -8927,7 +8924,6 @@ mod authorization_tests {
         for dir in &dirs {
             assert!(!dir.exists(), "{} was left behind", dir.display());
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// The account caches go in command order: an account that signs in
@@ -8935,13 +8931,12 @@ mod authorization_tests {
     /// the previous account still holds the removal of the pages back.
     #[test]
     fn a_sign_in_right_after_sign_out_keeps_its_caches() {
-        let (runtime, mut worker, events) = worker("sign-out-then-sign-in");
+        let (_profile, runtime, mut worker, events) = worker("sign-out-then-sign-in");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
             .unwrap();
         let api = worker.api.clone();
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         let theirs = [
             worker.dirs.library_cache_file("alice"),
             worker.dirs.home_cache_file("alice"),
@@ -9010,12 +9005,11 @@ mod authorization_tests {
         for file in &mine {
             assert!(file.exists(), "{} was removed", file.display());
         }
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
     fn playlist_cache_writer_rejects_excess_snapshots_without_blocking_commands() {
-        let (runtime, mut worker, events) = worker("playlist-cache-bounded-writes");
+        let (_profile, runtime, mut worker, events) = worker("playlist-cache-bounded-writes");
         worker
             .api
             .install(ApiSource::Shared, AccountId::new("alice"))
@@ -9024,7 +9018,6 @@ mod authorization_tests {
             .dirs
             .account_playlist_cache_dir("alice")
             .join("mix.json");
-        let root = worker.dirs.cache.parent().unwrap().to_path_buf();
         let lock = playlist_cache_lock(&path).unwrap();
         let (commands, receiver) = mpsc::unbounded_channel();
         for generation in 0..4 {
@@ -9066,7 +9059,6 @@ mod authorization_tests {
             "cache writes blocked the command loop"
         );
         assert!(rejected >= 2, "only one write may wait behind the writer");
-        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test(start_paused = true)]
@@ -9127,7 +9119,7 @@ mod authorization_tests {
         // or the environment used by concurrently running tests.
         assert_eq!(ProxyConfig::System.librespot_url(), None);
         let old_url = reqwest::Url::parse("http://127.0.0.1:7890/").unwrap();
-        let (runtime, mut worker, _) = worker("proxy-snapshot");
+        let (_profile, runtime, mut worker, _) = worker("proxy-snapshot");
         let _entered = runtime.enter();
         worker.engine_config.proxy = ProxyConfig::System;
         worker.engine_proxy = Some(old_url.clone());
@@ -9178,7 +9170,7 @@ mod authorization_tests {
 
     #[test]
     fn proxy_restoration_defers_work_without_blocking_shutdown() {
-        let (runtime, mut worker, _) = worker("proxy-restore-barrier");
+        let (_profile, runtime, mut worker, _) = worker("proxy-restore-barrier");
         worker.restoring_proxy = true;
         let mut audio = worker.engine_config.clone();
         audio.proxy = ProxyConfig::System;
@@ -9253,7 +9245,7 @@ mod authorization_tests {
 
     #[test]
     fn local_output_only_reports_a_lost_soloist_without_web_fallback() {
-        let (runtime, mut worker, _) = worker("local-only-no-soloist");
+        let (_profile, runtime, mut worker, _) = worker("local-only-no-soloist");
         let (sender, mut receiver) = mpsc::unbounded_channel();
         worker.commands = sender;
         runtime.block_on(async {
@@ -9293,7 +9285,7 @@ mod authorization_tests {
     /// to 5% after launch used to come back at the previous session's 80%.
     #[test]
     fn a_dropped_session_comes_back_at_the_level_being_heard() {
-        let (runtime, mut worker, _) = worker("reconnect-volume");
+        let (_profile, runtime, mut worker, _) = worker("reconnect-volume");
         worker.signed_in = true;
         worker.engine_config.initial_volume = crate::app::percent_to_volume(80);
         worker.heard = Some(Heard::at(crate::app::percent_to_volume(5)));
@@ -9321,7 +9313,7 @@ mod authorization_tests {
     /// one was heard as well.
     #[test]
     fn signing_out_keeps_the_level_being_heard_for_the_next_engine() {
-        let (runtime, mut worker, _) = worker("sign-out-volume");
+        let (_profile, runtime, mut worker, _) = worker("sign-out-volume");
         let _entered = runtime.enter();
         worker.signed_in = true;
         worker.engine_config.initial_volume = crate::app::percent_to_volume(80);
@@ -9336,7 +9328,7 @@ mod authorization_tests {
 
     #[test]
     fn grant_removal_failure_follows_the_sign_out_reset() {
-        let (runtime, mut worker, events) = worker("sign-out-revocation");
+        let (_profile, runtime, mut worker, events) = worker("sign-out-revocation");
         let _entered = runtime.enter();
         // A regular file where the marker directory belongs makes the
         // failure deterministic even when tests run with elevated rights.
@@ -9362,7 +9354,7 @@ mod authorization_tests {
 
     #[test]
     fn signing_out_discards_restricted_devices_and_late_discovery_results() {
-        let (runtime, mut worker, _) = worker("sign-out-connect");
+        let (_profile, runtime, mut worker, _) = worker("sign-out-connect");
         let _entered = runtime.enter();
         let previous = Arc::clone(&worker.connect);
         let device = Device {
@@ -9391,7 +9383,7 @@ mod authorization_tests {
 
     #[test]
     fn an_invalid_saved_proxy_keeps_restored_network_work_blocked() {
-        let (runtime, mut worker, events) = worker("proxy-restore-invalid");
+        let (_profile, runtime, mut worker, events) = worker("proxy-restore-invalid");
         let _entered = runtime.enter();
         let invalid = ProxyConfig::Invalid("Proxy port must be a number".into());
         worker.engine_config.proxy = invalid.clone();
@@ -9412,7 +9404,7 @@ mod authorization_tests {
 
     #[test]
     fn explicit_proxy_apply_can_complete_before_native_restoration() {
-        let (runtime, mut worker, events) = worker("proxy-restore-apply");
+        let (_profile, runtime, mut worker, events) = worker("proxy-restore-apply");
         let _entered = runtime.enter();
         worker.restoring_proxy = true;
         let old = worker.credentials.lease(CredentialSlot::Proxy);
@@ -9436,7 +9428,7 @@ mod authorization_tests {
 
     #[test]
     fn audio_settings_cannot_revert_a_proxy_waiting_for_its_ui_acknowledgement() {
-        let (runtime, mut worker, _) = worker("proxy-audio-restart");
+        let (_profile, runtime, mut worker, _) = worker("proxy-audio-restart");
         let old_audio = worker.engine_config.clone();
         let settings = crate::settings::Settings {
             proxy_mode: crate::settings::ProxyMode::Http,
@@ -9460,7 +9452,7 @@ mod authorization_tests {
 
     #[test]
     fn a_rejected_proxy_change_does_not_replace_the_live_configuration() {
-        let (runtime, mut worker, events) = worker("rejected-proxy");
+        let (_profile, runtime, mut worker, events) = worker("rejected-proxy");
         let _entered = runtime.enter();
         let original = worker.engine_config.proxy.clone();
         let bad = ProxyConfig::Invalid("Proxy port must be a number".into());
@@ -9477,7 +9469,7 @@ mod authorization_tests {
 
     #[test]
     fn expired_grants_are_forgotten_and_a_new_sign_in_completes_without_restart() {
-        let (runtime, mut worker, events) = worker("expired-then-sign-in");
+        let (_profile, runtime, mut worker, events) = worker("expired-then-sign-in");
         runtime.block_on(async {
             verify(&mut worker, ApiSource::Shared, "alice");
             let old = worker.credentials.lease(CredentialSlot::Shared);
@@ -9522,7 +9514,7 @@ mod authorization_tests {
     /// app's grant too, the last one, signs them out.
     #[test]
     fn a_refused_shared_grant_leaves_the_personal_app_signed_in() {
-        let (runtime, mut worker, events) = worker("refused-shared-keeps-personal");
+        let (_profile, runtime, mut worker, events) = worker("refused-shared-keeps-personal");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         verify(&mut worker, ApiSource::Personal, "alice");
@@ -9570,7 +9562,7 @@ mod authorization_tests {
     #[test]
     fn the_sign_in_screen_signs_in_with_the_listeners_own_app() {
         let _turn = WEB_PORT.lock().unwrap_or_else(|poison| poison.into_inner());
-        let (runtime, mut worker, events) = worker("sign-in-with-personal");
+        let (_profile, runtime, mut worker, events) = worker("sign-in-with-personal");
         let _entered = runtime.enter();
         let _occupied =
             std::net::TcpListener::bind(("127.0.0.1", crate::auth::WEB_REDIRECT_PORT)).unwrap();
@@ -9618,7 +9610,7 @@ mod authorization_tests {
     /// than leaving an app that nothing answers.
     #[test]
     fn an_unfinished_switch_of_the_only_app_returns_to_sign_in() {
-        let (runtime, mut worker, events) = worker("unfinished-switch");
+        let (_profile, runtime, mut worker, events) = worker("unfinished-switch");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Personal, "alice");
         worker.api.clear(ApiSource::Personal);
@@ -9646,7 +9638,7 @@ mod authorization_tests {
     /// that does not let the account in says that instead.
     #[test]
     fn refusals_say_what_to_do() {
-        let (runtime, mut worker, events) = worker("refusals");
+        let (_profile, runtime, mut worker, events) = worker("refusals");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.on_web_verification_failed(
@@ -9689,7 +9681,7 @@ mod authorization_tests {
 
     #[test]
     fn old_api_and_verification_errors_cannot_sign_out_a_new_session() {
-        let (runtime, mut worker, events) = worker("old-api-after-sign-in");
+        let (_profile, runtime, mut worker, events) = worker("old-api-after-sign-in");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         let generation = *worker.session.borrow();
@@ -9730,7 +9722,7 @@ mod authorization_tests {
 
     #[test]
     fn prerelease_waits_for_restore_and_reports_a_missing_playback_grant() {
-        let (_runtime, mut worker, events) = worker("prerelease-cold-start");
+        let (_profile, _runtime, mut worker, events) = worker("prerelease-cold-start");
         worker.signed_in = true;
         worker.restore_pending[CredentialSlot::Playback.index()] = true;
         worker.prerelease_waiting = Some(("spotify:prerelease:0kRaNkRxpO16BjxJU0IQAL".into(), 4));
@@ -9758,7 +9750,7 @@ mod authorization_tests {
 
     #[test]
     fn offline_prerelease_without_playback_credentials_reports_authorization_before_reconnect() {
-        let (runtime, mut worker, events) = worker("prerelease-offline-no-grant");
+        let (_profile, runtime, mut worker, events) = worker("prerelease-offline-no-grant");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         let uri = "spotify:prerelease:0kRaNkRxpO16BjxJU0IQAL";
@@ -9796,7 +9788,7 @@ mod authorization_tests {
 
     #[test]
     fn prerelease_waits_for_network_without_losing_the_pending_page() {
-        let (runtime, mut worker, events) = worker("prerelease-offline");
+        let (_profile, runtime, mut worker, events) = worker("prerelease-offline");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "grant"));
@@ -9815,7 +9807,7 @@ mod authorization_tests {
 
     #[test]
     fn prerelease_waits_with_fresh_pending_credentials_while_offline() {
-        let (runtime, mut worker, events) = worker("prerelease-pending-offline");
+        let (_profile, runtime, mut worker, events) = worker("prerelease-pending-offline");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.pending_playback_grant = Some(Credentials::with_password("alice", "fresh-grant"));
@@ -9834,7 +9826,7 @@ mod authorization_tests {
 
     #[test]
     fn terminal_playback_failure_finishes_a_queued_prerelease() {
-        let (runtime, mut worker, events) = worker("prerelease-terminal-error");
+        let (_profile, runtime, mut worker, events) = worker("prerelease-terminal-error");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.prerelease_waiting = Some(("spotify:prerelease:0kRaNkRxpO16BjxJU0IQAL".into(), 6));
@@ -9858,7 +9850,7 @@ mod authorization_tests {
     /// Successful fallback cards still revoke the expired personal grant on the command loop.
     #[test]
     fn successful_home_fallback_clears_only_the_expired_personal_grant() {
-        let (runtime, mut worker, events) = worker("home-fallback-expiration");
+        let (_profile, runtime, mut worker, events) = worker("home-fallback-expiration");
         let _entered = runtime.enter();
         for source in [ApiSource::Shared, ApiSource::Personal] {
             worker.api.install(source, AccountId::new("alice")).unwrap();
@@ -9895,7 +9887,7 @@ mod authorization_tests {
     #[test]
     fn late_home_answers_are_discarded_after_reauthorization() {
         for replace_account in [false, true] {
-            let (runtime, mut worker, events) = worker("late-home-reauthorization");
+            let (_profile, runtime, mut worker, events) = worker("late-home-reauthorization");
             let _entered = runtime.enter();
             worker
                 .api
@@ -9944,7 +9936,7 @@ mod authorization_tests {
     /// Top mixes open like Made for you cards once a Home answer names their owner.
     #[test]
     fn home_answers_record_top_mix_ownership() {
-        let (runtime, mut worker, events) = worker("home-top-mixes-access");
+        let (_profile, runtime, mut worker, events) = worker("home-top-mixes-access");
         let _entered = runtime.enter();
         worker
             .api
@@ -9988,7 +9980,7 @@ mod authorization_tests {
 
     #[test]
     fn audio_cache_clear_works_without_sign_in_and_waits_for_reconnection() {
-        let (runtime, mut worker, _) = worker("audio-clear");
+        let (_profile, runtime, mut worker, _) = worker("audio-clear");
         let (send, mut commands) = tokio::sync::mpsc::unbounded_channel();
         worker.commands = send;
         let root = worker.dirs.audio_cache_dir();
@@ -10019,16 +10011,19 @@ mod authorization_tests {
 
     #[test]
     fn a_connection_waits_for_the_audio_clear_and_keeps_its_grant() {
-        let (_runtime, mut worker, _) = worker("audio-clear-connect");
+        let (_profile, _runtime, mut worker, _) = worker("audio-clear-connect");
         worker.audio_cache_clearing = true;
         worker.connect_engine(Credentials::with_password("alice", "grant"));
         assert!(!worker.engine_busy);
         assert!(worker.pending_playback_grant.is_some());
     }
 
+    // Keep the profile in the calling test. Several tests inspect the files
+    // after moving both the runtime and the worker into a short-lived thread.
     pub(super) fn worker(
         name: &str,
     ) -> (
+        crate::paths::TestProfile,
         tokio::runtime::Runtime,
         Worker,
         std::sync::mpsc::Receiver<Event>,
@@ -10037,14 +10032,8 @@ mod authorization_tests {
             .enable_all()
             .build()
             .unwrap();
-        let root =
-            std::env::temp_dir().join(format!("spotifast-auth-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
+        let profile = crate::paths::TestProfile::new(name);
+        let dirs = profile.dirs();
         let settings = crate::settings::Settings::default();
         let config = crate::app::engine_config(
             &dirs,
@@ -10068,7 +10057,23 @@ mod authorization_tests {
             commands,
             Waker::default(),
         );
-        (runtime, worker, events)
+        (profile, runtime, worker, events)
+    }
+
+    #[test]
+    fn repeat_authorization_cases_do_not_erase_each_others_files() {
+        let (profile, _runtime, first, _) = worker("retry");
+        std::fs::create_dir_all(&first.dirs.cache).unwrap();
+        let file = first.dirs.cache.join("marker");
+        std::fs::write(&file, b"first").unwrap();
+        let (_second_profile, _other_runtime, second, _) = worker("retry");
+        assert_ne!(first.dirs.cache, second.dirs.cache);
+        drop(second);
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        drop(first);
+        assert!(file.exists());
+        drop(profile);
+        assert!(!file.exists());
     }
 
     /// Tests that bind the personal app's callback port take turns.
@@ -10077,7 +10082,7 @@ mod authorization_tests {
     #[test]
     fn occupied_login_port_reports_persistent_failure_before_browser_sign_in() {
         let _turn = WEB_PORT.lock().unwrap_or_else(|poison| poison.into_inner());
-        let (runtime, mut worker, events) = worker("occupied-login-port");
+        let (_profile, runtime, mut worker, events) = worker("occupied-login-port");
         let _entered = runtime.enter();
         let _occupied =
             std::net::TcpListener::bind(("127.0.0.1", crate::auth::WEB_REDIRECT_PORT)).unwrap();
@@ -10116,7 +10121,7 @@ mod authorization_tests {
     /// grant, quietly and with a growing backoff (#818).
     #[test]
     fn failed_engine_connection_retries_with_the_saved_grant() {
-        let (runtime, mut worker, events) = worker("engine-retry");
+        let (_profile, runtime, mut worker, events) = worker("engine-retry");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
@@ -10156,7 +10161,7 @@ mod authorization_tests {
     /// retried while the network is down.
     #[test]
     fn rejected_grant_and_offline_failures_are_not_retried() {
-        let (runtime, mut worker, events) = worker("engine-retry-rejected");
+        let (_profile, runtime, mut worker, events) = worker("engine-retry-rejected");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
@@ -10188,7 +10193,7 @@ mod authorization_tests {
     /// clearing it and opening the browser (#818, #824).
     #[test]
     fn set_up_playback_reconnects_with_the_saved_grant_first() {
-        let (runtime, mut worker, events) = worker("set-up-with-saved-grant");
+        let (_profile, runtime, mut worker, events) = worker("set-up-with-saved-grant");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
@@ -10238,7 +10243,7 @@ mod authorization_tests {
     /// rather than starting another one.
     #[test]
     fn set_up_playback_during_a_quiet_retry_shows_it() {
-        let (runtime, mut worker, events) = worker("set-up-during-retry");
+        let (_profile, runtime, mut worker, events) = worker("set-up-during-retry");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "dummy-grant"));
@@ -10264,7 +10269,7 @@ mod authorization_tests {
     #[test]
     fn occupied_playback_port_keeps_the_saved_grant() {
         let _port = PLAYBACK_PORT.lock().unwrap_or_else(|p| p.into_inner());
-        let (runtime, mut worker, events) = worker("occupied-playback-port");
+        let (_profile, runtime, mut worker, events) = worker("occupied-playback-port");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         let saved = worker.credentials.lease(CredentialSlot::Playback);
@@ -10304,7 +10309,7 @@ mod authorization_tests {
     fn cover_confirmation_checks_the_largest_image_without_spotify_credentials() {
         use std::io::{Read, Write};
         for matches in [false, true] {
-            let (runtime, mut worker, events) = worker("cover-check");
+            let (_profile, runtime, mut worker, events) = worker("cover-check");
             let pixels = image::RgbImage::from_pixel(24, 24, image::Rgb([20, 40, 200]));
             let mut bytes = std::io::Cursor::new(Vec::new());
             pixels
@@ -10402,7 +10407,7 @@ mod authorization_tests {
     #[test]
     fn old_protected_web_grants_wait_for_cover_consent_without_erasing_credentials() {
         for slot in [CredentialSlot::Shared, CredentialSlot::Personal] {
-            let (runtime, mut worker, events) = worker("cover-consent");
+            let (_profile, runtime, mut worker, events) = worker("cover-consent");
             let lease = worker.credentials.lease(slot);
             let token = crate::auth::StoredToken {
                 client_id: if slot == CredentialSlot::Shared {
@@ -10454,7 +10459,7 @@ mod authorization_tests {
 
     #[test]
     fn signout_rejects_late_restore_browser_verification_and_engine_results() {
-        let (runtime, mut worker, events) = worker("late-authorization-results");
+        let (_profile, runtime, mut worker, events) = worker("late-authorization-results");
         let shared = worker.credentials.lease(CredentialSlot::Shared);
         let playback = worker.credentials.lease(CredentialSlot::Playback);
         let attempt = worker.authorization_attempt;
@@ -10539,7 +10544,7 @@ mod authorization_tests {
 
     #[test]
     fn restored_playback_requires_the_verified_account() {
-        let (runtime, mut worker, events) = worker("playback-account-mismatch");
+        let (_profile, runtime, mut worker, events) = worker("playback-account-mismatch");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("bob", "dummy-reusable-grant"));
@@ -10559,7 +10564,7 @@ mod authorization_tests {
 
     #[test]
     fn engine_cache_never_writes_a_playback_grant_file() {
-        let (_runtime, worker, _) = worker("memory-playback-cache");
+        let (_profile, _runtime, worker, _) = worker("memory-playback-cache");
         let cache = worker.engine_config.open_cache().unwrap();
         let cloned = cache.clone();
         cache.save_credentials(&Credentials::with_password("dummy-account", "dummy-grant"));
@@ -10576,7 +10581,7 @@ mod authorization_tests {
 
     #[test]
     fn search_requests_keep_their_scope_when_personal_readiness_changes() {
-        let (_runtime, worker, _) = worker("search-routing");
+        let (_profile, _runtime, worker, _) = worker("search-routing");
         for ready in [false, true] {
             worker.api.set_state(
                 ApiSource::Personal,
@@ -10623,7 +10628,7 @@ mod authorization_tests {
 
     #[test]
     fn new_empty_queries_and_signout_cancel_searches_waiting_for_shared_access() {
-        let (runtime, mut worker, _) = worker("search-cancellation");
+        let (_profile, runtime, mut worker, _) = worker("search-cancellation");
         runtime.block_on(async {
             for cancel in 0..3 {
                 worker
@@ -10669,7 +10674,7 @@ mod authorization_tests {
 
     #[test]
     fn personal_verification_unblocks_sign_in_while_shared_verification_waits() {
-        let (runtime, mut worker, events) = worker("personal-first");
+        let (_profile, runtime, mut worker, events) = worker("personal-first");
         let _entered = runtime.enter();
         worker
             .api
@@ -10711,7 +10716,7 @@ mod authorization_tests {
     /// back to the front so it is read again first once the sign-in returns.
     #[test]
     fn a_playlist_header_finishing_while_signed_out_is_read_again() {
-        let (runtime, mut worker, events) = worker("playlist-header-lapse");
+        let (_profile, runtime, mut worker, events) = worker("playlist-header-lapse");
         let _entered = runtime.enter();
         worker
             .playlist_header_lookup
@@ -10750,7 +10755,7 @@ mod authorization_tests {
 
     #[test]
     fn a_rootlist_request_before_the_engine_waits_for_it() {
-        let (runtime, mut worker, events) = worker("rootlist-before-engine");
+        let (_profile, runtime, mut worker, events) = worker("rootlist-before-engine");
         let _entered = runtime.enter();
         assert!(worker.engine.is_none());
 
@@ -10799,7 +10804,7 @@ mod authorization_tests {
 
     #[test]
     fn signout_cancels_pending_and_completed_rootlist_work() {
-        let (runtime, mut worker, events) = worker("rootlist-signout");
+        let (_profile, runtime, mut worker, events) = worker("rootlist-signout");
         let _entered = runtime.enter();
         worker.signed_in = true;
         worker.fetch_rootlist();
@@ -10823,7 +10828,7 @@ mod authorization_tests {
 
     #[test]
     fn premium_without_local_playback_keeps_album_type_work_bounded() {
-        let (runtime, mut worker, _) = worker("album-types-without-playback");
+        let (_profile, runtime, mut worker, _) = worker("album-types-without-playback");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         assert_eq!(worker.premium, Some(true));
@@ -10846,7 +10851,7 @@ mod authorization_tests {
 
     #[test]
     fn a_mismatched_grant_cannot_replace_the_verified_playback_account() {
-        let (runtime, mut worker, events) = worker("mismatch");
+        let (_profile, runtime, mut worker, events) = worker("mismatch");
         let _entered = runtime.enter();
         verify(&mut worker, ApiSource::Shared, "alice");
         let _ = events.try_iter().collect::<Vec<_>>();
@@ -10865,7 +10870,7 @@ mod authorization_tests {
 
     #[test]
     fn a_playback_browser_result_after_sign_out_cannot_start_an_engine() {
-        let (_runtime, mut worker, events) = worker("signed-out");
+        let (_profile, _runtime, mut worker, events) = worker("signed-out");
         worker.engine_busy = true;
         worker.on_playback_authorized("dummy-streaming-token".into());
         assert!(!worker.engine_busy);
@@ -11222,6 +11227,22 @@ mod cover_routing_tests {
 mod tests {
     use super::*;
 
+    #[test]
+    fn dropping_the_app_stops_the_worker_even_with_a_sender_alive() {
+        let app = crate::app::tests::isolated_app(&Waker::default(), "worker-drop");
+        let sender = app.backend.commands.clone();
+        assert!(!sender.is_closed());
+        drop(app);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !sender.is_closed() {
+            assert!(
+                Instant::now() < deadline,
+                "backend still waiting for commands"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[tokio::test]
     async fn playlist_write_order_is_reserved_before_tasks_start() {
         let mut writes = PlaylistWrites::default();
@@ -11552,7 +11573,8 @@ mod tests {
     /// nothing either.
     #[test]
     fn a_stall_during_a_reconnect_waits_for_its_pickup() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("stall-reconnect");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("stall-reconnect");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.resume = Some(PlaybackResume::Track(crate::player::LoadSpec::default()));
@@ -11575,7 +11597,8 @@ mod tests {
 
     #[test]
     fn test_session_drop_when_unreachable_preserves_resume_and_skips_drop_counter() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("drop-unreachable");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("drop-unreachable");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.network_reachable = false;
@@ -11593,7 +11616,8 @@ mod tests {
 
     #[test]
     fn test_network_restored_triggers_resume_and_reconnection() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("network-restored");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("network-restored");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.playback_grant = Some(Credentials::with_password("alice", "grant"));
@@ -11617,7 +11641,8 @@ mod tests {
 
     #[test]
     fn test_stale_connection_outcome_ignored() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("stale-outcome");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("stale-outcome");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.engine_attempt = 2;
@@ -11636,7 +11661,8 @@ mod tests {
 
     #[test]
     fn test_user_stop_clears_waiting_resume() {
-        let (runtime, mut worker, _events) = super::authorization_tests::worker("user-load-clears");
+        let (_profile, runtime, mut worker, _events) =
+            super::authorization_tests::worker("user-load-clears");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.waiting_for_network = true;
@@ -11657,7 +11683,8 @@ mod tests {
 
     #[test]
     fn test_connection_failure_while_offline_does_not_clear_resume() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("offline-failure");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("offline-failure");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
         worker.network_reachable = false;
@@ -11678,7 +11705,7 @@ mod tests {
 
     #[test]
     fn test_offline_first_connection_failure_retains_credentials_for_recovery() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("offline-first-connect");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
@@ -11717,7 +11744,7 @@ mod tests {
 
     #[test]
     fn test_online_connection_failure_clears_pending_credentials() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("online-connect-failure");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
@@ -11746,7 +11773,7 @@ mod tests {
 
     #[test]
     fn test_reauthorization_during_outage_prefers_new_credentials_over_older_grant() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("reauth-during-outage");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
@@ -11784,7 +11811,7 @@ mod tests {
 
     #[test]
     fn test_resume_engine_while_offline_suspends_and_does_not_connect() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("offline-resume-guard");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
@@ -11812,7 +11839,8 @@ mod tests {
 
     #[test]
     fn test_resume_engine_without_credentials_does_not_emit_waiting_for_network() {
-        let (runtime, mut worker, events) = super::authorization_tests::worker("offline-no-grant");
+        let (_profile, runtime, mut worker, events) =
+            super::authorization_tests::worker("offline-no-grant");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
 
@@ -11832,7 +11860,7 @@ mod tests {
 
     #[test]
     fn test_outage_ending_before_failed_attempt_reports_retries_and_preserves_resume() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("outage-ends-before-failure");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");
@@ -11880,7 +11908,7 @@ mod tests {
 
     #[test]
     fn test_terminal_credential_failure_after_outage_is_not_retried() {
-        let (runtime, mut worker, events) =
+        let (_profile, runtime, mut worker, events) =
             super::authorization_tests::worker("terminal-failure-after-outage");
         let _entered = runtime.enter();
         super::authorization_tests::verify(&mut worker, ApiSource::Shared, "alice");

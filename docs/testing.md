@@ -2,6 +2,19 @@
 
 Start with the [standard checks](../CONTRIBUTING.md#checks). Run the following tests separately from the repository root. They use Windows components or hardware that CI does not exercise.
 
+Keep a separate Cargo target directory for each checkout, including temporary copies of the same version. Sharing one can reuse a test executable from the other checkout. If the reported test counts disagree, check the compiler's source path and rerun with a fresh target directory.
+
+The UI and authorization tests use isolated temporary profiles. When a test examines files after shutdown, keep its profile alive until the last assertion. Release any file locks and drain pending writes before deleting the profile. For a cleanup check, point TEMP and TMP at a new empty directory for the test process and inspect it after exit.
+
+To check worker lifetime during repeated app creation, run the focused regression, then observe the test process while the larger suite runs.
+
+```powershell
+cargo test --locked --no-default-features --lib dropping_the_app_stops_the_worker
+cargo test --locked --no-default-features --features demo-memory --lib -- --test-threads=4 app::tests:: demo::tests:: ui::
+```
+
+Record thread count and private memory for the library test executable. The worker keeps a command sender for asynchronous replies, so releasing the UI sender alone cannot end the receive loop. Look for threads accumulating as each fixture finishes. This workload creates hundreds of independent instances. Use the packaged window measurements below for the memory cost of one player.
+
 Two library tests can open the system's default audio output. To leave that device alone, run the library suite with those two tests filtered out. Run them separately on a test machine with a known local output.
 
 ```powershell

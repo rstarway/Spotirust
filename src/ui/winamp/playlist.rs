@@ -866,31 +866,12 @@ mod tests {
     /// place in the queue. Only the songs the user queued go (#721).
     #[test]
     fn remove_selected_takes_the_selected_queued_songs() {
-        use crate::app::AppOptions;
-        use crate::paths::AppDirs;
-        use crate::settings::Settings;
         use egui::accesskit::{Action as Access, ActionRequest, Role, TreeId};
 
-        let root =
-            std::env::temp_dir().join(format!("spotifast-winamp-remove-{}", std::process::id()));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let waker = crate::backend::Waker::default();
-        let mut app = App::new(
-            &waker,
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
+        let mut app = crate::app::tests::isolated_app(&waker, "winamp-remove");
         crate::demo::populate(&mut app);
         let now = app.now_playing();
         app.local_ready = true;

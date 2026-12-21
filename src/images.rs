@@ -3229,7 +3229,8 @@ mod tests {
     #[test]
     fn tray_drops_encoded_art_and_late_results_keep_only_one_marker() {
         let rt = artwork_test_runtime();
-        let loader = artwork_test_loader(&rt, std::env::temp_dir().join("spotirust-hidden-images"));
+        let profile = crate::paths::TestProfile::new("hidden-images");
+        let loader = artwork_test_loader(&rt, profile.dirs().cache);
         let bytes: Arc<[u8]> = Arc::from([42; 1024]);
         let settle = |i| {
             let url = format!("https://example.invalid/{i}");
@@ -3330,10 +3331,8 @@ mod tests {
     #[test]
     fn closing_windows_releases_ready_markers_and_retired_generations() {
         let runtime = artwork_test_runtime();
-        let loader = artwork_test_loader(
-            &runtime,
-            std::env::temp_dir().join("spotirust-markers-test"),
-        );
+        let profile = crate::paths::TestProfile::new("markers-test");
+        let loader = artwork_test_loader(&runtime, profile.dirs().cache);
         let ctx = egui::Context::default();
         for b in 0..20 {
             for i in b * 500..(b + 1) * 500 {

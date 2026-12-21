@@ -1092,7 +1092,7 @@ pub struct App {
     pub pixels_per_point: f32,
     // Drop the temporary profile after the backend and flush pending writes.
     #[cfg(test)]
-    test_profile: Option<tests::TestProfile>,
+    test_profile: Option<crate::paths::TestProfile>,
 }
 
 /// How many plays the Home shelf asks for: it shows sixteen cards.
@@ -29038,24 +29038,7 @@ pub(crate) mod tests {
         assert!(!app.toasts.is_empty());
     }
     fn test_app(name: &str) -> App {
-        let root =
-            std::env::temp_dir().join(format!("spotifast-{name}-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let mut app = App::new(
-            &Waker::default(),
-            AppDirs {
-                config: root.join("config"),
-                state: root.join("state"),
-                cache: root.join("cache"),
-            },
-            Settings::default(),
-            AppOptions {
-                media_controls: false,
-                restore_sign_in: false,
-                tray: false,
-                autostart: false,
-            },
-        );
+        let mut app = isolated_app(&Waker::default(), name);
         app.reveal_theme_changes = false;
         app
     }
@@ -31571,16 +31554,8 @@ pub(crate) mod tests {
     /// Closing and reopening restores queue rows and their manual split.
     #[test]
     fn the_queue_comes_back_after_a_restart() {
-        let root = std::env::temp_dir().join(format!(
-            "spotifast-queue-restart-test-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&root);
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
+        let profile = crate::paths::TestProfile::new("queue-restart");
+        let dirs = profile.dirs();
         let options = AppOptions {
             media_controls: false,
             restore_sign_in: false,
@@ -33478,35 +33453,11 @@ pub(crate) mod tests {
         reader.backend.shutdown();
     }
 
-    pub(super) struct TestProfile {
-        root: PathBuf,
-        files: Arc<fastframe_file::Writer>,
-    }
-
-    impl Drop for TestProfile {
-        fn drop(&mut self) {
-            // Writer::drop signals its thread without waiting for queued
-            // jobs. A late write could recreate the deleted directory.
-            if self.files.flush(fastframe_file::FLUSH_TIMEOUT) {
-                let _ = std::fs::remove_dir_all(&self.root);
-            }
-        }
-    }
-
-    fn headless_app() -> App {
-        // App::new reads the last session even with sign-in disabled. Keep
-        // independent apps isolated across test threads and reused process IDs.
-        let root =
-            std::env::temp_dir().join(format!("spotirust-test-{:016x}", rand::random::<u64>()));
-        std::fs::create_dir(&root).expect("create a fresh test profile");
-        let dirs = AppDirs {
-            config: root.join("config"),
-            state: root.join("state"),
-            cache: root.join("cache"),
-        };
+    pub(crate) fn isolated_app(waker: &Waker, case: &str) -> App {
+        let profile = crate::paths::TestProfile::new(case);
         let mut app = App::new(
-            &Waker::default(),
-            dirs,
+            waker,
+            profile.dirs(),
             Settings::default(),
             AppOptions {
                 media_controls: false,
@@ -33515,10 +33466,12 @@ pub(crate) mod tests {
                 autostart: false,
             },
         );
-        app.test_profile = Some(TestProfile {
-            root,
-            files: Arc::clone(&app.files),
-        });
+        app.test_profile = Some(profile.with_writer(&app.files));
+        app
+    }
+
+    fn headless_app() -> App {
+        let mut app = isolated_app(&Waker::default(), "headless");
         app.local_ready = true;
         app
     }
@@ -41543,9 +41496,6 @@ pub(crate) mod tests {
         app.remote = None;
         app.selected_device = None;
         app.plays = crate::history::History::default();
-        let state_dir =
-            std::env::temp_dir().join(format!("spotifast-repeat-history-{}", std::process::id()));
-        app.dirs.state = state_dir.clone();
         app.history_path = Some(app.dirs.history_file("listener"));
         for sequence in [1, 2] {
             app.handle_local(LocalState {
@@ -41585,7 +41535,6 @@ pub(crate) mod tests {
             assert_eq!(app.plays.plays().len(), sequence as usize);
         }
         app.backend.shutdown();
-        let _ = std::fs::remove_dir_all(state_dir);
     }
 
     #[test]
@@ -41838,9 +41787,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_separate_legacy_password_cannot_be_rebound_by_saving_a_new_address() {
-        let seed = test_app("proxy-migration-separate");
-        let dirs = seed.dirs.clone();
-        drop(seed);
+        let profile = crate::paths::TestProfile::new("proxy-migration-separate");
+        let dirs = profile.dirs();
         std::fs::create_dir_all(&dirs.state).unwrap();
         let settings = Settings {
             proxy_mode: crate::settings::ProxyMode::Http,
