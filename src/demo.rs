@@ -13524,9 +13524,8 @@ mod tests {
 
     #[test]
     fn zoomed_login_keeps_account_controls_inside_the_window() {
-        use crate::i18n::Locale;
         use egui::accesskit::Role;
-        for locale in [Locale::Russian, Locale::English] {
+        for &locale in crate::i18n::LOCALES {
             let (ctx, mut app, _) = blank_app("zoomed-login");
             app.backend.set_offline(true);
             app.locale = locale;
@@ -13580,6 +13579,80 @@ mod tests {
                 vec![keyboard(egui::Key::Escape, egui::Modifiers::NONE)],
             );
             assert!(matches!(app.actions.as_slice(), [Action::CancelSignIn]));
+            assert!(app.settings.web_client_id.is_none());
+            app.backend.shutdown();
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn translated_windows_login_retry_keeps_the_registration_until_reset() {
+        use crate::auth::BrowserInterruption;
+        use crate::backend::SignInProblem;
+        use crate::i18n::{LOCALES, Locale, gettext};
+        use egui::accesskit::{Action as A, Role};
+        for &locale in LOCALES {
+            let (ctx, mut app, _) = blank_app("translated-retry");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.auth = AuthStatus::SignedOut;
+            app.actions.clear();
+            let draw = |app: &mut App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(760.0, 520.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| crate::ui::login::show(app, ui, false),
+                );
+                out.textures_delta.clear();
+                assert!(out.platform_output.commands.is_empty());
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let label = |source: &'static str| {
+                let text = gettext(locale, source);
+                if locale != Locale::English {
+                    assert_ne!(text, source, "{locale:?}");
+                }
+                text
+            };
+            if !option_env!("SPOTIRUST_CLIENT_ID").is_some_and(crate::auth::looks_like_client_id) {
+                draw(&mut app, vec![]);
+                let tree = draw(&mut app, vec![]);
+                accessible_node(&tree, &label("Connect Spotify"), Role::Button);
+            }
+            let id = "abcdef0123456789abcdef0123456789";
+            app.retry_client_id = Some(id.into());
+            for reason in [
+                BrowserInterruption::TimedOut,
+                BrowserInterruption::Unavailable,
+                BrowserInterruption::Declined,
+            ] {
+                app.auth = AuthStatus::Refused(SignInProblem::Browser(reason));
+                draw(&mut app, vec![]);
+                let tree = draw(&mut app, vec![]);
+                let resume = accessible_node(&tree, &label("Resume sign-in"), Role::Button);
+                accessible_node(&tree, &label("Start over"), Role::Link);
+                draw(&mut app, vec![accessible_action(resume, A::Click, None)]);
+                assert!(matches!(app.actions.as_slice(), [Action::SignIn(value)] if value==id));
+                app.actions.clear();
+            }
+            app.auth = AuthStatus::Refused(SignInProblem::AccountNotAllowed);
+            draw(&mut app, vec![]);
+            let tree = draw(&mut app, vec![]);
+            let reset = accessible_node(&tree, &label("Start over"), Role::Link);
+            draw(&mut app, vec![accessible_action(reset, A::Click, None)]);
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::ForgetSignInAttempt]
+            ));
+            let action = app.actions.pop().unwrap();
+            app.apply(action, &ctx);
+            assert!(app.retry_client_id.is_none());
             assert!(app.settings.web_client_id.is_none());
             app.backend.shutdown();
         }

@@ -3580,6 +3580,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "開きませんか？ログインページをもう一度開く"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Spotify に接続"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "ログインを再開"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "最初からやり直す"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Premium が必要です。Chrome または Edge でフォームを自動入力し、最大 90 秒待機します。利用規約を確認し、同意する場合は「Save」を選択してください。"
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "アクセスが許可されませんでした。いつでも再試行できます。"
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "ログインがタイムアウトしました。前の Spotify タブを閉じてもう一度ログインしてください。"
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify でログインを完了できませんでした。しばらくしてからもう一度お試しください。"
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "まず Spotify のサイトでアカウントを切り替えてください。同じ登録を利用できます。"
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "同じ登録でブラウザから続行してください。別のアプリを作成する必要はありません。"
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "ログインできない場合"
 

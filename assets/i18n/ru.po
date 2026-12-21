@@ -3647,6 +3647,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "Не открылось? Открой страницу входа ещё раз"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Подключить Spotify"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "Продолжить вход"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "Начать заново"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Нужен Premium. Заполним форму в Chrome или Edge и подождём до 90 секунд. Проверь условия и нажми Save, если согласен."
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "Доступ не предоставлен. Вход можно повторить, когда будешь готов."
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "Время ожидания истекло. Закрой старую вкладку Spotify и повтори вход."
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify не завершил вход. Попробуй ещё раз чуть позже."
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "Сначала смени аккаунт на сайте Spotify. Заполнять форму заново не нужно."
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "Повторно заполнять форму не нужно. Подтверди доступ в браузере."
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "Не получается войти?"
 

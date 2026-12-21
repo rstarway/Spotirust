@@ -274,15 +274,11 @@ fn problem_text(locale: crate::i18n::Locale, problem: SignInProblem) -> String {
     match problem {
         SignInProblem::Browser(reason) => {
             use crate::auth::BrowserInterruption::*;
-            let ru = locale.tag().starts_with("ru");
-            match (reason, ru) {
-                (Declined, true) => "Доступ не предоставлен. Вход можно повторить, когда будешь готов.",
-                (Declined, false) => "Access wasn’t granted. You can try again when you’re ready.",
-                (TimedOut, true) => "Время ожидания истекло. Закрой старую вкладку Spotify и повтори вход.",
-                (TimedOut, false) => "Sign-in timed out. Close the old Spotify tab and try again.",
-                (Unavailable, true) => "Spotify не завершил вход. Попробуй ещё раз чуть позже.",
-                (Unavailable, false) => "Spotify couldn’t finish signing you in. Try again in a moment.",
-            }.into()
+            match reason {
+                Declined => gettext(locale, "Access wasn’t granted. You can try again when you’re ready."),
+                TimedOut => gettext(locale, "Sign-in timed out. Close the old Spotify tab and try again."),
+                Unavailable => gettext(locale, "Spotify couldn’t finish signing you in. Try again in a moment."),
+            }
         }
         SignInProblem::MalformedClientId => gettext(
             locale,
@@ -517,14 +513,15 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
             if needs_setup {
                 wrapped(
                     ui,
-                    if cfg!(windows) && locale.tag().starts_with("ru") {
-                        "Нужен Premium. Заполним форму в Chrome или Edge и подождём до 90 секунд. Проверь условия и нажми Save, если согласен."
-                    } else if cfg!(windows) {
-                        "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+                    if cfg!(windows) {
+                        gettext(
+                            locale,
+                            "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree.",
+                        )
                     } else if locale.tag().starts_with("ru") {
-                        "Нужен Premium. Скопируем адрес возврата и откроем Spotify. Следуй инструкции в приложении."
+                        "Нужен Premium. Скопируем адрес возврата и откроем Spotify. Следуй инструкции в приложении.".into()
                     } else {
-                        "Premium required. We’ll copy the redirect URI and open Spotify. Follow the setup steps in the app."
+                        "Premium required. We’ll copy the redirect URI and open Spotify. Follow the setup steps in the app.".into()
                     },
                     theme::regular(12.5),
                     palette.secondary,
@@ -534,17 +531,9 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
                 ui.add_space(4.0);
             }
             let label = if retry {
-                if locale.tag().starts_with("ru") {
-                    "Продолжить вход".into()
-                } else {
-                    "Resume sign-in".into()
-                }
+                gettext(locale, "Resume sign-in")
             } else if needs_setup && cfg!(windows) {
-                if locale.tag().starts_with("ru") {
-                    "Подключить Spotify".into()
-                } else {
-                    "Connect Spotify".into()
-                }
+                gettext(locale, "Connect Spotify")
             } else if needs_setup {
                 gettext(locale, "Copy URI and open Spotify")
             } else if paste_and_sign_in {
@@ -574,31 +563,22 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
                 close_steps(&ctx);
             }
             if retry {
-                let ru = locale.tag().starts_with("ru");
-                wrapped(
-                    ui,
-                    if matches!(
-                        status,
-                        AuthStatus::Refused(SignInProblem::AccountNotAllowed)
-                    ) {
-                        if ru {
-                            "Сначала смени аккаунт на сайте Spotify. Заполнять форму заново не нужно."
-                        } else {
-                            "Switch accounts on the Spotify website first. You can reuse the same registration."
-                        }
-                    } else if ru {
-                        "Повторно заполнять форму не нужно. Подтверди доступ в браузере."
-                    } else {
-                        "Continue in your browser with the same registration. You don’t need to create another app."
-                    },
-                    theme::regular(12.5),
-                    palette.secondary,
-                );
-                let reset = if ru {
-                    "Начать заново"
+                let hint = if matches!(
+                    status,
+                    AuthStatus::Refused(SignInProblem::AccountNotAllowed)
+                ) {
+                    gettext(
+                        locale,
+                        "Switch accounts on the Spotify website first. You can reuse the same registration.",
+                    )
                 } else {
-                    "Start over"
+                    gettext(
+                        locale,
+                        "Continue in your browser with the same registration. You don’t need to create another app.",
+                    )
                 };
+                wrapped(ui, hint, theme::regular(12.5), palette.secondary);
+                let reset = gettext(locale, "Start over");
                 if theme::link(ui, reset, theme::regular(13.0), palette.secondary).clicked() {
                     app.actions.push(Action::ForgetSignInAttempt);
                 }

@@ -3544,6 +3544,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "열리지 않았나요? 로그인 페이지 다시 열기"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Spotify 연결"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "로그인 계속하기"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "처음부터 다시 시작"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Premium이 필요합니다. Chrome 또는 Edge에서 양식을 자동으로 채우고 최대 90초 동안 기다립니다. 약관을 읽고 동의하면 ‘Save’를 선택하세요."
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "접근 권한이 부여되지 않았습니다. 언제든지 다시 시도할 수 있습니다."
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "로그인 시간이 초과되었습니다. 이전 Spotify 탭을 닫고 다시 로그인하세요."
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify에서 로그인을 완료하지 못했습니다. 잠시 후 다시 시도하세요."
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "먼저 Spotify 웹사이트에서 계정을 전환하세요. 기존 등록 정보를 사용할 수 있습니다."
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "브라우저에서 기존 등록 정보로 계속하세요. 새 앱을 만들 필요가 없습니다."
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "로그인에 문제가 있나요?"
 

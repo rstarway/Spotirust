@@ -3603,6 +3603,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "Açılmadı mı? Giriş sayfasını tekrar açın"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Spotify’ı bağla"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "Oturum açmaya devam et"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "Baştan başla"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Premium gerekir. Chrome veya Edge’de formu doldurup 90 saniyeye kadar bekleyeceğiz. Koşulları oku ve kabul ediyorsan “Save” düğmesine bas."
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "Erişim izni verilmedi. Hazır olduğunda tekrar deneyebilirsin."
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "Süre doldu. Eski Spotify sekmesini kapat ve yeniden oturum aç."
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify oturum açma işlemini tamamlayamadı. Biraz sonra tekrar dene."
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "Önce Spotify web sitesinde hesabını değiştir. Aynı kaydı kullanabilirsin."
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "Tarayıcında aynı kayıtla devam et. Yeni bir uygulama oluşturman gerekmez."
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "Oturum açamıyor musun?"
 

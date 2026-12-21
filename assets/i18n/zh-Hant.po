@@ -3472,6 +3472,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "沒有開啟嗎？重新開啟登入頁面"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "連結 Spotify"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "繼續登入"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "重新開始"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "需要 Premium。我們會在 Chrome 或 Edge 自動填寫表單，並等候最多 90 秒。請閱讀條款，同意後選擇「Save」。"
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "未授予存取權。你可以隨時重試。"
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "登入逾時。請關閉先前的 Spotify 分頁並重新登入。"
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify 無法完成登入。請稍後再試。"
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "請先在 Spotify 網站切換帳戶。你可以沿用原本的註冊資料。"
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "請在瀏覽器中使用原本的註冊資料繼續，不必建立其他應用程式。"
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "登入時遇到問題？"
 

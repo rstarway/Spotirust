@@ -3629,6 +3629,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "Nicht geöffnet? Anmeldeseite erneut öffnen"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Spotify verbinden"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "Anmeldung fortsetzen"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "Neu beginnen"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Premium erforderlich. Wir füllen das Formular in Chrome oder Edge aus und warten bis zu 90 Sekunden. Lies die Bedingungen und wähle bei Zustimmung „Save“."
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "Zugriff nicht erteilt. Du kannst es jederzeit erneut versuchen."
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "Zeitüberschreitung. Schließe den alten Spotify-Tab und melde dich erneut an."
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify konnte die Anmeldung nicht abschließen. Versuche es gleich noch einmal."
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "Wechsle zuerst auf der Spotify-Website das Konto. Die Registrierung bleibt gültig."
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "Setze die Anmeldung im Browser fort. Du musst keine neue App erstellen."
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "Probleme beim Anmelden?"
 

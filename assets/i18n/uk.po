@@ -3630,6 +3630,42 @@ msgid "Didn't open? Open the sign-in page again"
 msgstr "Не відкрилося? Відкрийте сторінку входу ще раз"
 
 #: src/ui/login.rs
+msgid "Connect Spotify"
+msgstr "Підключити Spotify"
+
+#: src/ui/login.rs
+msgid "Resume sign-in"
+msgstr "Продовжити вхід"
+
+#: src/ui/login.rs
+msgid "Start over"
+msgstr "Почати спочатку"
+
+#: src/ui/login.rs
+msgid "Premium required. We’ll fill the form in Chrome or Edge and wait up to 90 seconds. Review the terms and select Save if you agree."
+msgstr "Потрібен Premium. Заповнимо форму в Chrome або Edge й зачекаємо до 90 секунд. Прочитай умови й натисни «Save», якщо погоджуєшся."
+
+#: src/ui/login.rs
+msgid "Access wasn’t granted. You can try again when you’re ready."
+msgstr "Доступ не надано. Можеш повторити спробу, коли захочеш."
+
+#: src/ui/login.rs
+msgid "Sign-in timed out. Close the old Spotify tab and try again."
+msgstr "Час очікування минув. Закрий стару вкладку Spotify й увійди знову."
+
+#: src/ui/login.rs
+msgid "Spotify couldn’t finish signing you in. Try again in a moment."
+msgstr "Spotify не вдалося завершити вхід. Спробуй ще раз за мить."
+
+#: src/ui/login.rs
+msgid "Switch accounts on the Spotify website first. You can reuse the same registration."
+msgstr "Спочатку зміни обліковий запис на сайті Spotify. Повторно реєструвати застосунок не потрібно."
+
+#: src/ui/login.rs
+msgid "Continue in your browser with the same registration. You don’t need to create another app."
+msgstr "Продовж у браузері з тією самою реєстрацією. Створювати інший застосунок не потрібно."
+
+#: src/ui/login.rs
 msgid "Trouble signing in?"
 msgstr "Не вдається ввійти?"
 
