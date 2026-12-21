@@ -192,6 +192,7 @@ fn item_title(
     now: &NowPlaying,
     font: egui::FontId,
     color: Color32,
+    compact: bool,
 ) -> Option<Action> {
     let destination = item_destination(now);
     let (sense, role) = if destination.is_some() {
@@ -205,7 +206,7 @@ fn item_title(
         font,
         color,
         ui.available_width(),
-        2,
+        if compact { 1 } else { 2 },
         Some(crate::bidi::ELLIPSIS),
     );
     let (pos, galley, mut response) = egui::Label::new(galley)
@@ -235,7 +236,7 @@ fn item_title(
     destination.filter(|_| response.clicked())
 }
 
-fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
+fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: bool) {
     let palette = app.palette;
     let locale = app.locale;
     let width = ui.available_width();
@@ -252,8 +253,14 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying) {
         ui.vertical(|ui| {
             ui.set_width(text_w.max(1.0));
             ui.spacing_mut().item_spacing.y = 2.0;
-            let font = theme::bold(if width >= 320.0 { 24.0 } else { 20.0 });
-            if let Some(action) = item_title(ui, now, font, palette.text) {
+            let font = theme::bold(if compact {
+                15.0
+            } else if width >= 320.0 {
+                24.0
+            } else {
+                20.0
+            });
+            if let Some(action) = item_title(ui, now, font, palette.text, compact) {
                 app.actions.push(action);
             }
             if now.is_episode || now.artists.is_empty() {
@@ -465,47 +472,57 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
         }));
     let response = panel.show(ui, |ui| {
         let panel_width = ui.available_width();
+        let compact = ui.available_height() < super::COMPACT_PANEL_HEIGHT;
         Frame::new()
             .fill(palette.panel)
             .corner_radius(CornerRadius::same(theme::RADIUS))
-            .inner_margin(Margin::symmetric(16, 14))
+            .inner_margin(Margin::symmetric(16, if compact { 2 } else { 14 }))
             .show(ui, |ui| {
-                super::short_panel(ui, "now_playing", |ui| {
-                    // Keep the column and image sizes fixed while the content enters.
-                    let bounds = ui.available_rect_before_wrap();
-                    let offset = entry_offset(ui.ctx(), app.budget, panel_width);
-                    let budget = if offset > 0.0 {
-                        crate::power::Budget::Saver
-                    } else {
-                        app.budget
-                    };
-                    super::transition::panel(ui, "now_playing", budget);
-                    ui.set_min_size(bounds.size());
-                    let mut content = ui.new_child(
-                        egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
-                    );
-                    content.set_clip_rect(ui.clip_rect().intersect(bounds));
-                    let ui = &mut content;
+                // Keep the column and image sizes fixed while the content enters.
+                let bounds = ui.available_rect_before_wrap();
+                let offset = entry_offset(ui.ctx(), app.budget, panel_width);
+                let budget = if offset > 0.0 {
+                    crate::power::Budget::Saver
+                } else {
+                    app.budget
+                };
+                super::transition::panel(ui, "now_playing", budget);
+                ui.set_min_size(bounds.size());
+                let mut content = ui.new_child(
+                    egui::UiBuilder::new().max_rect(bounds.translate(vec2(offset, 0.0))),
+                );
+                content.set_clip_rect(ui.clip_rect().intersect(bounds));
+                let ui = &mut content;
 
-                    let reveal_credits = ui
+                let header = |app: &mut App, ui: &mut egui::Ui| {
+                    let reveal = ui
                         .push_id(("now-header", &now.uri), |ui| {
                             panel_header(app, ui, &now, changed)
                         })
                         .inner;
-                    ui.add_space(14.0);
-
-                    egui::ScrollArea::vertical()
-                        .id_salt("now-playing-view-scroll")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            // Keep a single scroll state, but retire widget IDs when
-                            // the song or playback destination changes mid-press.
-                            let target = super::playback_target_key(app, Some(&now));
-                            ui.push_id((&now.uri, target), |ui| {
-                                panel_body(app, ui, &now, generation.is_some(), reveal_credits);
-                            });
+                    if !compact {
+                        ui.add_space(14.0);
+                    }
+                    reveal
+                };
+                // On short screens the source scrolls away with the current
+                // item. Keep all cards reachable with one wheel gesture.
+                if compact {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                }
+                let pinned = (!compact).then(|| header(app, ui));
+                egui::ScrollArea::vertical()
+                    .id_salt(("now-playing-view-scroll", compact))
+                    .min_scrolled_height(0.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let reveal = pinned.unwrap_or_else(|| header(app, ui));
+                        // Retire widget IDs when the song or destination changes mid-press.
+                        let target = super::playback_target_key(app, Some(&now));
+                        ui.push_id((&now.uri, target), |ui| {
+                            panel_body(app, ui, &now, generation.is_some(), reveal, compact);
                         });
-                });
+                    });
             });
     });
     let width = response.response.rect.width();
@@ -519,24 +536,15 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn panel_body(
-    app: &mut App,
-    ui: &mut egui::Ui,
-    now: &NowPlaying,
-    online: bool,
-    reveal_credits: bool,
-) {
+fn panel_artwork(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, side: f32) {
     let palette = app.palette;
-    ui.spacing_mut().item_spacing.y = 16.0;
-    let card_w = ui.available_width().max(180.0);
-
     let destination = item_destination(now);
     let sense = if destination.is_some() {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (art_rect, art_resp) = ui.allocate_exact_size(Vec2::splat(card_w), sense);
+    let (art_rect, art_resp) = ui.allocate_exact_size(Vec2::splat(side), sense);
     let art_url = now.art_url.as_deref().or(now.art_small.as_deref());
     widgets::paint_cover(
         ui,
@@ -562,8 +570,29 @@ fn panel_body(
             app.actions.push(destination);
         }
     }
+}
 
-    item_details(app, ui, now);
+fn panel_body(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    now: &NowPlaying,
+    online: bool,
+    reveal_credits: bool,
+    compact: bool,
+) {
+    ui.spacing_mut().item_spacing.y = 16.0;
+    let card_w = ui.available_width().max(180.0);
+
+    if compact {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            panel_artwork(app, ui, now, 36.0);
+            item_details(app, ui, now, true);
+        });
+    } else {
+        panel_artwork(app, ui, now, card_w);
+        item_details(app, ui, now, false);
+    }
 
     if !now.is_episode {
         lyrics_preview_card(app, ui, &now.uri, now.position_ms, now.duration_ms);
@@ -587,18 +616,13 @@ fn lyrics_background(palette: &Palette, tint: Option<Color32>) -> Color32 {
     let Some(tint) = tint else {
         return palette.surface;
     };
-    let luminance = |color| {
-        let c = egui::Rgba::from(color);
-        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
-    };
     // Preserve the artwork hue where possible, including on the light theme.
     for amount in [0.90, 0.65, 0.45, 0.30, 0.20, 0.12] {
         let background = super::blend(palette.surface, tint, amount);
-        let bg = luminance(background);
-        if [palette.secondary, palette.text].iter().all(|&text| {
-            let fg = luminance(text);
-            (fg.max(bg) + 0.05) >= 4.5 * (fg.min(bg) + 0.05)
-        }) {
+        if [palette.secondary, palette.text]
+            .iter()
+            .all(|&text| super::text_contrast(text, background) >= 4.5)
+        {
             return background;
         }
     }

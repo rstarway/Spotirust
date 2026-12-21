@@ -14,7 +14,7 @@ mod keys;
 pub mod library;
 mod line;
 pub mod login;
-mod lyrics;
+pub(crate) mod lyrics;
 pub(crate) mod mini;
 pub mod new_releases;
 pub mod now_playing;
@@ -210,12 +210,12 @@ fn columns(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-/// The transport and window controls can leave only 40 points at 250%.
-/// Let the header scroll away while keeping a finite inner viewport for
-/// virtualized lists, synced lyrics and the current artwork.
+/// Below this height a full header and the usual padding can hide the first row.
+const COMPACT_PANEL_HEIGHT: f32 = 152.0;
+
+/// Give the collapsed library a finite viewport for its virtualized list.
 fn short_panel(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui)) {
-    const MIN: f32 = 152.0;
-    if ui.available_height() >= MIN {
+    if ui.available_height() >= COMPACT_PANEL_HEIGHT {
         body(ui);
         return;
     }
@@ -224,7 +224,7 @@ fn short_panel(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui)) {
         .min_scrolled_height(0.0)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            ui.set_height(MIN);
+            ui.set_height(COMPACT_PANEL_HEIGHT);
             body(ui);
         });
 }
@@ -1177,6 +1177,16 @@ fn caption_buttons(ui: &mut egui::Ui, palette: &theme::Palette, locale: crate::i
         close: &close,
     };
     fastframe_titlebar::controls(ui, &style, &labels);
+}
+
+fn text_contrast(text: Color32, background: Color32) -> f32 {
+    let luminance = |color| {
+        let c = egui::Rgba::from(color);
+        0.2126 * c.r() + 0.7152 * c.g() + 0.0722 * c.b()
+    };
+    let fg = luminance(text);
+    let bg = luminance(background);
+    (fg.max(bg) + 0.05) / (fg.min(bg) + 0.05)
 }
 
 pub fn blend(base: Color32, tint: Color32, amount: f32) -> Color32 {

@@ -142,66 +142,35 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             bottom: 0,
         }));
     let response = panel.show(ui, |ui| {
+        let short = ui.available_height() < super::COMPACT_PANEL_HEIGHT;
         Frame::new()
             .fill(palette.panel)
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
-            .inner_margin(Margin::symmetric(12, 12))
+            .inner_margin(Margin::symmetric(12, if short { 2 } else { 12 }))
             .show(ui, |ui| {
-                super::short_panel(ui, "lyrics", |ui| {
-                    super::transition::panel(ui, "lyrics", app.budget);
-                    ui.set_min_size(ui.available_size());
-                    ui.horizontal(|ui| {
-                        ui.add_space(4.0);
-                        theme::text(
-                            ui,
-                            gettext(app.locale, "Lyrics"),
-                            theme::bold(18.0),
-                            palette.text,
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if theme::icon_button(
-                                ui,
-                                Icon::X,
-                                18.0,
-                                palette.secondary,
-                                palette.text,
-                                &gettext(app.locale, "Close"),
-                            )
-                            .clicked()
-                            {
-                                app.actions.push(Action::ToggleLyricsPanel);
-                            }
-                            if theme::icon_button(
-                                ui,
-                                Icon::Expand,
-                                18.0,
-                                palette.secondary,
-                                palette.text,
-                                &gettext(app.locale, "Full screen lyrics"),
-                            )
-                            .clicked()
-                            {
-                                app.actions.push(Action::SetLyricsFullscreen(true));
-                            }
-                            let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
-                            if loaded
-                                && !app.lyrics_following
-                                && theme::pill_button(
-                                    ui,
-                                    &palette,
-                                    &pgettext(app.locale, "lyrics", "Follow"),
-                                    false,
-                                )
-                                .clicked()
-                            {
-                                app.lyrics_following = true;
-                                app.lyrics_line_shown = None;
-                            }
-                        });
-                    });
+                super::transition::panel(ui, "lyrics", app.budget);
+                ui.set_min_size(ui.available_size());
+                if short {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                }
+                panel_header(app, ui);
+                if !short {
                     ui.add_space(8.0);
-                    contents(app, ui);
-                });
+                }
+                // Follow the song in the actual visible area. A second viewport
+                // would center the line behind the transport in short windows.
+                let now = app.now_playing();
+                let has_lines = now.is_some()
+                    && matches!(&app.lyrics, Loadable::Loaded(Some(lyrics)) if !lyrics.instrumental);
+                if short && !has_lines {
+                    egui::ScrollArea::vertical()
+                        .id_salt("lyrics-status")
+                        .min_scrolled_height(0.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| contents(app, ui, now));
+                } else {
+                    contents(app, ui, now);
+                }
             });
     });
     let current_width = response.response.rect.width();
@@ -213,9 +182,79 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
-fn contents(app: &mut App, ui: &mut egui::Ui) {
+fn panel_header(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
-    let Some(now) = app.now_playing() else {
+    ui.horizontal(|ui| {
+        let small = !app.lyrics_following && ui.available_width() < 320.0;
+        if !small {
+            ui.add_space(4.0);
+        }
+        theme::text(
+            ui,
+            gettext(app.locale, "Lyrics"),
+            theme::bold(if small { 14.0 } else { 18.0 }),
+            palette.text,
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if theme::icon_button(
+                ui,
+                Icon::X,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(app.locale, "Close"),
+            )
+            .clicked()
+            {
+                app.actions.push(Action::ToggleLyricsPanel);
+            }
+            if theme::icon_button(
+                ui,
+                Icon::Expand,
+                18.0,
+                palette.secondary,
+                palette.text,
+                &gettext(app.locale, "Full screen lyrics"),
+            )
+            .clicked()
+            {
+                app.actions.push(Action::SetLyricsFullscreen(true));
+            }
+            let loaded = matches!(&app.lyrics, Loadable::Loaded(Some(_)));
+            if loaded
+                && !app.lyrics_following
+                && theme::pill_button(
+                    ui,
+                    &palette,
+                    &pgettext(app.locale, "lyrics", "Follow"),
+                    false,
+                )
+                .clicked()
+            {
+                app.lyrics_following = true;
+                app.lyrics_line_shown = None;
+            }
+        });
+    });
+}
+
+fn panel_colors(palette: &theme::Palette) -> (Color32, Color32) {
+    // Use opaque colors so the background does not wash out the transition.
+    let readable = |color| {
+        for amount in [0.0, 0.25, 0.5, 0.75] {
+            let candidate = super::blend(color, palette.text, amount);
+            if super::text_contrast(candidate, palette.panel) >= 4.5 {
+                return candidate;
+            }
+        }
+        palette.text
+    };
+    (readable(palette.secondary), readable(palette.accent))
+}
+
+fn contents(app: &mut App, ui: &mut egui::Ui, now: Option<crate::app::NowPlaying>) {
+    let palette = app.palette;
+    let Some(now) = now else {
         widgets::empty_state(
             ui,
             &palette,
@@ -292,19 +331,37 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
             );
             return;
         }
-        Loadable::Loaded(Some(lyrics)) => lyrics.clone(),
+        Loadable::Loaded(Some(lyrics)) => lyrics,
     };
 
     let active = lyrics.active_line(now.position_ms);
-    let follow = app.lyrics_following && app.lyrics_line_shown != Some(active);
+    let compact = ui.available_height() < 100.0;
+    let size = if compact { 14.0 } else { LINE_SIZE };
+    // Read wheel input before the scroll area consumes it.
+    if ui.rect_contains_pointer(ui.available_rect_before_wrap())
+        && ui.input(|input| input.smooth_scroll_delta.y != 0.0)
+    {
+        app.lyrics_following = false;
+    }
+    // Line wrapping and the space above the sung line both change on resize.
+    // Preserve the reader's position when they have paused following.
+    let viewport = ui.available_size();
+    let resized = ui.data_mut(|data| {
+        let previous =
+            data.get_temp_mut_or_default::<egui::Vec2>(egui::Id::unique("lyrics-panel-size"));
+        std::mem::replace(previous, viewport) != viewport
+    });
+    let follow = app.lyrics_following && (resized || app.lyrics_line_shown != Some(active));
     // The line being sung is bold and in the accent colour; every other
     // line is quiet, regular text, the same before and after it has been
     // sung. A line takes 220 ms to light up or fade, as in omarchy-lyrics.
-    let quiet = palette.text.gamma_multiply(0.45);
+    let (quiet, highlight) = panel_colors(&palette);
     let scroll = crate::autoscroll::show(
         ui,
         "lyrics-scroll",
-        egui::ScrollArea::vertical().auto_shrink([false, false]),
+        egui::ScrollArea::vertical()
+            .min_scrolled_height(0.0)
+            .auto_shrink([false, false]),
         egui::Vec2b::new(false, true),
         |ui| {
             // Before the first line there is nothing to highlight, so the
@@ -316,7 +373,9 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     Some(Align::Min),
                 );
             }
-            ui.add_space(12.0);
+            if !compact {
+                ui.add_space(12.0);
+            }
             // Where the line being sung and the last line end, for the room
             // the last line needs below it.
             let mut sung_center = None;
@@ -329,11 +388,11 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
                     is_active,
                     crate::motion::seconds(ui.ctx(), LIGHT_UP_SECONDS),
                 );
-                let color = blend(quiet, palette.accent, lit);
+                let color = blend(quiet, highlight, lit);
                 let font = if lit > 0.5 {
-                    theme::bold(LINE_SIZE)
+                    theme::bold(size)
                 } else {
-                    theme::regular(LINE_SIZE)
+                    theme::regular(size)
                 };
                 // A timed line with no words is the band playing on.
                 let text = if line.text.is_empty() && lyrics.synced {
@@ -408,13 +467,6 @@ fn contents(app: &mut App, ui: &mut egui::Ui) {
         },
     );
     crate::autoscroll::lyrics(ui, scroll.id);
-    // Scrolling by hand means the reader wants to look elsewhere; the
-    // Follow button in the header picks the song back up.
-    if ui.rect_contains_pointer(scroll.inner_rect)
-        && ui.input(|input| input.smooth_scroll_delta.y != 0.0)
-    {
-        app.lyrics_following = false;
-    }
     app.lyrics_line_shown = Some(active);
 }
 
@@ -1179,6 +1231,21 @@ fn fullscreen_contents(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::{fullscreen_content_width, preferred_backdrop_art};
+
+    #[test]
+    fn side_panel_lyrics_remain_readable_through_the_highlight_transition() {
+        for palette in [
+            crate::theme::Palette::light(),
+            crate::theme::Palette::dark(),
+        ] {
+            let (quiet, highlight) = super::panel_colors(&palette);
+            assert_ne!(quiet, highlight);
+            for step in 0..=255 {
+                let text = super::blend(quiet, highlight, step as f32 / 255.0);
+                assert!(crate::ui::text_contrast(text, palette.panel) >= 4.5);
+            }
+        }
+    }
 
     /// The room past the last line is only what the centre of the line being
     /// sung still needs to reach its place: none when the lines below already

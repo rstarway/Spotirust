@@ -4571,6 +4571,130 @@ mod tests {
     }
 
     #[test]
+    fn short_panel_lyrics_keep_the_sung_line_visible_and_clickable() {
+        for locale in [crate::i18n::Locale::English, crate::i18n::Locale::Russian] {
+            let (ctx, mut app) = accessible_app("short-lyrics");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.remote.as_mut().unwrap().state.is_playing = false;
+            let now = app.now_playing().unwrap();
+            app.lyrics_uri = Some(now.uri);
+            let lyrics = sample_lyrics();
+            let line = &lyrics.lines[lyrics.active_line(now.position_ms).unwrap()];
+            let text = line.text.clone();
+            let time = line.at_ms.unwrap();
+            app.lyrics = Loadable::Loaded(Some(lyrics));
+            app.lyrics_following = true;
+            let frame = |app: &mut App, events| {
+                view_frame_sized(
+                    &ctx,
+                    app,
+                    events,
+                    crate::ui::lyrics::side_panel,
+                    egui::vec2(304.0, 76.0),
+                )
+            };
+            for _ in 0..40 {
+                frame(&mut app, vec![]);
+            }
+            let rows = frame(&mut app, vec![]);
+            let rect = sidebar_text(&rows, &text);
+            assert!(
+                rect.top() >= 30.0 && rect.bottom() <= 76.0,
+                "{text} {rect:?}"
+            );
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(rect.center(), egui::PointerButton::Primary),
+            );
+            assert!(matches!(app.actions.as_slice(), [Action::Seek(at)] if *at == time));
+            for size in [
+                egui::vec2(440.0, 620.0),
+                egui::vec2(304.0, 210.0),
+                egui::vec2(304.0, 76.0),
+            ] {
+                for _ in 0..36 {
+                    view_frame_sized(&ctx, &mut app, vec![], crate::ui::lyrics::side_panel, size);
+                }
+                let rows =
+                    view_frame_sized(&ctx, &mut app, vec![], crate::ui::lyrics::side_panel, size);
+                let rect = sidebar_text(&rows, &text);
+                assert!(
+                    rect.top() >= 30.0 && rect.bottom() <= size.y,
+                    "resize: {size:?} {rect:?}"
+                );
+            }
+            let rows = frame(&mut app, vec![]);
+            let rect = sidebar_text(&rows, &text);
+            assert!(
+                rect.top() >= 30.0 && rect.bottom() <= 76.0,
+                "resize: {text} {rect:?}"
+            );
+            frame(
+                &mut app,
+                vec![
+                    egui::Event::PointerMoved(rect.center()),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0.0, -12.0),
+                        modifiers: egui::Modifiers::NONE,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    },
+                ],
+            );
+            assert!(!app.lyrics_following);
+            for _ in 0..20 {
+                frame(&mut app, vec![]);
+            }
+            let rows = frame(&mut app, vec![]);
+            let button = crate::i18n::pgettext(locale, "lyrics", "Follow");
+            let pos = sidebar_text(&rows, &button);
+            assert!(pos.left() >= 0.0 && pos.right() < 304.0, "{pos:?}");
+            frame(
+                &mut app,
+                pointer_click(pos.center(), egui::PointerButton::Primary),
+            );
+            assert!(app.lyrics_following);
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn short_panel_now_playing_keeps_the_title_and_cover_action_visible() {
+        let (ctx, mut app) = accessible_app("short-now");
+        app.backend.set_offline(true);
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        let now = app.now_playing().unwrap();
+        let frame = |app: &mut App, events| {
+            view_frame_sized(
+                &ctx,
+                app,
+                events,
+                crate::ui::now_playing::side_panel,
+                egui::vec2(304.0, 76.0),
+            )
+        };
+        for _ in 0..20 {
+            frame(&mut app, vec![]);
+        }
+        let rows = frame(&mut app, vec![]);
+        let title = sidebar_text(&rows, &now.title);
+        assert!(title.top() >= 30.0 && title.bottom() <= 76.0, "{title:?}");
+        app.actions.clear();
+        frame(
+            &mut app,
+            pointer_click(egui::pos2(32.0, 52.0), egui::PointerButton::Primary),
+        );
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::Open(Page::Album(_))]
+        ));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn now_playing_buttons_and_artist_links_dispatch_only_their_own_action() {
         use crate::model::Action;
         use crate::ui::now_playing::side_panel;

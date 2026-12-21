@@ -38,7 +38,7 @@ pub fn side_panel(app: &mut App, ui: &mut egui::Ui) {
             bottom: 0,
         }));
     let response = panel.show(ui, |ui| {
-        let short = ui.available_height() < 152.0;
+        let short = ui.available_height() < super::COMPACT_PANEL_HEIGHT;
         Frame::new()
             .fill(palette.panel)
             .corner_radius(egui::CornerRadius::same(theme::RADIUS))
