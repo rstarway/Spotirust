@@ -1,5 +1,19 @@
 # Windows memory use
 
+## Listening history in development
+
+The Recent tab shares a track's metadata with its source entry. The play time and context still belong to each listen. Home and the queue reuse the same track when preparing a menu or a visible row. On Windows x64, the inline history entry shrank from 664 to 80 bytes. The separately allocated track still takes memory.
+
+A Windows release probe compared the code at `e2a7cf4` with the shared version. It kept the inputs alive during the merge. Up to 500 records came from the local list and the remainder from a synthetic remote list. Each had a distinct track ID, timestamp, artist, album and three cover URLs. The merged JSON was byte-identical across implementations at all three sizes. Each cell shows the median of six fresh processes per version after one warm-up pair, alternating the order.
+
+| Plays | Before merge, MiB | With merged view, MiB | Merge, ms | Prepare 20 playable items 1,000 times, ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 500 | 5.99 → 6.06 | 7.33 → 6.27 | 0.535 → 0.120 | 7.240 → 0.157 |
+| 2,000 | 9.16 → 9.34 | 14.37 → 9.93 | 1.549 → 0.268 | 6.591 → 0.157 |
+| 10,000 | 24.97 → 25.51 | 40.73 → 27.96 | 9.491 → 1.024 | 6.500 → 0.157 |
+
+The extra allocation for each track slightly increased the working set of the input alone. Sharing saved memory once the combined view existed. The row test only constructs and drops playable items. These numbers exclude the rest of the player, graphics, network requests and actual playback. The large cases test scaling and do not imply that Spotify returns that much history.
+
 ## Liked Songs tables in 0.2.0-alpha.8
 
 Playlist pages, table rows and the queue now share track and episode metadata. A row gets its own copy when a local-file flag or availability changes. Old playlist and Liked Songs files retain their JSON shape. The in-memory table row on Windows x64 shrank from 640 to 64 bytes, excluding the metadata it points to. The unfiltered table now reserves space for the actual number of rows.

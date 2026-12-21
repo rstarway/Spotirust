@@ -103,7 +103,7 @@ impl History {
         self.plays.insert(
             0,
             PlayHistory {
-                track,
+                track: track.into(),
                 played_at: Some(at.to_string()),
                 context: None,
             },
@@ -192,7 +192,7 @@ pub fn merged(local: &[PlayHistory], remote: &[PlayHistory]) -> Vec<PlayHistory>
     };
     // The plays made here that no report from Spotify has matched yet.
     let mut unmatched: HashMap<&str, Vec<i64>> = HashMap::new();
-    let mut out: Vec<(Option<i64>, PlayHistory)> = Vec::new();
+    let mut out = Vec::with_capacity(local.len() + remote.len());
     for play in local {
         let at = time(play);
         if let Some(at) = at {
@@ -246,7 +246,8 @@ mod tests {
             track: Track {
                 uri: uri.to_string(),
                 ..Track::default()
-            },
+            }
+            .into(),
             played_at: Some(at.to_string()),
             context: None,
         }
@@ -254,8 +255,36 @@ mod tests {
 
     fn song(uri: &str, at: &str, seconds: u32) -> PlayHistory {
         let mut heard = play(uri, at);
-        heard.track.duration_ms = seconds * 1000;
+        Arc::make_mut(&mut heard.track).duration_ms = seconds * 1000;
         heard
+    }
+
+    #[test]
+    fn merged_history_shares_metadata_and_keeps_each_play_independent() {
+        let local = [play("spotify:track:one", "2026-09-01T10:00:00Z")];
+        let remote = [play("spotify:track:two", "2026-09-01T09:00:00Z")];
+        let mut rows = merged(&local, &remote);
+        assert_eq!(rows.len(), 2);
+        for (row, source) in rows.iter().zip([&local[0], &remote[0]]) {
+            assert!(Arc::ptr_eq(&row.track, &source.track));
+            assert_eq!(row.played_at, source.played_at);
+        }
+        rows[0].played_at = None;
+        assert!(local[0].played_at.is_some());
+    }
+
+    #[test]
+    fn legacy_play_history_keeps_the_track_object_and_context() {
+        let input = r#"[{"track":{"uri":"spotify:track:one","name":"One","artists":[{"name":"Singer"}],"album":{"name":"Record"}},"played_at":"2026-09-01T10:00:00Z","context":{"uri":"spotify:playlist:test","type":"playlist"}}]"#;
+        let plays: Vec<PlayHistory> = serde_json::from_str(input).unwrap();
+        let saved = serde_json::to_value(&plays).unwrap();
+        assert_eq!(saved[0]["track"]["album"]["name"], "Record");
+        assert_eq!(saved[0]["track"]["artists"][0]["name"], "Singer");
+        assert_eq!(saved[0]["context"]["type"], "playlist");
+        assert_eq!(
+            serde_json::from_value::<Vec<PlayHistory>>(saved).unwrap(),
+            plays
+        );
     }
 
     /// A play counts after 30 seconds or halfway through a shorter track.

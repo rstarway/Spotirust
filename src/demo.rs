@@ -586,7 +586,7 @@ pub fn populate(app: &mut App) {
             .take(12)
             .enumerate()
             .map(|(index, track)| PlayHistory {
-                track: track.clone(),
+                track: track.clone().into(),
                 played_at: Some("2026-08-26T21:12:00Z".into()),
                 context: contexts.get(index).cloned().flatten().map(|uri| {
                     crate::api::models::Context {
@@ -605,7 +605,7 @@ pub fn populate(app: &mut App) {
         .take(24)
         .enumerate()
         .map(|(index, track)| PlayHistory {
-            track: track.clone(),
+            track: track.clone().into(),
             played_at: Some(demo_added_at(index, recents_now)),
             context: None,
         })

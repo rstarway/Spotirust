@@ -612,7 +612,7 @@ fn section_title(app: &App, section: HomeSection) -> std::borrow::Cow<'static, s
 }
 
 // Use the same card renderer and context menus for a shelf and its full grid.
-// Keep indices for history so only an open menu needs to copy a track.
+// Keep indices for history and borrow the track until a menu opens.
 enum SectionItems {
     MadeForYou,
     TopMixes,
@@ -836,7 +836,7 @@ fn recent_menu(ui: &mut fastframe_ui::MenuUi<'_>, app: &mut App, index: usize) {
         .get()
         .and_then(|rows| rows.get(index))
     {
-        let item = PlayableItem::from(row.track.clone());
+        let item = PlayableItem::Track(row.track.clone());
         widgets::item_menu(ui, app, &item, None, None);
     }
 }
@@ -1172,13 +1172,16 @@ mod tests {
     #[test]
     fn recent_cards_keep_the_first_occurrence_and_skip_missing_ids() {
         let mut history = vec![PlayHistory::default()];
-        history.extend((0..40).map(|index| PlayHistory {
-            track: Track {
-                id: Some((index / 2).to_string()),
-                name: index.to_string(),
+        history.extend((0..40).map(|index| {
+            PlayHistory {
+                track: Track {
+                    id: Some((index / 2).to_string()),
+                    name: index.to_string(),
+                    ..Default::default()
+                }
+                .into(),
                 ..Default::default()
-            },
-            ..Default::default()
+            }
         }));
         let cards = recent_indices(&history, 16);
         assert_eq!(recent_indices(&history, usize::MAX).len(), 20);

@@ -9931,8 +9931,7 @@ impl App {
                         self.note_recent_contexts(&page.items);
                     }
                     let items = result
-                        .as_ref()
-                        .map(|page| page.items.clone())
+                        .map(|page| page.items)
                         .map_err(|error| error.to_string());
                     let changed = items.is_ok();
                     self.home.refresh_failed |= !changed;
@@ -12345,13 +12344,12 @@ impl App {
     /// Notes every context in a page of play history, oldest first, so
     /// the newest ends up at the front of the sidebar's order.
     fn note_recent_contexts(&mut self, history: &[crate::api::models::PlayHistory]) {
-        let contexts: Vec<String> = history
+        for context in history
             .iter()
             .rev()
-            .filter_map(|play| play.context.as_ref().map(|context| context.uri.clone()))
-            .collect();
-        for context in contexts {
-            self.note_recent_context(&context);
+            .filter_map(|play| play.context.as_ref())
+        {
+            self.note_recent_context(&context.uri);
         }
     }
 
@@ -12433,16 +12431,20 @@ impl App {
                 }
             })
         });
-        let mut seen: std::collections::HashSet<(String, Option<String>)> = self
-            .recents
+        // Borrow keys from both pages so scrolling back does not copy
+        // every previously loaded URI and timestamp on each request.
+        let mut seen = HashSet::with_capacity(self.recents.items.len() + page.items.len());
+        seen.extend(
+            self.recents
+                .items
+                .iter()
+                .map(|play| (play.track.uri.as_str(), play.played_at.as_deref())),
+        );
+        let fresh: Vec<_> = page
             .items
             .iter()
-            .map(|play| (play.track.uri.clone(), play.played_at.clone()))
-            .collect();
-        let fresh: Vec<crate::api::models::PlayHistory> = page
-            .items
-            .into_iter()
-            .filter(|play| seen.insert((play.track.uri.clone(), play.played_at.clone())))
+            .filter(|play| seen.insert((play.track.uri.as_str(), play.played_at.as_deref())))
+            .cloned()
             .collect();
         let uris: Vec<String> = fresh.iter().map(|play| play.track.uri.clone()).collect();
         self.recents.items.extend(fresh);
@@ -21957,7 +21959,7 @@ pub(crate) mod tests {
 
     fn played(uri: &str) -> crate::api::models::PlayHistory {
         crate::api::models::PlayHistory {
-            track: song(uri),
+            track: song(uri).into(),
             played_at: None,
             context: None,
         }
@@ -31026,7 +31028,8 @@ pub(crate) mod tests {
             track: crate::api::models::Track {
                 uri: uri.to_string(),
                 ..Default::default()
-            },
+            }
+            .into(),
             played_at: Some(at.to_string()),
             context: None,
         }
@@ -31081,6 +31084,7 @@ pub(crate) mod tests {
             history(
                 vec![
                     play("spotify:track:b", "2026-09-01T09:00:00Z"),
+                    play("spotify:track:c", "2026-09-01T08:00:00Z"),
                     play("spotify:track:c", "2026-09-01T08:00:00Z"),
                 ],
                 Some("cursor-2"),
@@ -39619,7 +39623,8 @@ pub(crate) mod tests {
                     }],
                     duration_ms: 200_000,
                     ..Default::default()
-                },
+                }
+                .into(),
                 played_at: Some(format!("2026-09-01T1{}:00:00Z", 5 - index)),
                 context: None,
             })

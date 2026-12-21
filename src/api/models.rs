@@ -819,7 +819,9 @@ pub struct FollowedArtists {
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct PlayHistory {
-    pub track: Track,
+    // Merging histories and drawing a visible row should only copy the
+    // reference. Separate listens still have separate times and contexts.
+    pub track: std::sync::Arc<Track>,
     #[serde(default)]
     pub played_at: Option<String>,
     #[serde(default)]
