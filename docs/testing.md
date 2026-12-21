@@ -261,8 +261,10 @@ On a signed-in account compare the first ten popular releases to Spotify Desktop
 
 At a 760 × 520 window size and 250% app zoom, the content area has at most 304 × 208 logical points. Press Ctrl+B, scroll past the library filters and open a playlist. Check that the selected page appears. Open Queue, Friends, Lyrics and Now Playing one at a time. Each panel should use the page width when it cannot fit beside the page. In a very short window, check that the track, transport and remote-device warning stay visible. Escape should dismiss the panel and restore the seek and volume controls. Focus Search and check that results are visible. Restore the original zoom and verify that the desktop panel widths and library preference are unchanged.
 
+With Search focused at the same zoom, press Ctrl+B. Focus should move to the library toggle. Escape should return to Search without changing the query. Repeat with Ctrl+Shift+Q and check that focus moves to the selected Queue or Recent tab. Shrink the window until the tabs scroll with the songs, then enlarge it. Press Enter to activate the focused tab. Check both the side panel and the queue beside full-screen lyrics.
+
 ```powershell
-cargo test --locked --no-default-features --features demo-memory --lib -- compact_panels panel_minimum short_library_scroll short_window
+cargo test --locked --no-default-features --features demo-memory --lib -- compact_panel panel_minimum short_library_scroll short_window queue_header_keeps_keyboard_focus
 ```
 
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.

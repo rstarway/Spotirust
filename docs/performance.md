@@ -316,6 +316,19 @@ On 14 December 2026 we tested the [Windows executable](https://github.com/rstarw
 
 Private commit includes memory that may be on disk. Each CPU sample spans five seconds after a two-second settling period. The [first-run test](testing.md#packaged-first-run) uses a temporary portable profile for each copy and skips shell registration. The results describe a signed-out window under automation. They do not predict memory use during playback or establish long-term stability.
 
+### Sign-in window during monitor changes
+
+On 21 December 2026 the [Windows display probe](testing.md#packaged-window-measurements) exercised the archived alpha.9 executable and a newer release build on a private desktop. Both builds used locked dependencies with default features disabled. Each run started with an empty Russian profile. The window moved from 1250 × 800 on the first display to 1068 × 800 on the second and back. Both displays reported 96 DPI.
+
+| Run | Source | Private resident MiB at each stop | Total working set MiB at each stop | UI work p95 | Interval between consecutive input frames p95 |
+| --- | --- | --- | --- | ---: | ---: |
+| 1 | [506c450](https://github.com/rstarway/Spotirust/commit/506c450bc526d6e97537e6e2e5e0f8c5aab405fc) | 71.45, 71.06, 71.64 | 156.35, 155.96, 156.54 | 139 µs | 4.85 ms |
+| 2 | [f6191fd](https://github.com/rstarway/Spotirust/commit/f6191fdb1229e659ceba2d9ff58c36e4e90e212f) | 71.20, 71.79, 71.87 | 156.07, 156.66, 156.74 | 143 µs | 4.06 ms |
+| 3 | f6191fd | 71.26, 71.58, 70.82 | 156.11, 156.43, 155.67 | 139 µs | 4.41 ms |
+| 4 | 506c450 | 71.58, 71.87, 70.98 | 156.48, 156.77, 155.88 | 134 µs | 4.09 ms |
+
+The median private resident values differed by less than 0.1 MiB across six samples per build. The ranges overlap. The probe posts mouse moves to the test window and times UI processing before presentation. These runs cannot establish a change in physical input latency, memory during playback or behavior across different display scales.
+
 ## Large collections
 
 On Windows x64, hiding one track used to copy every loaded row in the playlist. Each row occupied 640 bytes before counting heap allocations for titles, artists and artwork URLs. For 10,000 loaded rows, the duplicate vector alone cost at least 6.10 MiB. The UI now checks visibility in the current playlist when preparing playback and drawing rows. A track stays available in other playlists.

@@ -13847,6 +13847,141 @@ mod tests {
     }
 
     #[test]
+    fn queue_header_keeps_keyboard_focus_when_it_starts_scrolling() {
+        use crate::i18n::{Locale, gettext};
+        use egui::accesskit::Action as Access;
+        for locale in [Locale::English, Locale::Russian] {
+            for fullscreen in [false, true] {
+                let (ctx, mut app) = accessible_app("queue-header-focus");
+                app.backend.set_offline(true);
+                app.locale = locale;
+                let frame = |app: &mut App, height, events| {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(
+                                egui::Pos2::ZERO,
+                                egui::vec2(304.0, height),
+                            )),
+                            events,
+                            ..Default::default()
+                        },
+                        |ui| {
+                            if fullscreen {
+                                crate::ui::queue::fullscreen_column(app, ui);
+                            } else {
+                                crate::ui::queue::side_panel(app, ui);
+                            }
+                        },
+                    );
+                    out.textures_delta.clear();
+                    out.platform_output.accesskit_update.unwrap()
+                };
+                let header = |tree: &egui::accesskit::TreeUpdate| {
+                    ["Queue", "Recent", "Close", "Save as a playlist"].map(|text| {
+                        let label = gettext(locale, text);
+                        tree.nodes
+                            .iter()
+                            .find(|(_, n)| n.label() == Some(label.as_ref()))
+                            .unwrap_or_else(|| panic!("missing {text} in {locale:?}"))
+                            .0
+                    })
+                };
+                frame(&mut app, 500.0, vec![]);
+                let ids = header(&frame(&mut app, 500.0, vec![]));
+                let focused = frame(
+                    &mut app,
+                    500.0,
+                    vec![accessible_action(ids[1], Access::Focus, None)],
+                );
+                assert_eq!(focused.focus, ids[1]);
+                for height in [104.0, 76.0, 300.0, 90.0] {
+                    let tree = frame(&mut app, height, vec![]);
+                    assert_eq!(
+                        header(&tree),
+                        ids,
+                        "header moved at {height} fullscreen={fullscreen}"
+                    );
+                    assert_eq!(tree.focus, ids[1]);
+                }
+                app.actions.clear();
+                frame(
+                    &mut app,
+                    90.0,
+                    vec![keyboard(egui::Key::Enter, egui::Modifiers::NONE)],
+                );
+                assert!(
+                    app.actions
+                        .iter()
+                        .any(|a| matches!(a, Action::SetQueueTab(QueueTab::Recents)))
+                );
+                app.backend.shutdown();
+            }
+        }
+    }
+
+    #[test]
+    fn compact_panel_shortcuts_leave_global_search() {
+        use egui::{Key, Modifiers};
+        let command = Modifiers::COMMAND;
+        let queue = if cfg!(target_os = "macos") {
+            (Key::U, command)
+        } else {
+            (Key::Q, command | Modifiers::SHIFT)
+        };
+        for ((key, mods), tab, label) in [
+            ((Key::B, command), QueueTab::Queue, "Collapse Your Library"),
+            (queue, QueueTab::Queue, "Queue"),
+            (queue, QueueTab::Recents, "Recent"),
+        ] {
+            let (ctx, mut app) = accessible_app("compact-panel-focus");
+            app.backend.set_offline(true);
+            app.locale = crate::i18n::Locale::English;
+            app.queue_tab = tab;
+            app.show_queue_panel = false;
+            app.now_playing_open = Some(false);
+            let frame = |app: &mut App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(304.0, 208.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| app.frame_ui(ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            frame(&mut app, vec![keyboard(Key::F, command)]);
+            frame(&mut app, vec![]);
+            let search = egui::Id::unique("global-search");
+            assert!(ctx.memory(|m| m.has_focus(search)));
+            frame(&mut app, vec![keyboard(key, mods)]);
+            let tree = frame(&mut app, vec![]);
+            let name = tree
+                .nodes
+                .iter()
+                .find(|(id, _)| *id == tree.focus)
+                .and_then(|(_, n)| n.label());
+            assert_eq!(name, Some(label), "focus after {key:?}");
+            assert!(crate::ui::page_obscured(&app, &ctx));
+            assert!(
+                !ctx.memory(|m| m.has_focus(search)),
+                "search kept focus after {key:?}"
+            );
+            let query = app.search.query.clone();
+            frame(&mut app, vec![egui::Event::Text("x".into())]);
+            assert_eq!(app.search.query, query);
+            frame(&mut app, vec![keyboard(Key::Escape, Modifiers::NONE)]);
+            assert!(!crate::ui::page_obscured(&app, &ctx));
+            assert!(matches!(app.page(), Page::Search));
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn queue_tabs_fit_beside_save_and_close_at_minimum_width() {
         use crate::i18n::{Locale, gettext};
         let (ctx, mut app) = accessible_app("queue-tabs-fit");

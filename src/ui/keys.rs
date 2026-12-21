@@ -193,6 +193,19 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
     }
     // Resolve the "open current artist/album" placeholders.
     for action in actions {
+        // A compact panel replaces the page. Typing into the previous
+        // search field would immediately take the user back to Search.
+        if app.dialog.is_none() && app.lyrics_fullscreen.is_none() {
+            match &action {
+                Action::ToggleSidebar if !app.compact_library && !super::library_fits(app, ctx) => {
+                    ctx.memory_mut(|m| m.request_focus(egui::Id::unique("library-rail-toggle")));
+                }
+                Action::ToggleQueuePanel if !app.show_queue_panel && super::right_only(ctx) => {
+                    super::queue::focus_selected_tab(ctx);
+                }
+                _ => {}
+            }
+        }
         match action {
             Action::OpenUri(kind) if kind == "artist" => {
                 if let Some(id) = app

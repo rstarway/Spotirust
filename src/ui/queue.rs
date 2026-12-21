@@ -148,11 +148,23 @@ pub fn fullscreen_column(app: &mut App, ui: &mut egui::Ui) {
     column(app, ui, "queue-fullscreen-scroll");
 }
 
+pub(super) fn focus_selected_tab(ctx: &egui::Context) {
+    ctx.memory_mut(|m| m.stop_text_input());
+    // A second navigation in the same pass can supersede the shortcut.
+    let next = ctx.cumulative_pass_nr() + 1;
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("focus-queue-tab"), next));
+}
+
 /// Both queue columns reserve room for actions before sizing the tabs.
 fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
     // When a fixed header would leave less than a track, let the tabs
     // scroll with the songs. One scroll area owns the wheel in both modes.
     let scroll_tabs = ui.available_height() < 112.0;
+    // Moving the header into the scroll area must preserve keyboard focus.
+    let tabs = |app: &mut App, ui: &mut egui::Ui| {
+        let header = egui::Id::unique("queue-header").with(scroll_id);
+        ui.scope_builder(UiBuilder::new().scope_id(header), |ui| draw_tabs(app, ui));
+    };
     if !scroll_tabs {
         tabs(app, ui);
         ui.add_space(8.0);
@@ -182,7 +194,9 @@ fn column(app: &mut App, ui: &mut egui::Ui, scroll_id: &str) {
     );
 }
 
-fn tabs(app: &mut App, ui: &mut egui::Ui) {
+fn draw_tabs(app: &mut App, ui: &mut egui::Ui) {
+    let focus = ui.data_mut(|d| d.remove_temp::<u64>(egui::Id::unique("focus-queue-tab")))
+        == Some(ui.ctx().cumulative_pass_nr());
     let palette = app.palette;
     let tab = app.queue_tab;
     let offer_save = tab == QueueTab::Queue && app.can_save_queue();
@@ -207,8 +221,13 @@ fn tabs(app: &mut App, ui: &mut egui::Ui) {
                 for (value, label) in [(QueueTab::Queue, &queue), (QueueTab::Recents, &recent)] {
                     let button = theme::soft_button_widget(None, label, value == tab).size(size);
                     let response = ui.add(button);
-                    if response.clicked() {
+                    if focus && value == tab {
+                        response.request_focus();
+                    }
+                    if response.clicked() || response.gained_focus() {
                         response.scroll_to_me(None);
+                    }
+                    if response.clicked() {
                         picked = Some(value);
                     }
                 }
