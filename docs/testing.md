@@ -172,6 +172,14 @@ For a live test, use two test accounts in a disposable Windows profile. Record a
 
 ## Packaged first run
 
+Run the link and sign-in regressions before packaging.
+
+```powershell
+cargo test --locked --no-default-features --lib -- pending_heading_shows pending_login_link_is_private a_pending_share_does_not session_loss_drops
+```
+
+The layout test opens nine destinations in each bundled language at 760 × 520 logical points. It checks the bottom edge of **Ignore link** and scans accessibility labels and values for private test strings. During browser sign-in it opens help, invokes **Copy**, closes help and dismisses the pending link. The only clipboard command must contain the redirect URI. Session tests cover a delayed short-link response and a track lookup interrupted by sign-out. Repeat with a real browser and two accounts before tagging.
+
 Install the setup test prerequisites above and `pywin32`. Test only a trusted local build. The check runs the installer in payload verification mode and launches the player from the selected directory and ZIP. Use the same checkout that produced the candidate.
 
 ```powershell

@@ -169,7 +169,9 @@ Some browsers or site security settings can block bookmark scripts. In that case
 
 Click the shared link in Discord. If Windows receives a `spotify:` link, it opens your chosen player directly. Spotirust brings its existing window to the front, including from the tray, or starts if it was closed. Opening a link leaves playback and the current device alone.
 
-If you're signed out, Spotirust keeps the latest link in memory while you sign in. Canceling the browser step lets you retry without finding the link again. Select **Ignore link** on the sign-in screen to continue without opening it. Quitting Spotirust also clears the link.
+If you're signed out, Spotirust keeps the latest link in memory while you sign in. The prompt can name the type of page, such as a playlist or profile. It hides the account ID, share code and search terms. Canceling the browser step lets you retry without finding the link again. Select **Ignore link** to continue signing in without opening it. Quitting Spotirust also clears the link.
+
+If a session ends or you switch accounts while Spotirust is looking up a link, the next account won't open that link automatically. Open the link again after signing in if you still want it.
 
 Most shared links start with `https://open.spotify.com/` and open in your browser first. On a playlist page, look for **Open in desktop app** in the **…** menu beside the play button. The browser may ask for confirmation. [Windows requires the website owner to authorize a domain-specific association](https://learn.microsoft.com/en-us/windows/apps/develop/launch/web-to-app-linking).
 
