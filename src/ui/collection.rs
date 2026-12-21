@@ -338,8 +338,9 @@ pub(super) fn hero(app: &mut App, ui: &mut egui::Ui, hero: Hero<'_>) {
     ui.add_space(20.0);
 }
 
-/// A description on one line, its links clickable as in Spotify: a Spotify
-/// link opens here, a web link in the browser.
+/// Keep the hero one line tall. A clipped description opens the full text.
+/// Bidirectional links use the same dialog because visual order can split a
+/// single logical link into several disjoint runs.
 fn hero_description(app: &mut App, ui: &mut egui::Ui, palette: &Palette, html: &str) {
     let (text, links) = util::html_links(html);
     let links: Vec<_> = links
@@ -347,64 +348,100 @@ fn hero_description(app: &mut App, ui: &mut egui::Ui, palette: &Palette, html: &
         .filter_map(|(range, href)| Some((range, link_action(&href)?)))
         .collect();
     let font = theme::regular(13.5);
-    if links.is_empty() || fastframe_ui::bidi::has_rtl(&text) {
-        theme::text(ui, text, font, palette.secondary);
-        return;
-    }
-    let mut job = egui::text::LayoutJob::default();
-    let mut at = 0;
-    for (range, _) in &links {
-        let plain = egui::TextFormat::simple(font.clone(), palette.secondary);
-        job.append(&text[at..range.start], 0.0, plain);
-        let link = egui::TextFormat::simple(font.clone(), palette.text);
-        job.append(&text[range.clone()], 0.0, link);
-        at = range.end;
-    }
-    job.append(
-        &text[at..],
-        0.0,
-        egui::TextFormat::simple(font, palette.secondary),
-    );
-    job.wrap = egui::text::TextWrapping::truncate_at_width(ui.available_width());
-    let galley = ui.painter().layout_job(job);
-    let response = ui.add(
+    let rtl = fastframe_ui::bidi::has_rtl(&text);
+    let width = ui.available_width();
+    let galley = if rtl || links.is_empty() {
+        crate::bidi::layout(
+            ui.painter(),
+            &text,
+            font,
+            palette.secondary,
+            width,
+            1,
+            Some(crate::bidi::ELLIPSIS),
+        )
+    } else {
+        let mut job = egui::text::LayoutJob::default();
+        let mut at = 0;
+        for (range, _) in &links {
+            let plain = egui::TextFormat::simple(font.clone(), palette.secondary);
+            job.append(&text[at..range.start], 0.0, plain);
+            let link = egui::TextFormat::simple(font.clone(), palette.text);
+            job.append(&text[range.clone()], 0.0, link);
+            at = range.end;
+        }
+        job.append(
+            &text[at..],
+            0.0,
+            egui::TextFormat::simple(font, palette.secondary),
+        );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(width);
+        ui.painter().layout_job(job)
+    };
+    let expand = galley.elided || galley.text() != text || (rtl && !links.is_empty());
+    let label = ui.add(
         egui::Label::new(galley.clone())
             .selectable(false)
-            .sense(Sense::click()),
+            .sense(Sense::hover()),
     );
-    let Some(pointer) = response.hover_pos() else {
-        return;
-    };
-    // The character under the pointer, not the nearest gap between two.
-    let origin = response.rect.left_top();
-    let cursor = galley.cursor_from_pos(pointer - origin);
-    let mut index = cursor.index.0;
-    if index > 0 && pointer.x < origin.x + galley.pos_from_cursor(cursor).min.x {
-        index -= 1;
+    let id = label.id.with(html);
+    if expand {
+        let more = ui
+            .interact(label.rect, id, Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(gettext(app.locale, "Show all"));
+        more.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), &text));
+        theme::focus_ring(ui, &more);
+        if more.clicked() {
+            app.actions
+                .push(Action::ShowDialog(Dialog::PlaylistDescription(html.into())));
+        }
     }
-    let Some((byte, _)) = text.char_indices().nth(index) else {
+    if rtl || links.is_empty() {
+        return;
+    }
+    let Some(row) = galley.rows.first() else {
         return;
     };
-    let Some((range, action)) = links.iter().find(|(range, _)| range.contains(&byte)) else {
-        return;
-    };
-    let edge = |byte: usize| {
-        let cursor = egui::text::CCursor::new(text[..byte].chars().count());
-        origin.x + galley.pos_from_cursor(cursor).min.x
-    };
-    ui.painter().hline(
-        edge(range.start)..=edge(range.end),
-        response.rect.bottom() - 1.0,
-        egui::Stroke::new(1.0, palette.text),
-    );
-    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    if response.clicked() {
-        app.actions.push(action.clone());
+    // Only the visible glyphs belong to links. The truncation mark opens
+    // the description even when it replaces part of an anchor.
+    let visible = row.glyphs.len().saturating_sub(usize::from(galley.elided));
+    let mut glyphs = row.glyphs[..visible].iter().peekable();
+    for (range, action) in links {
+        let mut rect = Rect::NOTHING;
+        while let Some(glyph) = glyphs.next_if(|g| (g.cluster as usize) < range.end) {
+            if glyph.cluster as usize >= range.start {
+                rect |= glyph.logical_rect();
+            }
+        }
+        if !rect.is_positive() {
+            continue;
+        }
+        let rect = rect
+            .translate(label.rect.min.to_vec2() + row.pos.to_vec2())
+            .intersect(label.rect);
+        let response = ui
+            .interact(rect, id.with(range.start), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &text[range.clone()])
+        });
+        theme::focus_ring(ui, &response);
+        if response.hovered() {
+            ui.painter().hline(
+                rect.x_range(),
+                label.rect.bottom() - 1.0,
+                egui::Stroke::new(1.0, palette.text),
+            );
+        }
+        if response.clicked() {
+            app.actions.push(action);
+        }
     }
 }
 
 /// What clicking a description's link does, if it goes anywhere.
-fn link_action(href: &str) -> Option<Action> {
+pub(super) fn link_action(href: &str) -> Option<Action> {
     if let Some(uri) = crate::link::navigation_target(href) {
         return Some(Action::OpenLink(uri));
     }
@@ -4640,6 +4677,207 @@ mod tests {
                 2,
                 "{date}: {shown:?}"
             );
+        }
+    }
+
+    fn activate_description(
+        html: &str,
+        width: f32,
+        role: egui::accesskit::Role,
+        name: &str,
+    ) -> Vec<Action> {
+        let mut app = test_app();
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        theme::install(&ctx);
+        let mut draw = |events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(width);
+                    let palette = app.palette;
+                    hero_description(&mut app, ui, &palette, html);
+                },
+            );
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let tree = draw(vec![]);
+        let node = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == role && n.label() == Some(name))
+            .unwrap_or_else(|| panic!("missing {role:?} {name}"))
+            .0;
+        draw(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: node,
+                data: None,
+            },
+        )]);
+        app.backend.shutdown();
+        std::mem::take(&mut app.actions)
+    }
+
+    #[test]
+    fn playlist_description_links_can_be_activated_without_a_pointer() {
+        let html = "Привет, <a href=spotify:playlist:pl1>Chill</a> &amp; <a href=https://example.com/>more</a>";
+        let link = egui::accesskit::Role::Link;
+        assert!(
+            matches!(activate_description(html, 400.0, link, "Chill").as_slice(), [Action::OpenLink(uri)] if uri=="spotify:playlist:pl1")
+        );
+        assert!(
+            matches!(activate_description(html, 400.0, link, "more").as_slice(), [Action::OpenUrl(url)] if url=="https://example.com/")
+        );
+    }
+
+    #[test]
+    fn playlist_description_opens_full_text_when_clipped_or_bidirectional() {
+        for (html, width) in [
+            ("Listen &amp; discover more favourite songs", 90.0),
+            (
+                "<a href=spotify:playlist:pl1>Long link covering the cut</a>",
+                72.0,
+            ),
+            ("قائمة <a href=spotify:playlist:pl1>Chill</a>", 420.0),
+        ] {
+            let text = util::html_links(html).0;
+            assert!(matches!(
+                activate_description(html, width, egui::accesskit::Role::Button, &text).as_slice(),
+                [Action::ShowDialog(_)]
+            ));
+        }
+    }
+
+    #[test]
+    fn playlist_description_separates_a_visible_link_from_its_ellipsis() {
+        let mut app = test_app();
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let html = "<a href=spotify:playlist:pl1>Long link covering the cut</a>";
+        let mut draw = |events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.set_width(90.0);
+                    let palette = app.palette;
+                    hero_description(&mut app, ui, &palette, html);
+                },
+            );
+            out.textures_delta.clear();
+            (out.shapes, std::mem::take(&mut app.actions))
+        };
+        let (shapes, _) = draw(vec![]);
+        let label = shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.elided => Some(t),
+                _ => None,
+            })
+            .unwrap();
+        let row = &label.galley.rows[0];
+        let last = row.glyphs.last().unwrap();
+        assert_eq!(last.chr, crate::bidi::ELLIPSIS);
+        let mut click = |ch: &egui::epaint::text::Glyph| {
+            let pos = label.pos + row.pos.to_vec2() + ch.logical_rect().center().to_vec2();
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            draw(vec![egui::Event::PointerMoved(pos), button(true)]);
+            draw(vec![button(false)]).1
+        };
+        assert!(matches!(
+            click(&row.glyphs[1]).as_slice(),
+            [Action::OpenLink(_)]
+        ));
+        assert!(matches!(
+            click(last).as_slice(),
+            [Action::ShowDialog(Dialog::PlaylistDescription(_))]
+        ));
+    }
+
+    #[test]
+    fn playlist_description_dialog_keeps_links_and_done_inside_a_small_window() {
+        use egui::accesskit::{Action as Access, Role};
+        for long in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            theme::install(&ctx);
+            let mut app = test_app();
+            app.locale = Locale::English;
+            let html = format!(
+                "{}<a href=spotify:playlist:pl1>Chill</a> <a href=file:///demo>Ignore</a>",
+                "أغنية ".repeat(if long { 140 } else { 1 })
+            );
+            app.dialog = Some(Dialog::PlaylistDescription(html.into()));
+            let size = vec2(304.0, 208.0);
+            let draw = |app: &mut App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        crate::ui::dialogs::show(app, ui.ctx());
+                    },
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            for _ in 0..3 {
+                draw(&mut app, vec![]);
+            }
+            let tree = draw(&mut app, vec![]);
+            let dialog = app.dialog_rect.unwrap();
+            assert!(
+                dialog.left() >= 0.0
+                    && dialog.top() >= 0.0
+                    && dialog.right() <= size.x
+                    && dialog.bottom() <= size.y,
+                "{dialog:?}"
+            );
+            let node = |role, name: &str| {
+                tree.nodes
+                    .iter()
+                    .find(|(_, n)| n.role() == role && n.label() == Some(name))
+            };
+            assert!(node(Role::Link, "Ignore").is_none());
+            let done = node(Role::Button, "Done").unwrap().1.bounds().unwrap();
+            assert!(
+                done.y1 <= size.y as f64 && done.x1 <= size.x as f64,
+                "{done:?}"
+            );
+            if !long {
+                let target_node = node(Role::Link, "Chill").unwrap().0;
+                draw(
+                    &mut app,
+                    vec![egui::Event::AccessKitActionRequest(
+                        egui::accesskit::ActionRequest {
+                            action: Access::Click,
+                            target_tree: egui::accesskit::TreeId::ROOT,
+                            target_node,
+                            data: None,
+                        },
+                    )],
+                );
+                assert!(
+                    matches!(app.actions.as_slice(),[Action::CloseDialog,Action::OpenLink(uri)] if uri=="spotify:playlist:pl1"),
+                    "{:?}",
+                    app.actions
+                );
+            }
         }
     }
 

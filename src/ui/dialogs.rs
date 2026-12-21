@@ -21,13 +21,18 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     // click-outside closing, and focus kept inside.
     let mut open = true;
     let done = std::cell::Cell::new(false);
+    let width = if matches!(dialog, Dialog::PlaylistDescription(_)) {
+        (ctx.content_rect().width() - 72.0).clamp(1.0, 420.0)
+    } else {
+        420.0
+    };
     let mut builder = fastframe_ui::Dialog::new("dialog")
-        .width(420.0 + 48.0)
+        .width(width + 48.0)
         .padding(24.0)
         .close_button(false)
         .centered()
         .entrance(fastframe_ui::DialogEntrance::Fade);
-    if matches!(dialog, Dialog::Shortcuts) {
+    if matches!(dialog, Dialog::Shortcuts | Dialog::PlaylistDescription(_)) {
         // The shortcuts list is longer than a short window is tall. Done
         // sits in the dialog's footer, which stays in view while the list
         // scrolls above it.
@@ -40,8 +45,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         });
     }
     let response = builder.show(ctx, &mut open, |ui| {
-            ui.set_width(420.0);
+            ui.set_width(width);
             match dialog {
+                Dialog::PlaylistDescription(html) => playlist_description(app, ui, &html),
                 // Drawn by cover_art above.
                 Dialog::CoverArt { .. } => {}
                 Dialog::PersonalAppIntro => {
@@ -231,6 +237,46 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     if response.closed || !open || done.get() {
         app.actions.push(Action::CloseDialog);
     }
+}
+
+fn playlist_description(app: &mut App, ui: &mut egui::Ui, html: &str) {
+    let palette = app.palette;
+    theme::text(
+        ui,
+        gettext(app.locale, "Description"),
+        theme::bold(20.0),
+        palette.text,
+    );
+    ui.add_space(12.0);
+    let (text, links) = crate::util::html_links(html);
+    let room = (ui.clip_rect().bottom() - ui.cursor().top() - 1.0).max(32.0);
+    egui::ScrollArea::vertical()
+        .id_salt("playlist-description")
+        .max_height(room)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            let mut galley = ui.painter().layout(
+                text.clone(),
+                theme::regular(14.0),
+                palette.secondary,
+                ui.available_width(),
+            );
+            crate::bidi::reorder(&mut galley);
+            ui.add(egui::Label::new(galley).selectable(true));
+            for (range, href) in links {
+                let Some(action) = super::collection::link_action(&href) else {
+                    continue;
+                };
+                ui.add_space(6.0);
+                if theme::link(ui, &text[range], theme::semibold(14.0), palette.text)
+                    .on_hover_text(href)
+                    .clicked()
+                {
+                    app.actions.push(Action::CloseDialog);
+                    app.actions.push(action);
+                }
+            }
+        });
 }
 
 // Keep button rows content-sized when the shared modal area last held a taller dialog.

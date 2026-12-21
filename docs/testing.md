@@ -667,6 +667,14 @@ Use the Windows demo with `--demo-page playlist:pl1 --demo-show playlist-banner`
 3. At 1024 × 738, verify the square layout and the compact sort button with search active. Repeat with long translated labels, the light theme and a missing track.
 4. For performance comparisons, use the same warmed artwork directory and window size. The probe checks the visible page, loaded artwork, row cache, background release and renderer. A missing banner texture fails the banner comparison. The first demo song was added 30 seconds ago, so its label changes once a second during the first half minute.
 
+### Playlist descriptions
+
+Run `cargo test --locked --no-default-features --lib -- playlist_description a_link_in_the_description` for direct links, screen reader actions, clipped text and a small dialog.
+
+Start a demo with `--demo-page playlist:pl1 --demo-show playlist-banner,now-credits --demo-size 1240x800`. Open the truncated description and check that the full sentence is selectable. Press Escape and verify the playlist stays in place. Repeat in the light theme. On a wider page with the whole description visible, plain text should have no action.
+
+For a link crossing the cutoff, the visible letters open the destination and the ellipsis opens the description. Check Tab and Enter as well as a pointer. In a description with right-to-left text, use the full view to reach each link. Spotify links stay in the app, web links open in a browser and unsupported links remain plain text.
+
 ### Now Playing and episode rows
 
 Use a Windows demo build with `--demo-page artist:art0 --demo-show now-credits --demo-size 1500x960`. The paused fixture supplies five artists and synchronized sample lyrics. Try the source title, album link, track menu and cover viewer separately. Check the first and last artist links, follow states and the next lyric line. Repeat with `--demo-show now-credits,light` at 1520 × 1660.
