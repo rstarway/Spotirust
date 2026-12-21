@@ -3538,6 +3538,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "若缺少重定向 URI，请点击 Add。如有 Web API 选项，请选中它。仅在同意条款时点击 Save。然后点击下方按钮并返回已保存的应用。"
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "请粘贴应用网址或 Client ID。切勿粘贴 Client Secret。"
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "连接账号"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "选择 Create app。输入播放器的名称和描述。"
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "如有 Web API 选项，请选中它。仅在同意 Spotify 条款时点击 Save。"
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "请在 15 秒内打开 Chrome 或 Edge 中的控制面板标签页。"
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "填写表单"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "切换到 Chrome 或 Edge。只会填写空白字段。"
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "保存后获取 ID"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "在 Chrome 或 Edge 中打开已保存的应用。我们只会检查一次网址。"
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "已导入 ID。请在登录前核对。"
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "请检查各字段，必要时点击地址旁的 Add。"
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "无法识别页面。请手动填写表单或粘贴应用网址。"
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "无需扩展程序。点击后请返回 Chrome 或 Edge。"
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "连接 Spotify"
 

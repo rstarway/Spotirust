@@ -27,7 +27,7 @@ impl Card {
         } else if short_setup {
             // Leave room for the error explanation and the last setup step
             // in a minimum-height window, including the Windows helper.
-            Margin::same(24)
+            Margin::symmetric(16, 20)
         } else {
             Margin::same(36)
         };

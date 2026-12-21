@@ -13586,6 +13586,99 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn manual_setup_translates_the_secret_warning_and_helper_actions() {
+        use crate::i18n::{LOCALES, Locale, gettext};
+        use egui::accesskit::Role;
+        let mut clipped = Vec::new();
+        for &locale in LOCALES {
+            let (ctx, mut app, _) = blank_app("manual-language");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.auth = AuthStatus::SignedOut;
+            app.actions.clear();
+            ctx.data_mut(|d| {
+                d.insert_temp(egui::Id::unique("login-steps-open"), true);
+                d.insert_temp(egui::Id::unique("login-id-draft"), String::new());
+            });
+            let warning = gettext(
+                locale,
+                "Paste the app URL or Client ID. Never paste Client Secret.",
+            );
+            assert!(warning.contains("Client ID") && warning.contains("Client Secret"));
+            if locale != Locale::English {
+                assert_ne!(
+                    warning, "Paste the app URL or Client ID. Never paste Client Secret.",
+                    "{locale:?}"
+                );
+            }
+            for size in [egui::vec2(760.0, 520.0), egui::vec2(304.0, 208.0)] {
+                let mut draw = || {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| crate::ui::login::show(&mut app, ui, false),
+                    );
+                    out.textures_delta.clear();
+                    assert!(out.platform_output.commands.is_empty());
+                    out.platform_output.accesskit_update.unwrap()
+                };
+                draw();
+                let tree = draw();
+                assert!(
+                    tree.nodes
+                        .iter()
+                        .any(|(_, n)| [n.label(), n.value()].contains(&Some(warning.as_ref()))),
+                    "{locale:?} {size:?}"
+                );
+                if size.y == 520.0 {
+                    let bounds = tree
+                        .nodes
+                        .iter()
+                        .find(|(_, n)| {
+                            [n.label(), n.value()]
+                                .into_iter()
+                                .flatten()
+                                .any(|text| text.contains("Web API"))
+                        })
+                        .and_then(|(_, n)| n.bounds())
+                        .expect("Web API instruction");
+                    if bounds.y1 > 432.0 {
+                        clipped.push((locale, bounds.y1));
+                    }
+                }
+                for (action, role) in [
+                    ("Fill form", Role::Button),
+                    ("Get ID after saving", Role::Link),
+                ] {
+                    let label = gettext(locale, action);
+                    if locale != Locale::English {
+                        assert_ne!(action, label, "{locale:?}");
+                    }
+                    let id = accessible_node(&tree, &label, role);
+                    let bounds = tree
+                        .nodes
+                        .iter()
+                        .find(|(node_id, _)| *node_id == id)
+                        .unwrap()
+                        .1
+                        .bounds()
+                        .unwrap();
+                    assert!(
+                        bounds.x0 >= 0.0 && bounds.x1 <= f64::from(size.x),
+                        "{locale:?} {label} {bounds:?}"
+                    );
+                }
+            }
+            assert!(app.actions.is_empty());
+            app.backend.shutdown();
+        }
+        assert!(clipped.is_empty(), "Web API clipped: {clipped:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn translated_windows_login_retry_keeps_the_registration_until_reset() {
         use crate::auth::BrowserInterruption;
         use crate::backend::SignInProblem;

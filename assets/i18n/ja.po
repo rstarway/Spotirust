@@ -3652,6 +3652,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "リダイレクト URI がない場合は Add を押します。選択できる場合は Web API を選び、規約に同意する場合のみ Save を押します。次に下のボタンを押し、保存したアプリに戻ります。"
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "アプリの URL か Client ID を貼り付けます。Client Secret は貼り付け禁止です。"
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "アカウントを接続"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "Create app を選び、プレーヤーの名前と説明を入力します。"
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "選択できる場合は Web API を選びます。Spotify の規約に同意する場合のみ Save を押してください。"
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "15 秒以内に Chrome または Edge のダッシュボードのタブを開いてください。"
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "フォームを入力"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "Chrome または Edge に切り替えてください。空欄だけを入力します。"
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "保存後に ID を取得"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "Chrome または Edge で保存したアプリを開きます。アドレスを一度だけ確認します。"
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "ID を取得しました。ログイン前に確認してください。"
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "入力内容を確認し、必要ならアドレスの横にある Add を押します。"
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "ページを認識できません。手動でフォームを入力するか、アプリのアドレスを貼り付けてください。"
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "拡張機能は不要です。クリック後に Chrome または Edge に戻ってください。"
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify に接続"
 

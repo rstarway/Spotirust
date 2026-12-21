@@ -3647,6 +3647,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "Om omdirigerings-URI:n saknas klickar du på Add. Välj Web API om det finns. Klicka bara på Save om du godkänner villkoren. Klicka sedan nedan och gå tillbaka till den sparade appen."
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "Klistra in appens URL eller Client ID. Klistra aldrig in Client Secret."
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "Anslut ditt konto"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "Välj Create app. Ange ett namn och en beskrivning för spelaren."
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "Välj Web API om det finns. Klicka bara på Save om du godkänner Spotifys villkor."
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "Öppna kontrollpanelen i Chrome eller Edge inom 15 sekunder."
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "Fyll i formuläret"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "Byt till Chrome eller Edge. Bara tomma fält fylls i."
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "Hämta ID när du har sparat"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "Öppna den sparade appen i Chrome eller Edge. Vi kontrollerar adressen en gång."
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "ID importerat. Kontrollera det innan du loggar in."
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "Kontrollera fälten och klicka på Add bredvid adressen om det behövs."
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "Sidan känns inte igen. Fyll i formuläret eller klistra in appens adress manuellt."
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "Inget tillägg behövs. Gå tillbaka till Chrome eller Edge efter klicket."
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Anslut Spotify"
 

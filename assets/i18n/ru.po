@@ -3719,6 +3719,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "Если адрес возврата ещё не добавлен, нажми Add. Выбери Web API, если есть выбор. Нажми Save, только если согласен с условиями. Затем нажми кнопку ниже и вернись к сохранённому приложению."
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "Вставь адрес приложения или Client ID. Не вставляй Client Secret."
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "Подключение аккаунта"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "Нажми Create app. Укажи название и описание для своего плеера."
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "Выбери Web API, если есть выбор. Нажми Save, только если согласен с условиями Spotify."
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "В течение 15 секунд открой вкладку Dashboard в Chrome или Edge."
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "Заполнить форму"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "Переключись в Chrome или Edge. Заполняются только пустые поля."
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "Получить ID после сохранения"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "Переключись на страницу сохранённого приложения в Chrome или Edge. Проверим её адрес один раз."
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "ID получен. Проверь его перед входом."
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "Проверь поля и нажми Add рядом с адресом, если нужно."
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "Не удалось распознать страницу. Заполни форму или вставь адрес приложения вручную."
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "Расширение не нужно. После нажатия вернись в Chrome или Edge."
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Подключить Spotify"
 

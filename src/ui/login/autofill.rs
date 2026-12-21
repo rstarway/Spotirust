@@ -39,23 +39,27 @@ fn retry_mode(status: Option<Status>) -> Mode {
     }
 }
 
-pub(super) fn show(ui: &mut egui::Ui, palette: &crate::theme::Palette, ru: bool) {
+pub(super) fn show(
+    ui: &mut egui::Ui,
+    palette: &crate::theme::Palette,
+    locale: crate::i18n::Locale,
+) {
+    use crate::i18n::gettext;
     let ctx = ui.ctx().clone();
     let state = current(&ctx);
-    let local = |r, e| if ru { r } else { e };
     if matches!(state, Some(Status::Waiting(_) | Status::Importing(_))) {
         super::wrapped(
             ui,
-            local(
-                "Переключись на нужную страницу Dashboard в Chrome или Edge в течение 15 секунд.",
-                "Switch to the relevant Dashboard page in Chrome or Edge within 15 seconds.",
+            gettext(
+                locale,
+                "Open the dashboard tab in Chrome or Edge within 15 seconds.",
             ),
             crate::theme::regular(13.0),
             palette.text,
         );
         if crate::theme::link(
             ui,
-            local("Отмена", "Cancel"),
+            gettext(locale, "Cancel"),
             crate::theme::regular(13.0),
             palette.accent,
         )
@@ -66,18 +70,32 @@ pub(super) fn show(ui: &mut egui::Ui, palette: &crate::theme::Palette, ru: bool)
         }
         return;
     }
-    let fill_clicked =
-        crate::theme::pill_button(ui, palette, local("Заполнить форму", "Fill form"), false)
-            .on_hover_text(local(
-                "После нажатия переключись в Chrome или Edge. Заполняются только пустые поля.",
-                "Switch to Chrome or Edge after clicking. Only empty fields are filled.",
-            ))
-            .clicked();
+    let fill_clicked = crate::theme::pill_button(ui, palette, &gettext(locale, "Fill form"), false)
+        .on_hover_text(
+            gettext(
+                locale,
+                "Switch to Chrome or Edge. Only empty fields will be filled.",
+            )
+            .as_ref(),
+        )
+        .clicked();
     let empty = ctx
         .data(|d| d.get_temp::<String>(egui::Id::unique("login-id-draft")))
         .is_some_and(|s| s.is_empty());
-    let import_clicked = empty && crate::theme::link(ui, local("Получить ID после сохранения", "Get ID after saving"), crate::theme::regular(13.0), palette.accent)
-        .on_hover_text(local("Переключись на страницу созданного приложения в Chrome или Edge. Проверим её адрес один раз.", "Switch to the saved app in Chrome or Edge. We’ll check its address once."))
+    let import_clicked = empty
+        && crate::theme::link(
+            ui,
+            gettext(locale, "Get ID after saving"),
+            crate::theme::regular(13.0),
+            palette.accent,
+        )
+        .on_hover_text(
+            gettext(
+                locale,
+                "Switch to the saved app in Chrome or Edge. We’ll check its address once.",
+            )
+            .as_ref(),
+        )
         .clicked();
     if fill_clicked || import_clicked {
         launch(
@@ -90,20 +108,17 @@ pub(super) fn show(ui: &mut egui::Ui, palette: &crate::theme::Palette, ru: bool)
         );
     }
     let message = match state {
-        Some(Status::Imported) => local(
-            "ID получен. Проверь его и нажми «Войти через Spotify».",
-            "ID imported. Check it and choose Sign in with Spotify.",
-        ),
-        Some(Status::Done) => local(
-            "Проверь поля и нажми Add рядом с адресом, если нужно.",
+        Some(Status::Imported) => gettext(locale, "ID imported. Check it before signing in."),
+        Some(Status::Done) => gettext(
+            locale,
             "Check the fields and choose Add next to the address if needed.",
         ),
-        Some(Status::Manual) => local(
-            "Не удалось распознать страницу. Заполни форму или вставь адрес приложения вручную.",
+        Some(Status::Manual) => gettext(
+            locale,
             "Page not recognized. Fill the form or paste the app address manually.",
         ),
-        _ => local(
-            "Без расширения. После нажатия вернись в Chrome или Edge.",
+        _ => gettext(
+            locale,
             "No extension needed. Switch back to Chrome or Edge after clicking.",
         ),
     };
@@ -1110,6 +1125,65 @@ mod tests {
             assert!(app.actions.is_empty());
         }
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn rejected_registration_can_import_a_replacement_without_typing_first() {
+        use crate::backend::{AuthStatus, SignInProblem};
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+
+        for problem in [
+            SignInProblem::UnknownClient,
+            SignInProblem::MalformedClientId,
+            SignInProblem::SharedRetired,
+        ] {
+            let (ctx, mut app) = signed_out("rejected-registration");
+            app.locale = crate::i18n::Locale::English;
+            app.auth = AuthStatus::Refused(problem);
+            let draw = |app: &mut crate::app::App, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| super::super::show(app, ui, false),
+                );
+                out.textures_delta.clear();
+                assert!(out.platform_output.commands.is_empty());
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let find = |tree: &egui::accesskit::TreeUpdate, role, label: &str| {
+                tree.nodes
+                    .iter()
+                    .find(|(_, node)| node.role() == role && node.label() == Some(label))
+                    .map(|(id, _)| *id)
+            };
+            draw(&mut app, vec![]);
+            let empty = draw(&mut app, vec![]);
+            let import = find(&empty, Role::Link, "Get ID after saving")
+                .unwrap_or_else(|| panic!("missing import after {problem:?}"));
+            draw(
+                &mut app,
+                vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                    target_tree: TreeId::ROOT,
+                    target_node: import,
+                    action: Action::Click,
+                    data: None,
+                })],
+            );
+            let Some(Status::Waiting(start)) = current(&ctx) else {
+                panic!("expected a manual lookup");
+            };
+            let id = "0123456789abcdef0123456789abcdef";
+            finish(&ctx, start, Some(Outcome::Imported(id.into())));
+            let ready = draw(&mut app, vec![]);
+            assert!(find(&ready, Role::Button, "Sign in with Spotify").is_some());
+            assert!(find(&ready, Role::Link, "Get ID after saving").is_none());
+            assert!(app.actions.is_empty());
+            assert!(app.settings.web_client_id.is_none());
+            assert!(!guided(&ctx));
+            app.backend.shutdown();
+        }
     }
 
     #[test]

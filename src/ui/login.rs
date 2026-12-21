@@ -241,14 +241,16 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, connecting: bool) {
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(card.column, 0.0),
                                         Layout::top_down(Align::Min),
-                                        |ui| setup_steps(app, ui, card.column),
+                                        |ui| setup_steps(app, ui, card.column, card.columns),
                                     );
                                 });
                             } else {
                                 sign_in_column(app, ui, steps);
                                 if steps {
                                     ui.separator();
-                                    ui.vertical(|ui| setup_steps(app, ui, card.column));
+                                    ui.vertical(|ui| {
+                                        setup_steps(app, ui, card.column, card.columns)
+                                    });
                                 }
                             }
                         });
@@ -488,23 +490,10 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
             let (id, enter) = if steps {
                 wrapped(
                     ui,
-                    if short {
-                        if locale.tag().starts_with("ru") {
-                            "Вставь адрес приложения или Client ID. Client Secret не нужен."
-                        } else {
-                            "Paste the app URL or Client ID. Never paste Client Secret."
-                        }
-                    } else if !cfg!(windows) {
-                        if locale.tag().starts_with("ru") {
-                            "После сохранения скопируй адрес приложения или Client ID. Client Secret не нужен."
-                        } else {
-                            "After saving, copy the app’s Dashboard URL or Client ID. Never copy Client Secret."
-                        }
-                    } else if locale.tag().starts_with("ru") {
-                        "После Save получи ID через помощник или вставь адрес приложения. Client Secret не нужен."
-                    } else {
-                        "After saving, use the Windows helper or paste the app’s Dashboard URL. Never copy Client Secret."
-                    },
+                    gettext(
+                        locale,
+                        "Paste the app URL or Client ID. Never paste Client Secret.",
+                    ),
                     theme::regular(13.0),
                     palette.secondary,
                 );
@@ -716,10 +705,14 @@ fn client_id_field(app: &App, ui: &mut egui::Ui) -> (Option<String>, bool) {
         }
         ui.data_mut(|d| d.insert_temp(invalid, true));
     }
-    let mut client_id = ui
-        .data(|d| d.get_temp::<String>(draft))
-        .or_else(|| app.settings.web_client_id.clone())
-        .unwrap_or_default();
+    // A rejected registration opens this editor directly, without open_steps.
+    // The helper must see the same draft as the field even before the first edit.
+    let mut client_id = ui.data_mut(|d| {
+        d.get_temp_mut_or_insert_with(draft, || {
+            app.settings.web_client_id.clone().unwrap_or_default()
+        })
+        .clone()
+    });
     let response = Frame::new()
         .fill(palette.surface)
         .corner_radius(CornerRadius::same(8))
@@ -803,27 +796,26 @@ pub(super) fn step(
     ui.add_space(4.0);
 }
 
-/// How to create the app Spotifast signs in with, the same steps the
-/// guide gives (make-it-even-faster.md, Make a Spotify app).
-fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
+/// Manual registration instructions beside or below the sign-in form.
+fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32, columns: bool) {
     let palette = app.palette;
     let locale = app.locale;
     let ctx = ui.ctx().clone();
     ui.set_width(width);
-    ui.spacing_mut().item_spacing.y = if ui.ctx().content_rect().height() < 600.0 {
-        3.0
-    } else {
-        6.0
-    };
-    ui.add_space(4.0);
-    let ru = locale.tag().starts_with("ru");
-    let title = if ru {
-        "Подключение аккаунта"
-    } else {
-        "Connect your account"
-    };
-    theme::text(ui, title, theme::bold(18.0), palette.text);
-    ui.add_space(6.0);
+    // At minimum height the two columns share one scroll viewport. Give the
+    // last consent instruction room before adding the optional heading.
+    let short_columns = columns && ctx.content_rect().height() < 600.0;
+    ui.spacing_mut().item_spacing.y = if short_columns { 2.0 } else { 6.0 };
+    if !short_columns {
+        ui.add_space(4.0);
+        wrapped(
+            ui,
+            gettext(locale, "Connect your account"),
+            theme::bold(18.0),
+            palette.text,
+        );
+        ui.add_space(6.0);
+    }
     step(
         ui,
         &palette,
@@ -847,14 +839,13 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         ui,
         &palette,
         2,
-        if ru {
-            "Нажми Create app. Укажи название и описание для своего плеера."
-        } else {
-            "Choose Create app. Enter a name and description for your player."
-        },
+        &gettext(
+            locale,
+            "Choose Create app. Enter a name and description for your player.",
+        ),
         |ui| {
             #[cfg(windows)]
-            autofill::show(ui, &palette, ru);
+            autofill::show(ui, &palette, locale);
             #[cfg(not(windows))]
             let _ = ui;
         },
@@ -863,22 +854,17 @@ fn setup_steps(app: &mut App, ui: &mut egui::Ui, width: f32) {
         ui,
         &palette,
         3,
-        if ru {
-            "В Redirect URIs добавь этот адрес"
-        } else {
-            "Add this address under Redirect URIs"
-        },
+        &gettext(locale, "Under Redirect URIs, add exactly:"),
         |ui| redirect_uri_row(app, ui),
     );
     step(
         ui,
         &palette,
         4,
-        if ru {
-            "Выбери Web API, если есть выбор. Проверь условия Spotify и нажми Save."
-        } else {
-            "Select Web API if offered. Review Spotify’s terms and choose Save."
-        },
+        &gettext(
+            locale,
+            "Select Web API if offered. Choose Save only if you agree to Spotify’s terms.",
+        ),
         |_| {},
     );
 }

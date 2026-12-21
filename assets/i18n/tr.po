@@ -3675,6 +3675,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "Yönlendirme URI’si eksikse Add’e tıkla. Varsa Web API’yi seç. Yalnızca koşulları kabul ediyorsan Save’e tıkla. Ardından aşağıya tıkla ve kayıtlı uygulamana dön."
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "Uygulama adresini veya Client ID’yi yapıştır. Client Secret’ı asla yapıştırma."
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "Hesabını bağla"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "Create app’i seç. Oynatıcın için bir ad ve açıklama gir."
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "Varsa Web API’yi seç. Yalnızca Spotify koşullarını kabul ediyorsan Save’e tıkla."
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "15 saniye içinde Chrome veya Edge’de panel sekmesini aç."
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "Formu doldur"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "Chrome veya Edge’e geç. Yalnızca boş alanlar doldurulur."
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "Kaydettikten sonra ID’yi al"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "Chrome veya Edge’de kayıtlı uygulamanı aç. Adresini bir kez kontrol edeceğiz."
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "ID alındı. Giriş yapmadan önce kontrol et."
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "Alanları kontrol et ve gerekirse adresin yanındaki Add’e tıkla."
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "Sayfa tanınmadı. Formu doldur veya uygulama adresini elle yapıştır."
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "Uzantı gerekmez. Tıkladıktan sonra Chrome veya Edge’e dön."
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify’ı bağla"
 

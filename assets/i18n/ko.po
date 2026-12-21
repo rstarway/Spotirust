@@ -3616,6 +3616,58 @@ msgid "If the redirect URI is missing, choose Add. Select Web API if offered and
 msgstr "리디렉션 URI가 없으면 Add를 누르세요. Web API가 있으면 선택하고 약관에 동의할 때만 Save를 누르세요. 그런 다음 아래 버튼을 누르고 저장한 앱으로 돌아가세요."
 
 #: src/ui/login.rs
+msgid "Paste the app URL or Client ID. Never paste Client Secret."
+msgstr "앱 URL 또는 Client ID를 붙여넣으세요. Client Secret은 입력하지 마세요."
+
+#: src/ui/login.rs
+msgid "Connect your account"
+msgstr "계정 연결"
+
+#: src/ui/login.rs
+msgid "Choose Create app. Enter a name and description for your player."
+msgstr "Create app을 선택하고 플레이어의 이름과 설명을 입력하세요."
+
+#: src/ui/login.rs
+msgid "Select Web API if offered. Choose Save only if you agree to Spotify’s terms."
+msgstr "Web API가 있으면 선택하세요. Spotify 약관에 동의할 때만 Save를 누르세요."
+
+#: src/ui/login/autofill.rs
+msgid "Open the dashboard tab in Chrome or Edge within 15 seconds."
+msgstr "15초 안에 Chrome 또는 Edge에서 대시보드 탭을 여세요."
+
+#: src/ui/login/autofill.rs
+msgid "Fill form"
+msgstr "양식 채우기"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to Chrome or Edge. Only empty fields will be filled."
+msgstr "Chrome 또는 Edge로 전환하세요. 빈 필드만 채워집니다."
+
+#: src/ui/login/autofill.rs
+msgid "Get ID after saving"
+msgstr "저장 후 ID 가져오기"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to the saved app in Chrome or Edge. We’ll check its address once."
+msgstr "Chrome 또는 Edge에서 저장한 앱을 여세요. 주소를 한 번만 확인합니다."
+
+#: src/ui/login/autofill.rs
+msgid "ID imported. Check it before signing in."
+msgstr "ID를 가져왔습니다. 로그인하기 전에 확인하세요."
+
+#: src/ui/login/autofill.rs
+msgid "Check the fields and choose Add next to the address if needed."
+msgstr "입력 내용을 확인하고 필요하면 주소 옆의 Add를 누르세요."
+
+#: src/ui/login/autofill.rs
+msgid "Page not recognized. Fill the form or paste the app address manually."
+msgstr "페이지를 인식할 수 없습니다. 양식을 작성하거나 앱 주소를 직접 붙여넣으세요."
+
+#: src/ui/login/autofill.rs
+msgid "No extension needed. Switch back to Chrome or Edge after clicking."
+msgstr "확장 프로그램이 필요 없습니다. 클릭 후 Chrome 또는 Edge로 돌아가세요."
+
+#: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify 연결"
 
