@@ -80,11 +80,60 @@ fn is_quota_exhausted(body: &str) -> bool {
         .is_some_and(|reason| reason == "QUOTA_EXCEEDED")
 }
 
-/// The endpoint a request asked for, without the host or query: enough to
-/// tell which endpoint spends which app's quota.
+/// Keep the endpoint useful for quota diagnostics without recording searches,
+/// usernames or media IDs. New routes are private until classified here.
 fn logged_path(path: &str) -> &str {
     let path = path.strip_prefix(BASE_URL).unwrap_or(path);
-    path.split('?').next().unwrap_or_default()
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    match path {
+        "/search"
+        | "/recommendations"
+        | "/me"
+        | "/me/albums"
+        | "/me/episodes"
+        | "/me/following"
+        | "/me/library"
+        | "/me/library/contains"
+        | "/me/playlists"
+        | "/me/shows"
+        | "/me/top/artists"
+        | "/me/top/tracks"
+        | "/me/tracks"
+        | "/me/player"
+        | "/me/player/devices"
+        | "/me/player/next"
+        | "/me/player/pause"
+        | "/me/player/play"
+        | "/me/player/previous"
+        | "/me/player/queue"
+        | "/me/player/recently-played"
+        | "/me/player/repeat"
+        | "/me/player/seek"
+        | "/me/player/shuffle"
+        | "/me/player/volume" => return path,
+        _ => {}
+    }
+    let Some((resource, rest)) = path.strip_prefix('/').and_then(|p| p.split_once('/')) else {
+        return "<unknown>";
+    };
+    let (_, suffix) = rest.split_once('/').unwrap_or((rest, ""));
+    match (resource, suffix) {
+        ("albums", "") => "/albums/:id",
+        ("albums", "tracks") => "/albums/:id/tracks",
+        ("artists", "") => "/artists/:id",
+        ("artists", "albums") => "/artists/:id/albums",
+        ("artists", "related-artists") => "/artists/:id/related-artists",
+        ("artists", "top-tracks") => "/artists/:id/top-tracks",
+        ("episodes", "") => "/episodes/:id",
+        ("playlists", "") => "/playlists/:id",
+        ("playlists", "images") => "/playlists/:id/images",
+        ("playlists", "items") => "/playlists/:id/items",
+        ("shows", "") => "/shows/:id",
+        ("shows", "episodes") => "/shows/:id/episodes",
+        ("tracks", "") => "/tracks/:id",
+        ("users", "playlists") => "/users/:id/playlists",
+        _ => "<unknown>",
+    }
 }
 
 /// Where bearer tokens come from.
@@ -2665,6 +2714,33 @@ mod tests {
         assert!(!is_quota_exhausted(
             r#"{"error":{"status":429,"message":"Too many requests"}}"#
         ));
+    }
+
+    #[test]
+    fn logged_path_keeps_routes_without_account_or_media_ids() {
+        for (request, route) in [
+            (
+                "/users/private%20name/playlists?offset=50",
+                "/users/:id/playlists",
+            ),
+            ("/artists/secret/top-tracks", "/artists/:id/top-tracks"),
+            ("/albums/secret/tracks", "/albums/:id/tracks"),
+            ("/playlists/secret/items", "/playlists/:id/items"),
+            ("/shows/secret/episodes", "/shows/:id/episodes"),
+            ("/episodes/secret", "/episodes/:id"),
+            ("/tracks/secret#private", "/tracks/:id"),
+            (
+                "/me/player/queue?uri=spotify:track:secret",
+                "/me/player/queue",
+            ),
+            ("/search#private", "/search"),
+            ("/unexpected/secret", "<unknown>"),
+            ("/me/player/secret", "<unknown>"),
+            ("/playlists/secret/unexpected", "<unknown>"),
+            ("https://api.spotify.com/v1evil/users/secret", "<unknown>"),
+        ] {
+            assert_eq!(logged_path(request), route);
+        }
     }
 
     #[test]

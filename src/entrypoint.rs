@@ -456,6 +456,22 @@ fn web_router_only_dispatches_supported_music_pages() {
     }
 }
 
+/// Errors from dependencies can repeat the requested URL or Spotify URI.
+/// Keep the original formatting and avoid allocating on ordinary lines.
+fn private_log_word(word: &str) -> bool {
+    fastframe_log::redact::is_link(word)
+        || (word.contains(':')
+            && word
+                .as_bytes()
+                .windows(8)
+                .any(|s| s.eq_ignore_ascii_case(b"spotify:")))
+}
+
+fn redact_log_message(message: &str) -> Option<String> {
+    (message.contains(':') && message.split_whitespace().any(private_log_word))
+        .then(|| fastframe_log::redact::words(message, private_log_word))
+}
+
 pub(crate) fn run() -> eframe::Result<()> {
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--route-web")) {
@@ -607,6 +623,7 @@ pub(crate) fn run() -> eframe::Result<()> {
     // any link in its message removed: a URL can carry a token).
     if let Err(error) = fastframe_log::Logging::new("spotifast", env!("CARGO_PKG_VERSION"))
         .filter(default_filter)
+        .redact(|_, message| redact_log_message(message).map(Into::into))
         .file(dirs.log_file())
         // A repeated warning once grew the log to 155 GB (#1233). 10 MiB
         // holds days of ordinary use and a verbose run's detail, and still
@@ -614,9 +631,9 @@ pub(crate) fn run() -> eframe::Result<()> {
         // becomes spotifast.1.log and a new one starts.
         .max_file_size(10 * 1024 * 1024)
         .panic_log(dirs.panic_log())
-        .panic_message(fastframe_log::PanicMessage::Redacted(
-            fastframe_log::redact::links,
-        ))
+        .panic_message(fastframe_log::PanicMessage::Redacted(|message| {
+            fastframe_log::redact::words(message, private_log_word)
+        }))
         .init()
     {
         eprintln!("not logging: {error}");
@@ -2048,6 +2065,25 @@ fn app_icon() -> egui::IconData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_lines_hide_links_and_spotify_uris_but_keep_timings() {
+        assert_eq!(
+            redact_log_message(
+                "failed (https://example.test/x?token=secret) uri=SpOtIfY:track:song 403"
+            )
+            .as_deref(),
+            Some("failed <link> <link> 403")
+        );
+        assert_eq!(
+            redact_log_message("radio spotify:station:artist:private unavailable").as_deref(),
+            Some("radio <link> unavailable")
+        );
+        assert_eq!(
+            redact_log_message("status=429  duration_ms=25\nretry: 10s"),
+            None
+        );
+    }
 
     #[test]
     fn screen_rate_queries_are_limited_to_settings_and_throttled_while_moving() {

@@ -3780,7 +3780,7 @@ impl Worker {
             if lease.current() {
                 tokio::task::spawn_blocking(move || {
                     if let Err(error) = crate::opener::open(&browser_url) {
-                        log::warn!("unable to open a browser: {error}");
+                        log::warn!("unable to open a browser: {:?}", error.kind());
                     }
                 });
             }
@@ -4345,7 +4345,7 @@ impl Worker {
         let browser_url = flow.url.clone();
         tokio::task::spawn_blocking(move || {
             if let Err(error) = crate::opener::open(&browser_url) {
-                log::warn!("unable to open a browser: {error}");
+                log::warn!("unable to open a browser: {:?}", error.kind());
             }
         });
 
@@ -5032,8 +5032,8 @@ impl Worker {
                         .await
                         {
                             Ok(Ok(tracks)) => Ok(tracks),
-                            Ok(Err(error)) => {
-                                log::warn!("radio {station} failed: {error:#}");
+                            Ok(Err(_)) => {
+                                log::warn!("radio request failed");
                                 Err("Couldn't load this radio. Try again.".to_string())
                             }
                             Err(_) => Err("Spotify took too long to answer. Try again.".into()),
@@ -7143,10 +7143,7 @@ async fn spotify_lyrics(
             crate::lyrics::store(&path, &found);
             found
         }
-        Err(error) => {
-            log::debug!("spotify lyrics unavailable: {error:#}");
-            found_before()
-        }
+        Err(_) => found_before(),
     }
 }
 

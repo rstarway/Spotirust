@@ -3595,7 +3595,7 @@ impl App {
                         self.confirmed_ep_albums.insert(uri);
                     }
                     Ok(false) => {}
-                    Err(error) => log::debug!("album type unavailable for {uri}: {error}"),
+                    Err(_) => log::debug!("album type unavailable"),
                 },
                 Event::WebApp { client_id } => self.accept_web_registration(client_id),
                 Event::SharedGrant(signed_in) => self.shared_grant = signed_in,
@@ -16259,7 +16259,7 @@ impl App {
                 // launcher used elsewhere in the app.
                 std::thread::spawn(move || {
                     if let Err(error) = crate::opener::open(&url) {
-                        log::warn!("unable to open {url}: {error}");
+                        log::warn!("unable to open link or file: {:?}", error.kind());
                     }
                 });
             }

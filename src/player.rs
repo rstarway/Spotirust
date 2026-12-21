@@ -904,17 +904,17 @@ impl Engine {
         match answer {
             Ok(bytes) => {
                 let (json, outcome) = read_lyrics(&bytes);
-                log::info!("spotify lyrics {track_uri}: {outcome}");
+                log::debug!("spotify lyrics: {outcome}");
                 Ok(json)
             }
             // A redirect lands here too: librespot files it under not found,
             // and only the status in the error tells them apart.
             Err(error) if error.kind == ErrorKind::NotFound => {
-                log::info!("spotify lyrics {track_uri}: not found ({error})");
+                log::debug!("spotify lyrics: not found");
                 Ok(None)
             }
             Err(error) => {
-                log::info!("spotify lyrics {track_uri}: failed ({error})");
+                log::debug!("spotify lyrics request failed: {:?}", error.kind);
                 Err(anyhow!("spotify lyrics: {error}"))
             }
         }
@@ -926,7 +926,7 @@ impl Engine {
         match MetadataTrack::get(&self.session, &uri).await {
             Ok(track) => track.album.covers.first().map(|cover| cover.id),
             Err(error) => {
-                log::debug!("no cover to ask for lyrics with: {error}");
+                log::debug!("no cover to ask for lyrics with: {:?}", error.kind);
                 None
             }
         }
