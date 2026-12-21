@@ -3579,6 +3579,78 @@ msgstr "ブラウザでSpotifyを待っています…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "開きませんか？ログインページをもう一度開く"
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr "保存済み、ログインする"
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr "Spotify でフォームを保存"
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr "リダイレクト URI を確認し、選択できる場合は Web API を選びます。規約に同意する場合のみ Save を押してください。ログインが進まない場合は下のボタンを押し、保存したアプリに戻ります。"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr "ブラウザに切り替える"
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr "Chrome または Edge で Spotify のタブを最大 15 秒間表示したままにしてください。"
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr "保存したアプリを開く"
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr "Spotify のダッシュボードでアプリを開き、下のボタンを押して Chrome または Edge の同じタブに戻ります。フォームの再入力は不要です。"
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr "ログインを再試行"
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr "Spotify のタブを確認"
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr "必要に応じてログインし、Create app または保存したアプリを開きます。下のボタンを押して Chrome または Edge に戻ります。"
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr "Spotify で続ける"
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr "ログインを続ける"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr "Spotify を待機中 · {seconds} 秒"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr "保存を待機中 · {seconds} 秒"
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr "ダッシュボードを開く"
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr "手動で設定"
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr "リダイレクト URI がない場合は Add を押します。選択できる場合は Web API を選び、規約に同意する場合のみ Save を押します。次に下のボタンを押し、保存したアプリに戻ります。"
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify に接続"

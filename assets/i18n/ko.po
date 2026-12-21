@@ -3543,6 +3543,78 @@ msgstr "브라우저에서 Spotify를 기다리는 중…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "열리지 않았나요? 로그인 페이지 다시 열기"
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr "저장 완료, 로그인"
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr "Spotify에서 양식 저장"
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr "리디렉션 URI를 확인하고 Web API가 있으면 선택하세요. 약관에 동의할 때만 Save를 누르세요. 로그인이 진행되지 않으면 아래 버튼을 누르고 저장한 앱으로 돌아가세요."
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr "브라우저로 전환"
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr "Chrome 또는 Edge에서 Spotify 탭을 최대 15초 동안 활성 상태로 두세요."
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr "저장한 앱 열기"
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr "Spotify 대시보드에서 앱을 여세요. 아래 버튼을 누른 후 Chrome 또는 Edge의 해당 탭으로 돌아가세요. 양식을 다시 작성할 필요가 없습니다."
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr "로그인 다시 시도"
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr "Spotify 탭 확인"
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr "필요하면 로그인하세요. Create app 또는 저장한 앱을 열고 아래 버튼을 누른 후 Chrome 또는 Edge로 돌아가세요."
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr "Spotify에서 계속"
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr "로그인 계속하기"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr "Spotify 대기 중 · {seconds}초"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr "저장 대기 중 · {seconds}초"
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr "대시보드 열기"
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr "수동 설정"
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr "리디렉션 URI가 없으면 Add를 누르세요. Web API가 있으면 선택하고 약관에 동의할 때만 Save를 누르세요. 그런 다음 아래 버튼을 누르고 저장한 앱으로 돌아가세요."
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify 연결"

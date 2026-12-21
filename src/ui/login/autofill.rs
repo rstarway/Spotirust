@@ -173,8 +173,8 @@ fn stop_guided_attempt(ctx: &egui::Context, manual: bool) {
 pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
     let ctx = ui.ctx().clone();
     let palette = app.palette;
-    let ru = app.locale.tag().starts_with("ru");
-    let local = |r, e| if ru { r } else { e };
+    use crate::i18n::gettext;
+    let locale = app.locale;
     let status = current(&ctx);
     let saving = matches!(status, Some(Status::Saving { .. }));
     let waiting = saving || matches!(status, Some(Status::Waiting(_) | Status::Importing(_)));
@@ -190,68 +190,69 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
             .push(crate::model::Action::SignIn(id.to_owned()));
         return;
     }
-    let filled = saving || status == Some(Status::Done);
-    let confirm = local("Сохранил, войти", "Saved, sign in");
-    let (heading, detail, primary) = if saving {
+    let (heading, detail, primary) = if saving || status == Some(Status::Done) {
         (
-            local("Сохрани форму в Spotify", "Save the form on Spotify"),
-            local(
-                "Проверь адрес возврата. Если есть выбор, укажи Web API. Если согласен с условиями, нажми Save. Если вход не продолжится автоматически, нажми кнопку ниже и вернись к сохранённому приложению.",
-                "Check the redirect URI. Select Web API if offered. Choose Save if you agree to the terms. If sign-in doesn’t continue automatically, click below and return to your saved app.",
-            ),
-            confirm,
+            gettext(locale, "Save the form on Spotify"),
+            if saving {
+                gettext(
+                    locale,
+                    "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app.",
+                )
+            } else {
+                gettext(
+                    locale,
+                    "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app.",
+                )
+            },
+            gettext(locale, "Saved, sign in"),
         )
     } else if waiting {
         (
-            local("Перейди в браузер", "Switch to your browser"),
-            local(
-                "Перейди на вкладку Spotify в Chrome или Edge и оставь её активной. Проверка займёт до 15 секунд.",
-                "Switch to Spotify in Chrome or Edge and keep the tab active for up to 15 seconds.",
+            gettext(locale, "Switch to your browser"),
+            gettext(
+                locale,
+                "Keep Spotify active in Chrome or Edge for up to 15 seconds.",
             ),
-            local("Отмена", "Cancel"),
+            gettext(locale, "Cancel"),
         )
     } else if status == Some(Status::RetryImport) {
         (
-            local("Открой сохранённое приложение", "Open your saved app"),
-            local(
-                "Заполнять форму заново не нужно. Открой своё приложение в Spotify Dashboard, нажми «Повторить вход» и вернись на эту вкладку в Chrome или Edge.",
-                "No need to fill the form again. Open your app in the Spotify dashboard, choose Retry sign-in and return to that tab in Chrome or Edge.",
+            gettext(locale, "Open your saved app"),
+            gettext(
+                locale,
+                "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again.",
             ),
-            local("Повторить вход", "Retry sign-in"),
-        )
-    } else if filled {
-        (
-            local("Сохрани форму в Spotify", "Save the form on Spotify"),
-            local(
-                "Если адрес ещё не добавлен, нажми Add. Выбери Web API, если есть выбор. Прочитай условия и нажми Save, если согласен. Затем нажми кнопку ниже и вернись на страницу приложения.",
-                "Choose Add if the address is missing. Select Web API if offered. Review the terms and choose Save if you agree. Then click below and switch back to the saved app.",
-            ),
-            confirm,
-        )
-    } else if status == Some(Status::Manual) {
-        (
-            local("Проверь вкладку Spotify", "Check the Spotify tab"),
-            local(
-                "Если Spotify просит войти, сначала войди. Открой Create app или своё приложение, нажми кнопку ниже и вернись в Chrome или Edge.",
-                "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge.",
-            ),
-            local("Повторить вход", "Retry sign-in"),
+            gettext(locale, "Retry sign-in"),
         )
     } else {
+        let manual = status == Some(Status::Manual);
         (
-            local("Продолжи в Spotify", "Continue in Spotify"),
-            local(
-                "Открой форму Create app или страницу своего приложения. Нажми кнопку ниже и вернись в Chrome или Edge.",
-                "Sign in on Spotify and select Create app, or open an existing app. Then click below and switch back to Chrome or Edge.",
+            if manual {
+                gettext(locale, "Check the Spotify tab")
+            } else {
+                gettext(locale, "Continue in Spotify")
+            },
+            gettext(
+                locale,
+                "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge.",
             ),
-            local("Продолжить вход", "Continue sign-in"),
+            if manual {
+                gettext(locale, "Retry sign-in")
+            } else {
+                gettext(locale, "Continue sign-in")
+            },
         )
     };
     super::wrapped(ui, heading, crate::theme::bold(19.0), palette.text);
     // At high zoom keep the action above the scroll fold. The same
     // instructions remain available below it.
     let instructions = |ui: &mut egui::Ui| {
-        super::wrapped(ui, detail, crate::theme::regular(14.0), palette.secondary);
+        super::wrapped(
+            ui,
+            detail.as_ref(),
+            crate::theme::regular(14.0),
+            palette.secondary,
+        );
     };
     if !short {
         instructions(ui);
@@ -263,19 +264,16 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
         let remaining = LIMIT.saturating_sub(start.elapsed());
         let seconds = remaining.as_secs_f32().ceil() as u64;
         if seconds > 0 {
-            let label = if ru {
-                format!("Ожидаем вкладку Spotify · {seconds} с")
-            } else {
-                format!("Waiting for Spotify · {seconds}s")
-            };
+            let label = gettext(locale, "Waiting for Spotify · {seconds}s")
+                .replace("{seconds}", &seconds.to_string());
             super::wrapped(ui, label, crate::theme::medium(14.0), palette.accent);
             ctx.request_repaint_after(remaining.min(Duration::from_secs(1)));
         }
-        if crate::theme::pill_button(ui, &palette, primary, false).clicked() {
+        if crate::theme::pill_button(ui, &palette, &primary, false).clicked() {
             stop_guided_attempt(&ctx, false);
             return;
         }
-    } else if super::big_button(ui, app, primary) {
+    } else if super::big_button(ui, app, &primary) {
         // After Save never modify the form again, even if navigation
         // has not finished by the time the browser receives focus.
         launch(&ctx, retry_mode(status));
@@ -285,11 +283,8 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
         let remaining = SAVE_LIMIT.saturating_sub(since.elapsed());
         let seconds = remaining.as_secs_f32().ceil() as u64;
         if seconds > 0 {
-            let label = if ru {
-                format!("Ждём сохранения · {seconds} с")
-            } else {
-                format!("Waiting for Save · {seconds}s")
-            };
+            let label = gettext(locale, "Waiting for Save · {seconds}s")
+                .replace("{seconds}", &seconds.to_string());
             super::wrapped(ui, label, crate::theme::medium(14.0), palette.accent);
             ctx.request_repaint_after(remaining.min(Duration::from_secs(1)));
         }
@@ -300,7 +295,7 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
     if saving
         && crate::theme::link(
             ui,
-            local("Отмена", "Cancel"),
+            gettext(locale, "Cancel"),
             crate::theme::regular(13.0),
             palette.secondary,
         )
@@ -312,7 +307,7 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
     if !waiting
         && crate::theme::link(
             ui,
-            local("Открыть список приложений", "Open dashboard"),
+            gettext(locale, "Open dashboard"),
             crate::theme::regular(13.0),
             palette.secondary,
         )
@@ -324,7 +319,7 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
     // the current attempt before giving focus to the manual field.
     if crate::theme::link(
         ui,
-        local("Настроить вручную", "Set up manually"),
+        gettext(locale, "Set up manually"),
         crate::theme::regular(13.0),
         palette.secondary,
     )
@@ -335,7 +330,7 @@ pub(super) fn guide(ui: &mut egui::Ui, app: &mut crate::app::App, short: bool) {
     if !waiting
         && crate::theme::link(
             ui,
-            local("Назад", "Back"),
+            gettext(locale, "Back"),
             crate::theme::regular(13.0),
             palette.secondary,
         )
@@ -933,15 +928,19 @@ mod tests {
 
     #[test]
     fn saved_button_is_available_while_waiting_and_ignores_a_late_import() {
-        for (locale, label) in [
-            (crate::i18n::Locale::English, "Saved, sign in"),
-            (crate::i18n::Locale::Russian, "Сохранил, войти"),
-        ] {
+        use crate::i18n::{LOCALES, Locale, gettext};
+        for &locale in LOCALES {
+            let label = gettext(locale, "Saved, sign in");
+            match locale {
+                Locale::English => assert_eq!(label, "Saved, sign in"),
+                Locale::Russian => assert_eq!(label, "Сохранил, войти"),
+                _ => assert_ne!(label, "Saved, sign in", "{locale:?}"),
+            }
             for palette in [
                 crate::theme::Palette::dark(),
                 crate::theme::Palette::light(),
             ] {
-                check_saved_button(locale, label, palette);
+                check_saved_button(locale, &label, palette);
             }
         }
     }
@@ -982,7 +981,7 @@ mod tests {
         };
         let normal = egui::vec2(760.0, 520.0);
         let zoomed = normal / 2.5;
-        let mut visible_button = |size| {
+        let mut visible_button = |size, label: &str| {
             draw(size, vec![]);
             let tree = draw(size, vec![]);
             let (id, button) = tree
@@ -1003,11 +1002,38 @@ mod tests {
             );
             *id
         };
-        visible_button(egui::vec2(3840.0, 2160.0));
+        visible_button(egui::vec2(3840.0, 2160.0), label);
         for zoom in [1.0, 1.25, 1.5, 1.75, 2.0, 2.25] {
-            visible_button(normal / zoom);
+            visible_button(normal / zoom, label);
         }
-        let id = visible_button(zoomed);
+        // The helper may time out or be cancelled while the window is small.
+        // Every recovery path needs a visible button before scrolling.
+        for (status, action) in [
+            (None, "Continue sign-in"),
+            (Some(Status::Waiting(old)), "Cancel"),
+            (Some(Status::Importing(old)), "Cancel"),
+            (Some(Status::Manual), "Retry sign-in"),
+            (Some(Status::RetryImport), "Retry sign-in"),
+            (Some(Status::Done), "Saved, sign in"),
+        ] {
+            reset(&ctx);
+            if let Some(state) = status {
+                ctx.data_mut(|d| d.insert_temp(key(), state));
+            }
+            let translated = crate::i18n::gettext(locale, action);
+            visible_button(normal, &translated);
+            visible_button(zoomed, &translated);
+        }
+        ctx.data_mut(|d| {
+            d.insert_temp(
+                key(),
+                Status::Saving {
+                    attempt: old,
+                    since: old,
+                },
+            )
+        });
+        let id = visible_button(zoomed, label);
         draw(
             zoomed,
             vec![egui::Event::AccessKitActionRequest(ActionRequest {

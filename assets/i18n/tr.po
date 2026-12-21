@@ -3602,6 +3602,78 @@ msgstr "Tarayıcınızda Spotify bekleniyor…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Açılmadı mı? Giriş sayfasını tekrar açın"
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr "Kaydettim, giriş yap"
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr "Formu Spotify’da kaydet"
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr "Yönlendirme URI’sini kontrol et ve varsa Web API’yi seç. Yalnızca koşulları kabul ediyorsan Save’e tıkla. Giriş ilerlemezse aşağıya tıkla ve kayıtlı uygulamana dön."
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr "Tarayıcına geç"
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr "Spotify sekmesini Chrome veya Edge’de 15 saniyeye kadar etkin tut."
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr "Kayıtlı uygulamanı aç"
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr "Spotify panelinden uygulamanı aç. Aşağıya tıkla ve Chrome veya Edge’de o sekmeye dön. Formu tekrar doldurmana gerek yok."
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr "Tekrar giriş yap"
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr "Spotify sekmesini kontrol et"
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr "İstenirse giriş yap. Create app’i veya kayıtlı uygulamanı aç. Aşağıya tıkla ve Chrome veya Edge’e dön."
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr "Spotify’da devam et"
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr "Girişe devam et"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr "Spotify bekleniyor · {seconds} sn"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr "Kayıt bekleniyor · {seconds} sn"
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr "Paneli aç"
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr "Elle ayarla"
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr "Yönlendirme URI’si eksikse Add’e tıkla. Varsa Web API’yi seç. Yalnızca koşulları kabul ediyorsan Save’e tıkla. Ardından aşağıya tıkla ve kayıtlı uygulamana dön."
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Spotify’ı bağla"

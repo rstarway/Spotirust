@@ -3465,6 +3465,78 @@ msgstr "正在等待浏览器中的 Spotify…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "没有打开？重新打开登录页面"
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr "已保存，登录"
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr "在 Spotify 上保存表单"
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr "检查重定向 URI，如有 Web API 选项，请选中它。仅在同意条款时点击 Save。若登录未继续，请点击下方按钮并返回已保存的应用。"
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr "切换到浏览器"
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr "请在 Chrome 或 Edge 中保持 Spotify 标签页处于活动状态，最多等待 15 秒。"
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr "打开已保存的应用"
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr "在 Spotify 控制面板中打开你的应用。点击下方按钮后，返回 Chrome 或 Edge 中的该标签页。无需重新填写表单。"
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr "重新登录"
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr "检查 Spotify 标签页"
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr "按提示登录。打开 Create app 或已保存的应用。点击下方按钮，然后返回 Chrome 或 Edge。"
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr "在 Spotify 中继续"
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr "继续登录"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr "正在等待 Spotify · {seconds} 秒"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr "正在等待保存 · {seconds} 秒"
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr "打开控制面板"
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr "手动设置"
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr "若缺少重定向 URI，请点击 Add。如有 Web API 选项，请选中它。仅在同意条款时点击 Save。然后点击下方按钮并返回已保存的应用。"
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "连接 Spotify"

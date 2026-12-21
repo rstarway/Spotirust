@@ -3436,6 +3436,78 @@ msgstr ""
 msgid "Didn't open? Open the sign-in page again"
 msgstr ""
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr ""
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr ""
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr ""
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr ""
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr ""

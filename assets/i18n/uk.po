@@ -3629,6 +3629,78 @@ msgstr "Очікування Spotify у браузері…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Не відкрилося? Відкрийте сторінку входу ще раз"
 
+#: src/ui/login/autofill.rs
+msgid "Saved, sign in"
+msgstr "Збережено, увійти"
+
+#: src/ui/login/autofill.rs
+msgid "Save the form on Spotify"
+msgstr "Збережи форму в Spotify"
+
+#: src/ui/login/autofill.rs
+msgid "Check the redirect URI and select Web API if offered. Choose Save only if you agree to the terms. If sign-in stalls, click below and return to the saved app."
+msgstr "Перевір URI переспрямування й вибери Web API, якщо є такий варіант. Натисни Save, лише якщо погоджуєшся з умовами. Якщо вхід зупинився, натисни кнопку нижче й повернися до збереженого застосунку."
+
+#: src/ui/login/autofill.rs
+msgid "Switch to your browser"
+msgstr "Перейди в браузер"
+
+#: src/ui/login/autofill.rs
+msgid "Keep Spotify active in Chrome or Edge for up to 15 seconds."
+msgstr "Залиш вкладку Spotify активною в Chrome або Edge до 15 секунд."
+
+#: src/ui/login/autofill.rs
+msgid "Open your saved app"
+msgstr "Відкрий свій застосунок"
+
+#: src/ui/login/autofill.rs
+msgid "Open your app in the Spotify dashboard. Click below and return to that tab in Chrome or Edge. You don’t need to fill the form again."
+msgstr "Відкрий свій застосунок на панелі Spotify. Натисни кнопку нижче й повернися на цю вкладку в Chrome або Edge. Повторно заповнювати форму не потрібно."
+
+#: src/ui/login/autofill.rs
+msgid "Retry sign-in"
+msgstr "Повторити вхід"
+
+#: src/ui/login/autofill.rs
+msgid "Check the Spotify tab"
+msgstr "Перевір вкладку Spotify"
+
+#: src/ui/login/autofill.rs
+msgid "Sign in if prompted. Open Create app or your saved app. Click below and switch back to Chrome or Edge."
+msgstr "За потреби ввійди. Відкрий Create app або збережений застосунок. Натисни кнопку нижче й повернися в Chrome або Edge."
+
+#: src/ui/login/autofill.rs
+msgid "Continue in Spotify"
+msgstr "Продовж у Spotify"
+
+#: src/ui/login/autofill.rs
+msgid "Continue sign-in"
+msgstr "Продовжити вхід"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Spotify · {seconds}s"
+msgstr "Очікуємо на Spotify · {seconds} с"
+
+#. Translators: Keep {seconds} for the remaining time.
+#: src/ui/login/autofill.rs
+#, rust-format
+msgid "Waiting for Save · {seconds}s"
+msgstr "Очікуємо на збереження · {seconds} с"
+
+#: src/ui/login/autofill.rs
+msgid "Open dashboard"
+msgstr "Відкрити панель"
+
+#: src/ui/login/autofill.rs
+msgid "Set up manually"
+msgstr "Налаштувати вручну"
+
+#: src/ui/login/autofill.rs
+msgid "If the redirect URI is missing, choose Add. Select Web API if offered and choose Save only if you agree to the terms. Then click below and return to your saved app."
+msgstr "Якщо URI переспрямування немає, натисни Add. Вибери Web API, якщо є такий варіант. Натисни Save, лише якщо погоджуєшся з умовами. Потім натисни кнопку нижче й повернися до збереженого застосунку."
+
 #: src/ui/login.rs
 msgid "Connect Spotify"
 msgstr "Підключити Spotify"
