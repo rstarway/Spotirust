@@ -85,7 +85,18 @@ Avoid redirecting cache folders through Windows junctions or symbolic links. Cle
 
 When the backend confirms sign-out, Spotirust queues an updated `session.json` immediately. Explicit sign-out also queues `settings.json`, even if the last search was already removed by hand. This skips the usual two-second interval between saves. The window stays responsive while the writer replaces the files. If either cleanup write reports a failure, Spotirust shows a warning. A locked legacy proxy password can also delay saving the settings until the password can be migrated safely. An interruption or a failed write can leave older values on disk.
 
-A successful sign-out can still leave local plays, settings, the network proxy password, installed Soloist builds and diagnostic logs. The settings include the URIs of pinned items and the custom playlist order. These preferences belong to the Windows profile. The main log rotates at 10 MiB to `spotifast.1.log`. Sign-out leaves that log and `panic.log` in place. Check logs for personal information before sharing them.
+A successful sign-out can still leave local plays, settings, the network proxy password, installed Soloist builds and diagnostic logs. The settings include the URIs of pinned items and the custom playlist order. These preferences belong to the Windows profile.
+
+Sign-out leaves the following diagnostic files in the state directory. They have no scheduled deletion date. Review each file for personal information before sharing it.
+
+| File | When it changes |
+| --- | --- |
+| `spotifast.log` | Each launch starts a new log. During a run, the log rolls over at 10 MiB. |
+| `spotifast.1.log` | A rollover replaces this file with the full log. It can survive multiple launches. |
+| `spotifast.previous.log` | The next launch normally moves the last run’s log here. If another process holds the file open, look for numbered copies such as `spotifast.previous.2.log`. |
+| `panic.log` | A crash caught by the Rust panic handler can append an entry. Restarting the player keeps earlier entries. |
+
+To remove old diagnostics, quit all copies of Spotirust, including the tray player. Delete only the log files listed above. The next launch creates a new log.
 
 Spotirust removes recognized Soloist account directories, including their player logs, after stopping the player. It refuses to open or remove a redirected account directory. Unexpected entries can cause a removal warning.
 
