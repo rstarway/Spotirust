@@ -4047,6 +4047,17 @@ pub fn chip_row(
     }
 }
 
+/// Clear a discarded field's undo history and the selection kept for its menu.
+pub(super) fn forget_text_edit(ctx: &egui::Context, id: egui::Id) {
+    ctx.memory_mut(|memory| {
+        memory.surrender_focus(id);
+        memory.data.remove::<egui::text_edit::TextEditState>(id);
+        memory
+            .data
+            .remove::<egui::text::CCursorRange>(id.with("edit-menu-selection"));
+    });
+}
+
 /// A text input with the native clipboard actions and a selection-aware menu.
 pub fn text_edit(ui: &mut Ui, locale: Locale, edit: egui::TextEdit<'_>) -> egui::Response {
     // Since 0.37 egui makes a text field at least a widget (`interact_size`)

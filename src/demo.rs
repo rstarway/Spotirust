@@ -13768,39 +13768,53 @@ mod tests {
         }
     }
 
-    #[test]
-    fn escape_leaves_manual_setup_without_submitting_a_late_paste() {
+    fn manual_registration(ctx: &egui::Context, app: &mut App) -> &'static str {
         use egui::accesskit::{Action as A, Role};
-        let (ctx, mut app, _) = blank_app("login-back");
         app.backend.set_offline(true);
         app.locale = crate::i18n::Locale::English;
         app.auth = AuthStatus::SignedOut;
         app.actions.clear();
-        let draw = |app: &mut App, events| {
-            let mut out = ctx.run_ui(
-                egui::RawInput {
-                    events,
-                    ..Default::default()
-                },
-                |ui| {
-                    crate::ui::login::show(app, ui, false);
-                },
-            );
-            out.textures_delta.clear();
-            out.platform_output.accesskit_update.unwrap()
-        };
         let link =
             if option_env!("SPOTIRUST_CLIENT_ID").is_some_and(crate::auth::looks_like_client_id) {
                 "Use a different Client ID"
             } else {
                 "Paste Client ID and sign in"
             };
-        let start = draw(&mut app, vec![]);
+        let start = registration_frame(ctx, app, vec![]);
         let open = accessible_node(&start, link, Role::Link);
-        draw(&mut app, vec![accessible_action(open, A::Click, None)]);
-        let manual = draw(&mut app, vec![]);
+        registration_frame(ctx, app, vec![accessible_action(open, A::Click, None)]);
+        link
+    }
+
+    fn registration_frame(
+        ctx: &egui::Context,
+        app: &mut App,
+        events: Vec<egui::Event>,
+    ) -> egui::accesskit::TreeUpdate {
+        let mut out = ctx.run_ui(
+            egui::RawInput {
+                events,
+                // Allow an idle editor to record an undo checkpoint between events.
+                predicted_dt: 1.0,
+                ..Default::default()
+            },
+            |ui| {
+                crate::ui::login::show(app, ui, false);
+            },
+        );
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    }
+
+    #[test]
+    fn escape_leaves_manual_setup_without_submitting_a_late_paste() {
+        use egui::accesskit::Role;
+        let (ctx, mut app, _) = blank_app("login-back");
+        let link = manual_registration(&ctx, &mut app);
+        let manual = registration_frame(&ctx, &mut app, vec![]);
         accessible_node(&manual, "Back", Role::Link);
-        let back = draw(
+        let back = registration_frame(
+            &ctx,
             &mut app,
             vec![
                 keyboard(egui::Key::Escape, egui::Modifiers::NONE),
@@ -13820,6 +13834,53 @@ mod tests {
                     .is_none()
             );
         });
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn closing_manual_registration_discards_editor_history_and_focus() {
+        use egui::accesskit::{Action as A, Role};
+        let (ctx, mut app, _) = blank_app("login-discard");
+        let link = manual_registration(&ctx, &mut app);
+        let id = egui::Id::unique("login-client-id");
+        let draft = egui::Id::unique("login-id-draft");
+        registration_frame(&ctx, &mut app, vec![]);
+        registration_frame(&ctx, &mut app, vec![egui::Event::Text("unfinished".into())]);
+        registration_frame(&ctx, &mut app, vec![]);
+        assert_eq!(
+            ctx.data(|d| d.get_temp::<String>(draft)).as_deref(),
+            Some("unfinished")
+        );
+        assert!(egui::text_edit::TextEditState::load(&ctx, id).is_some());
+        let back = registration_frame(
+            &ctx,
+            &mut app,
+            vec![keyboard(egui::Key::Escape, egui::Modifiers::NONE)],
+        );
+        assert!(!ctx.memory(|m| m.has_focus(id)));
+        assert!(egui::text_edit::TextEditState::load(&ctx, id).is_none());
+        assert!(
+            ctx.data(|d| d.get_temp::<egui::text::CCursorRange>(id.with("edit-menu-selection")))
+                .is_none()
+        );
+        let open = accessible_node(&back, link, Role::Link);
+        registration_frame(
+            &ctx,
+            &mut app,
+            vec![accessible_action(open, A::Click, None)],
+        );
+        registration_frame(&ctx, &mut app, vec![]);
+        registration_frame(
+            &ctx,
+            &mut app,
+            vec![keyboard(egui::Key::Z, egui::Modifiers::COMMAND)],
+        );
+        assert_eq!(
+            ctx.data(|d| d.get_temp::<String>(draft)).as_deref(),
+            Some("")
+        );
+        assert!(app.actions.is_empty());
+        assert!(app.settings.web_client_id.is_none());
         app.backend.shutdown();
     }
 

@@ -82,6 +82,10 @@ fn request_id_paste(ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::RequestPaste);
 }
 
+fn registration_field_id() -> egui::Id {
+    egui::Id::unique("login-client-id")
+}
+
 fn open_steps(ctx: &egui::Context) {
     ctx.data_mut(|data| {
         data.insert_temp(egui::Id::unique(STEPS_OPEN), true);
@@ -97,6 +101,7 @@ fn open_steps(ctx: &egui::Context) {
 fn close_steps(ctx: &egui::Context) {
     #[cfg(windows)]
     autofill::end_setup(ctx);
+    super::widgets::forget_text_edit(ctx, registration_field_id());
     ctx.data_mut(|d| {
         let draft = egui::Id::unique("login-id-draft");
         d.remove::<bool>(egui::Id::unique(STEPS_OPEN));
@@ -724,7 +729,7 @@ fn client_id_field(app: &App, ui: &mut egui::Ui) -> (Option<String>, bool) {
                 ui,
                 locale,
                 egui::TextEdit::singleline(&mut client_id)
-                    .id(egui::Id::unique("login-client-id"))
+                    .id(registration_field_id())
                     .char_limit(128)
                     .hint_text(egui::RichText::new(gettext(locale, "Client ID")).color(palette.dim))
                     .font(theme::regular(14.0))
