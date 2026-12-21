@@ -339,17 +339,37 @@ fn link_heading(locale: crate::i18n::Locale, uri: &str) -> std::borrow::Cow<'sta
     }
 }
 
+fn dismiss_link(ui: &mut egui::Ui, app: &mut App) {
+    let locale = app.locale;
+    let palette = app.palette;
+    if theme::link(
+        ui,
+        gettext(locale, "Ignore link"),
+        theme::regular(13.0),
+        palette.secondary,
+    )
+    .clicked()
+        && let Some(uri) = app.pending_spotify_link()
+    {
+        app.actions.push(Action::DismissLoginLink(uri.to_owned()));
+    }
+}
+
 /// The logo, account choice and primary action. Manual setup can also show the ID field.
 fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
     let palette = app.palette;
     let locale = app.locale;
     let ctx = ui.ctx().clone();
     ui.set_width(ui.available_width());
-    let short = ctx.content_rect().height() < 400.0;
+    let height = ctx.content_rect().height();
+    let pending = app
+        .pending_spotify_link()
+        .filter(|_| !steps && app.user.is_none())
+        .map(|uri| link_heading(locale, uri));
     // A translated destination may wrap to two lines. Reserve room for
-    // Ignore link above the scroll edge in minimum-height windows.
-    let compact_brand =
-        steps || (ctx.content_rect().height() < 600.0 && app.pending_spotify_link().is_some());
+    // dismissal above the scroll edge in minimum-height windows.
+    let short = height < 400.0 || (pending.is_some() && height < 500.0);
+    let compact_brand = steps || (height < 600.0 && pending.is_some());
     ui.spacing_mut().item_spacing.y = if short {
         4.0
     } else if compact_brand {
@@ -380,12 +400,13 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
         autofill::guide(ui, app, short);
         return;
     }
-    let pending = app
-        .pending_spotify_link()
-        .filter(|_| !steps && app.user.is_none())
-        .map(|uri| link_heading(locale, uri));
     let intro = !short && !steps && matches!(app.auth, AuthStatus::SignedOut);
-    if intro && let Some(title) = &pending {
+    // Keep the destination and dismissal together, above the fold at high
+    // zoom. The heading never includes a query, share code or account ID.
+    if short && let Some(title) = &pending {
+        wrapped(ui, title.as_ref(), theme::medium(14.0), palette.text);
+        dismiss_link(ui, app);
+    } else if intro && let Some(title) = &pending {
         wrapped(ui, title.as_ref(), theme::bold(18.0), palette.text);
         wrapped(
             ui,
@@ -504,7 +525,7 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
             let retry = !steps && app.retry_client_id.is_some() && id.is_some();
             let needs_setup = !steps && id.is_none();
             let paste_and_sign_in = steps && id.is_none();
-            if needs_setup {
+            let setup_hint = |ui: &mut egui::Ui| {
                 wrapped(
                     ui,
                     if cfg!(windows) {
@@ -520,6 +541,12 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
                     theme::regular(12.5),
                     palette.secondary,
                 );
+            };
+            // In a short link prompt, both actions must fit before the
+            // scroll edge even when the translated setup hint wraps.
+            let hint_below = short && pending.is_some();
+            if needs_setup && !hint_below {
+                setup_hint(ui);
             }
             if !short {
                 ui.add_space(4.0);
@@ -540,6 +567,9 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
                 gettext(locale, "Sign in with Spotify")
             };
             let clicked = big_button(ui, app, &label);
+            if needs_setup && hint_below {
+                setup_hint(ui);
+            }
             if paste_and_sign_in && clicked {
                 request_id_paste(&ctx);
             } else if needs_setup && clicked {
@@ -614,23 +644,11 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
     if app.is_connected() && app.soloist_waiting() {
         return;
     }
-    // Keep the main action visible at high zoom. Never display raw share
-    // codes, search terms or account identifiers on a signed-out screen.
-    if let Some(title) = pending {
+    if !short && let Some(title) = pending {
         if !intro {
             wrapped(ui, title, theme::medium(14.0), palette.text);
         }
-        if theme::link(
-            ui,
-            gettext(locale, "Ignore link"),
-            theme::regular(13.0),
-            palette.secondary,
-        )
-        .clicked()
-            && let Some(uri) = app.pending_spotify_link()
-        {
-            app.actions.push(Action::DismissLoginLink(uri.to_owned()));
-        }
+        dismiss_link(ui, app);
     }
     let proxy_id = egui::Id::unique("login-proxy-open");
     let mut proxy_open = ui

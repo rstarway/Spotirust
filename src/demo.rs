@@ -13987,6 +13987,59 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn pending_link_and_connect_fit_the_initial_scroll_view_at_high_zoom() {
+        use crate::i18n::{LOCALES, gettext};
+        use egui::accesskit::Role;
+        for &locale in LOCALES {
+            let (ctx, mut app, _) = blank_app("pending-login-zoom");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.auth = AuthStatus::SignedOut;
+            app.apply(Action::OpenLink("spotify:playlist:AbC123".into()), &ctx);
+            app.actions.clear();
+            for zoom in [2.5, 2.0, 1.75, 1.5, 1.25, 1.0] {
+                let size = egui::vec2(760.0, 520.0) / zoom;
+                let mut draw = || {
+                    let mut out = ctx.run_ui(
+                        egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            ..Default::default()
+                        },
+                        |ui| crate::ui::login::show(&mut app, ui, false),
+                    );
+                    out.textures_delta.clear();
+                    out.platform_output.accesskit_update.unwrap()
+                };
+                draw();
+                let tree = draw();
+                // Account for card margins and the footer. Checking the window
+                // alone misses controls clipped by the scroll area.
+                let bottom = if size.x < 640.0 { 39.0 } else { 89.0 };
+                for (name, role) in [
+                    ("Connect Spotify", Role::Button),
+                    ("Ignore link", Role::Link),
+                ] {
+                    let id = accessible_node(&tree, &gettext(locale, name), role);
+                    let bounds = tree
+                        .nodes
+                        .iter()
+                        .find(|(node, _)| *node == id)
+                        .unwrap()
+                        .1
+                        .bounds()
+                        .unwrap();
+                    assert!(
+                        bounds.y0 >= 0.0 && bounds.y1 <= (size.y - bottom + 0.5) as f64,
+                        "{locale:?} at {zoom}x, {name}: {bounds:?}",
+                    );
+                }
+            }
+            app.backend.shutdown();
+        }
+    }
+
     #[test]
     fn pending_login_link_is_private_and_can_be_dismissed_without_cancelling_sign_in() {
         use crate::i18n::{Locale, gettext};
