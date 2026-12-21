@@ -3602,14 +3602,53 @@ msgstr "Aguardando o Spotify no navegador…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Não abriu? Abra a página de login novamente"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Se o Spotify mostrar “Invalid redirect URI”, adicione {uri} ao seu registro "
-"exatamente assim, salve e entre novamente."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Problemas para entrar?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Ocultar ajuda"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Se o Spotify mostrar “Invalid redirect URI”, adicione este endereço em “Redirect URIs”, salve e entre de novo."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Não foi possível abrir o link curto. Cole o URL completo do Spotify do seu navegador."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Entre para abrir esta playlist"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Entre para abrir esta música"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Entre para abrir este álbum"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Entre para abrir a página do artista"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Entre para abrir este podcast"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Entre para abrir este episódio"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Entre para abrir Músicas Curtidas"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Entre para abrir este perfil"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

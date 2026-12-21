@@ -11976,11 +11976,10 @@ impl App {
     }
 
     fn share_link_failed(&mut self) {
-        self.toast_error(if self.locale.tag().starts_with("ru") {
-            "Не удалось открыть короткую ссылку. Вставь полный адрес из браузера."
-        } else {
-            "Could not open the short link. Paste the full Spotify URL from your browser."
-        });
+        self.toast_error(gettext(
+            self.locale,
+            "Could not open the short link. Paste the full Spotify URL from your browser.",
+        ));
     }
 
     /// Opens the page behind the pending link once the account is signed

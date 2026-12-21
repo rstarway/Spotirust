@@ -317,39 +317,21 @@ fn help_id() -> egui::Id {
 
 // Only render a known type. Never include a share code, search term or ID.
 fn link_heading(locale: crate::i18n::Locale, uri: &str) -> std::borrow::Cow<'static, str> {
-    use crate::i18n::Locale;
     let kind = uri
         .strip_prefix("spotify:")
         .and_then(|s| s.split_once(':'))
         .map(|(kind, _)| kind);
-    let labels = match kind {
-        Some("playlist") => (
-            "Войди, чтобы открыть плейлист",
-            "Sign in to open this playlist",
-        ),
-        Some("track") => ("Войди, чтобы открыть трек", "Sign in to open this track"),
-        Some("album") => ("Войди, чтобы открыть альбом", "Sign in to open this album"),
-        Some("artist") => (
-            "Войди, чтобы открыть страницу исполнителя",
-            "Sign in to view this artist",
-        ),
-        Some("show") => (
-            "Войди, чтобы открыть подкаст",
-            "Sign in to open this podcast",
-        ),
-        Some("episode") => (
-            "Войди, чтобы открыть выпуск",
-            "Sign in to open this episode",
-        ),
-        Some("collection") if uri == "spotify:collection:tracks" => (
-            "Войди, чтобы открыть любимые треки",
-            "Sign in to open Liked Songs",
-        ),
-        _ => return gettext(locale, "Sign in to open this link"),
-    };
-    match locale {
-        Locale::Russian => labels.0.into(),
-        Locale::English => labels.1.into(),
+    match kind {
+        Some("playlist") => gettext(locale, "Sign in to open this playlist"),
+        Some("track") => gettext(locale, "Sign in to open this track"),
+        Some("album") => gettext(locale, "Sign in to open this album"),
+        Some("artist") => gettext(locale, "Sign in to view this artist"),
+        Some("show") => gettext(locale, "Sign in to open this podcast"),
+        Some("episode") => gettext(locale, "Sign in to open this episode"),
+        Some("collection") if uri == "spotify:collection:tracks" => {
+            gettext(locale, "Sign in to open Liked Songs")
+        }
+        Some("user") => gettext(locale, "Sign in to view this profile"),
         _ => gettext(locale, "Sign in to open this link"),
     }
 }
@@ -361,9 +343,13 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
     let ctx = ui.ctx().clone();
     ui.set_width(ui.available_width());
     let short = ctx.content_rect().height() < 400.0;
+    // A translated destination may wrap to two lines. Reserve room for
+    // Ignore link above the scroll edge in minimum-height windows.
+    let compact_brand =
+        steps || (ctx.content_rect().height() < 600.0 && app.pending_spotify_link().is_some());
     ui.spacing_mut().item_spacing.y = if short {
         4.0
-    } else if steps {
+    } else if compact_brand {
         5.0
     } else {
         8.0
@@ -371,14 +357,14 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
     // At high zoom the branding alone can fill the scroll viewport.
     // The version line still names the app in the compact layout.
     if !short {
-        let logo_size = if steps { 56.0 } else { 72.0 };
+        let logo_size = if compact_brand { 56.0 } else { 72.0 };
         let (logo, _) = ui.allocate_exact_size(Vec2::splat(logo_size), egui::Sense::hover());
         theme::logo(ui, logo.center(), logo_size);
         ui.add_space(6.0);
         theme::text(
             ui,
             "Spotirust",
-            theme::bold(if steps { 26.0 } else { 30.0 }),
+            theme::bold(if compact_brand { 26.0 } else { 30.0 }),
             palette.text,
         );
     }
@@ -460,37 +446,22 @@ fn sign_in_column(app: &mut App, ui: &mut egui::Ui, steps: bool) {
             }
             ui.add_space(6.0);
             let mut help = ctx.data(|d| d.get_temp::<bool>(help_id())).unwrap_or(false);
-            let labels = match locale {
-                crate::i18n::Locale::Russian => Some(("Не получается войти?", "Скрыть подсказку")),
-                crate::i18n::Locale::English => Some(("Trouble signing in?", "Hide help")),
-                _ => None,
+            let label = if help {
+                gettext(locale, "Hide help")
+            } else {
+                gettext(locale, "Trouble signing in?")
             };
-            if let Some((show, hide)) = labels
-                && theme::link(
-                    ui,
-                    if help { hide } else { show },
-                    theme::regular(13.0),
-                    palette.secondary,
-                )
-                .clicked()
-            {
+            if theme::link(ui, label, theme::regular(13.0), palette.secondary).clicked() {
                 help = !help;
                 ctx.data_mut(|d| d.insert_temp(help_id(), help));
             }
             if help {
-                let info = if locale == crate::i18n::Locale::Russian {
-                    "Если Spotify пишет «Invalid redirect URI», добавь этот адрес в Redirect URIs, сохрани изменения и повтори вход."
-                } else {
-                    "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
-                };
+                let info = gettext(
+                    locale,
+                    "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again.",
+                );
                 wrapped(ui, info, theme::regular(12.5), palette.secondary);
                 redirect_uri_row(app, ui);
-            } else if labels.is_none() {
-                let message = gettext(
-                    locale,
-                    "If Spotify says “Invalid redirect URI”, add {uri} to your registration exactly, save, and sign in again.",
-                ).replace("{uri}", &crate::auth::personal_redirect_uri());
-                wrapped(ui, message, theme::regular(12.5), palette.secondary);
             }
         }
         status => {
@@ -1134,15 +1105,37 @@ mod tests {
 
     #[test]
     fn pending_heading_shows_only_the_destination_kind() {
-        use crate::i18n::Locale;
-        for locale in [Locale::English, Locale::Russian] {
+        use crate::i18n::{LOCALES, Locale};
+        for &locale in LOCALES {
             let generic = gettext(locale, "Sign in to open this link");
-            for kind in ["track", "album", "artist", "playlist", "episode", "show"] {
-                let heading = link_heading(locale, &format!("spotify:{kind}:PrivateCode"));
-                assert_ne!(heading, generic);
+            let mut headings = std::collections::HashSet::new();
+            for kind in [
+                "track",
+                "album",
+                "artist",
+                "playlist",
+                "episode",
+                "show",
+                "user",
+                "collection",
+            ] {
+                let uri = if kind == "collection" {
+                    "spotify:collection:tracks".to_owned()
+                } else {
+                    format!("spotify:{kind}:PrivateCode")
+                };
+                let heading = link_heading(locale, &uri);
+                assert_ne!(heading, generic, "{locale:?} {kind}");
                 assert!(!heading.contains("PrivateCode"));
+                if locale != Locale::English {
+                    assert_ne!(
+                        heading,
+                        link_heading(Locale::English, &uri),
+                        "{locale:?} {kind}"
+                    );
+                }
+                assert!(headings.insert(heading), "{locale:?} {kind}");
             }
-            assert_ne!(link_heading(locale, "spotify:collection:tracks"), generic);
             for uri in ["spotify:search:PrivateTerm", "https://spoti.fi/PrivateCode"] {
                 assert_eq!(link_heading(locale, uri), generic);
             }

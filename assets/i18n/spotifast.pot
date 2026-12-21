@@ -3436,11 +3436,52 @@ msgstr ""
 msgid "Didn't open? Open the sign-in page again"
 msgstr ""
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr ""
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr ""
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
 msgstr ""
 
 #: src/ui/login.rs:310

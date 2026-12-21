@@ -13599,9 +13599,8 @@ mod tests {
             app.auth = AuthStatus::SignedOut;
             app.actions.clear();
             let uri = "spotify:search:PrivateTerm";
-            app.apply(Action::OpenLink(uri.into()), &ctx);
-            app.actions.clear();
-            let draw = |app: &mut App, events| {
+            let mut commands = Vec::new();
+            let mut draw = |app: &mut App, events| {
                 let mut out = ctx.run_ui(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
@@ -13614,47 +13613,62 @@ mod tests {
                     |ui| crate::ui::login::show(app, ui, false),
                 );
                 out.textures_delta.clear();
+                commands.extend(out.platform_output.commands);
                 out.platform_output.accesskit_update.unwrap()
             };
-            draw(&mut app, vec![]);
-            let tree = draw(&mut app, vec![]);
-            assert!(tree.nodes.iter().all(|(_, n)| {
-                [n.label(), n.value()]
-                    .into_iter()
-                    .flatten()
-                    .all(|s| !s.contains("PrivateTerm"))
-            }));
-            let dismiss = accessible_node(&tree, label, Role::Link);
-            let bounds = tree
-                .nodes
-                .iter()
-                .find(|(id, _)| *id == dismiss)
-                .unwrap()
-                .1
-                .bounds()
-                .unwrap();
-            assert!(bounds.y1 <= 431.0, "{locale:?}: {bounds:?}");
+            for destination in [
+                "spotify:artist:PrivateCode",
+                "spotify:playlist:PrivateCode",
+                "spotify:track:PrivateCode",
+                "spotify:album:PrivateCode",
+                "spotify:show:PrivateCode",
+                "spotify:episode:PrivateCode",
+                "spotify:collection:tracks",
+                "spotify:user:PrivateCode",
+                uri,
+            ] {
+                app.apply(Action::OpenLink(destination.into()), &ctx);
+                app.actions.clear();
+                draw(&mut app, vec![]);
+                let tree = draw(&mut app, vec![]);
+                assert!(tree.nodes.iter().all(|(_, n)| {
+                    [n.label(), n.value()]
+                        .into_iter()
+                        .flatten()
+                        .all(|s| !s.contains("PrivateTerm") && !s.contains("PrivateCode"))
+                }));
+                let dismiss = accessible_node(&tree, label, Role::Link);
+                let bounds = tree
+                    .nodes
+                    .iter()
+                    .find(|(id, _)| *id == dismiss)
+                    .unwrap()
+                    .1
+                    .bounds()
+                    .unwrap();
+                assert!(bounds.y1 <= 431.0, "{locale:?}: {destination} {bounds:?}");
+            }
             app.auth = AuthStatus::WaitingForBrowser {
                 url: "https://example.invalid/".into(),
             };
             draw(&mut app, vec![]);
             let tree = draw(&mut app, vec![]);
-            if matches!(locale, Locale::English | Locale::Russian) {
-                let (show, hide) = if locale == Locale::Russian {
-                    ("Не получается войти?", "Скрыть подсказку")
-                } else {
-                    ("Trouble signing in?", "Hide help")
-                };
-                let toggle = accessible_node(&tree, show, Role::Link);
-                draw(&mut app, vec![accessible_action(toggle, A::Click, None)]);
-                let expanded = draw(&mut app, vec![]);
-                let copy = crate::i18n::gettext(locale, "Copy");
-                accessible_node(&expanded, &copy, Role::Button);
-                let toggle = accessible_node(&expanded, hide, Role::Link);
-                draw(&mut app, vec![accessible_action(toggle, A::Click, None)]);
-                assert!(app.actions.is_empty());
-                assert_eq!(app.pending_spotify_link(), Some(uri));
+            let show = gettext(locale, "Trouble signing in?");
+            let hide = gettext(locale, "Hide help");
+            if locale != Locale::English {
+                assert_ne!(show, "Trouble signing in?", "{locale:?}");
+                assert_ne!(hide, "Hide help", "{locale:?}");
             }
+            let toggle = accessible_node(&tree, &show, Role::Link);
+            draw(&mut app, vec![accessible_action(toggle, A::Click, None)]);
+            let expanded = draw(&mut app, vec![]);
+            let copy = gettext(locale, "Copy");
+            let button = accessible_node(&expanded, &copy, Role::Button);
+            draw(&mut app, vec![accessible_action(button, A::Click, None)]);
+            let toggle = accessible_node(&expanded, &hide, Role::Link);
+            draw(&mut app, vec![accessible_action(toggle, A::Click, None)]);
+            assert!(app.actions.is_empty());
+            assert_eq!(app.pending_spotify_link(), Some(uri));
             let tree = draw(&mut app, vec![]);
             let waiting_dismiss = accessible_node(&tree, label, Role::Link);
             draw(
@@ -13670,6 +13684,13 @@ mod tests {
             assert!(matches!(app.auth, AuthStatus::WaitingForBrowser { .. }));
             let tree = draw(&mut app, vec![]);
             assert!(tree.nodes.iter().all(|(_, n)| n.label() != Some(label)));
+            assert_eq!(
+                commands,
+                [egui::OutputCommand::CopyText(
+                    crate::auth::personal_redirect_uri()
+                )],
+                "{locale:?}"
+            );
             app.backend.shutdown();
         }
     }

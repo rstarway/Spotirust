@@ -3465,14 +3465,53 @@ msgstr "正在等待浏览器中的 Spotify…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "没有打开？重新打开登录页面"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"如果 Spotify 显示“Invalid redirect URI”，请将 {uri} 原样添加到你的注册信息"
-"中，保存后重新登录。"
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "登录遇到问题？"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "隐藏帮助"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "如果 Spotify 显示“Invalid redirect URI”，请将此地址添加到“Redirect URIs”，保存后重新登录。"
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "无法打开短链接。请从浏览器复制完整的 Spotify 网址并粘贴。"
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "登录以打开此歌单"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "登录以打开此歌曲"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "登录以打开此专辑"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "登录以打开艺人页面"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "登录以打开此播客"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "登录以打开此单集"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "登录以打开已点赞的歌曲"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "登录以打开此个人资料"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

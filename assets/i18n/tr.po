@@ -3602,14 +3602,53 @@ msgstr "Tarayıcınızda Spotify bekleniyor…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Açılmadı mı? Giriş sayfasını tekrar açın"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Spotify “Invalid redirect URI” derse {uri} adresini kaydınıza tam olarak "
-"ekleyin, kaydedin ve yeniden giriş yapın."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Oturum açamıyor musun?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Yardımı gizle"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Spotify “Invalid redirect URI” hatası verirse bu adresi “Redirect URIs” bölümüne ekle, kaydet ve tekrar oturum aç."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Kısa bağlantı açılamadı. Tarayıcından Spotify adresinin tamamını yapıştır."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Bu çalma listesini açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Bu şarkıyı açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Bu albümü açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Sanatçı sayfasını açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Bu podcast’i açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Bu bölümü açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Beğenilenler’i açmak için oturum aç"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Bu profili açmak için oturum aç"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

@@ -3646,14 +3646,53 @@ msgstr "Ожидание Spotify в браузере…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Не открылось? Открой страницу входа ещё раз"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Если Spotify пишет «Invalid redirect URI», добавь {uri} в свою регистрацию "
-"точно в таком виде, сохрани и войди снова."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Не получается войти?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Скрыть подсказку"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Если Spotify пишет «Invalid redirect URI», добавь этот адрес в Redirect URIs, сохрани изменения и повтори вход."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Не удалось открыть короткую ссылку. Вставь полный адрес из браузера."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Войди, чтобы открыть плейлист"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Войди, чтобы открыть трек"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Войди, чтобы открыть альбом"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Войди, чтобы открыть страницу исполнителя"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Войди, чтобы открыть подкаст"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Войди, чтобы открыть выпуск"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Войди, чтобы открыть любимые треки"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Войди, чтобы открыть профиль"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

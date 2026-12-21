@@ -3628,14 +3628,53 @@ msgstr "Warte auf Spotify in deinem Browser…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Nicht geöffnet? Anmeldeseite erneut öffnen"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Wenn Spotify „Invalid redirect URI“ meldet, füge {uri} genau so zu deiner "
-"Registrierung hinzu, speichere und melde dich erneut an."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Probleme beim Anmelden?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Hilfe ausblenden"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Bei „Invalid redirect URI“ diese Adresse unter „Redirect URIs“ hinzufügen, speichern und erneut anmelden."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Kurzlink konnte nicht geöffnet werden. Füge die vollständige Spotify-URL aus deinem Browser ein."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Zum Öffnen dieser Playlist anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Zum Öffnen dieses Songs anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Zum Öffnen dieses Albums anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Zum Anzeigen des Künstlerprofils anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Zum Öffnen dieses Podcasts anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Zum Öffnen dieser Folge anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Zum Öffnen der Lieblingssongs anmelden"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Zum Anzeigen dieses Profils anmelden"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

@@ -3614,14 +3614,53 @@ msgstr "A aguardar o Spotify no navegador…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Não abriu? Abre novamente a página de início de sessão"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Se o Spotify disser «Invalid redirect URI», adiciona {uri} ao teu registo "
-"exatamente assim, guarda e inicia sessão novamente."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Problemas ao iniciar sessão?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Ocultar ajuda"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Se o Spotify mostrar «Invalid redirect URI», adiciona este endereço em «Redirect URIs», guarda e volta a iniciar sessão."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Não foi possível abrir a ligação curta. Cola o endereço completo do Spotify a partir do navegador."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Inicia sessão para abrir esta playlist"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Inicia sessão para abrir esta música"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Inicia sessão para abrir este álbum"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Inicia sessão para abrir a página do artista"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Inicia sessão para abrir este podcast"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Inicia sessão para abrir este episódio"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Inicia sessão para abrir Músicas de que gostas"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Inicia sessão para abrir este perfil"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"

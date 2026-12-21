@@ -3639,14 +3639,53 @@ msgstr "En attente de Spotify dans votre navigateur…"
 msgid "Didn't open? Open the sign-in page again"
 msgstr "Rien ne s’est ouvert ? Rouvrir la page de connexion"
 
-#: src/ui/login.rs:257
-#, rust-format
-msgid ""
-"If Spotify says “Invalid redirect URI”, add {uri} to your registration "
-"exactly, save, and sign in again."
-msgstr ""
-"Si Spotify affiche « Invalid redirect URI », ajoutez {uri} tel quel à votre "
-"inscription, enregistrez, puis reconnectez-vous."
+#: src/ui/login.rs
+msgid "Trouble signing in?"
+msgstr "Un problème de connexion ?"
+
+#: src/ui/login.rs
+msgid "Hide help"
+msgstr "Masquer l’aide"
+
+#: src/ui/login.rs
+msgid "If Spotify shows “Invalid redirect URI”, add this address to Redirect URIs, save and try signing in again."
+msgstr "Si Spotify affiche « Invalid redirect URI », ajoutez cette adresse dans « Redirect URIs », enregistrez et reconnectez-vous."
+
+#: src/app.rs
+msgid "Could not open the short link. Paste the full Spotify URL from your browser."
+msgstr "Impossible d’ouvrir le lien court. Collez l’URL complète de Spotify depuis votre navigateur."
+
+#: src/ui/login.rs
+msgid "Sign in to open this playlist"
+msgstr "Connectez-vous pour ouvrir cette playlist"
+
+#: src/ui/login.rs
+msgid "Sign in to open this track"
+msgstr "Connectez-vous pour ouvrir ce titre"
+
+#: src/ui/login.rs
+msgid "Sign in to open this album"
+msgstr "Connectez-vous pour ouvrir cet album"
+
+#: src/ui/login.rs
+msgid "Sign in to view this artist"
+msgstr "Connectez-vous pour ouvrir la page de l’artiste"
+
+#: src/ui/login.rs
+msgid "Sign in to open this podcast"
+msgstr "Connectez-vous pour ouvrir ce podcast"
+
+#: src/ui/login.rs
+msgid "Sign in to open this episode"
+msgstr "Connectez-vous pour ouvrir cet épisode"
+
+#: src/ui/login.rs
+msgid "Sign in to open Liked Songs"
+msgstr "Connectez-vous pour ouvrir Titres likés"
+
+#: src/ui/login.rs
+msgid "Sign in to view this profile"
+msgstr "Connectez-vous pour ouvrir ce profil"
 
 #: src/ui/login.rs:310
 msgid "Sign in with Spotify"
