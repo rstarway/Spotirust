@@ -3970,7 +3970,12 @@ impl App {
     /// Drop local resume state without sending playback commands to any device.
     /// A reconnect to the same account must keep its queue.
     fn forget_playback_session(&mut self) {
-        self.clear_listener_ui |= self.user.is_some() || self.sign_out_requested;
+        if self.user.is_some() || self.sign_out_requested {
+            self.clear_listener_ui = true;
+            // Keep a cold launch link through initial SignedOut events, but
+            // never retry a previous listener's lookup under another account.
+            self.cancel_pending_link();
+        }
         self.library.liked_filters.clear();
         self.preview_generation = self.preview_generation.wrapping_add(1);
         // A form or late lyric response must not follow the next account.
@@ -15750,9 +15755,6 @@ impl App {
                 self.forget_searches();
                 self.forget_playback_session();
                 self.retry_client_id = None;
-                self.pending_link = None;
-                self.link_request = None;
-                self.linked_song = None;
                 self.backend.send(Command::SignOut);
                 self.show_friends_panel = false;
             }
@@ -43971,6 +43973,68 @@ pub(crate) mod tests {
         assert!(app.backend.take_remote_play_requests().is_empty());
         assert!(app.backend.take_transfer_requests().is_empty());
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn a_pending_share_does_not_follow_a_changed_verified_listener() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        let verify = |app: &mut App, id: &str| {
+            app.handle_api(ApiResponse::Me(Ok(User {
+                id: id.into(),
+                product: Some("premium".into()),
+                ..Default::default()
+            })));
+            app.open_pending_link();
+        };
+        let url = "https://spotify.link/AbC123";
+        app.apply(Action::OpenLink(url.into()), &ctx);
+        let old = app.link_request.unwrap();
+        verify(&mut app, "alice");
+        assert_eq!(app.link_request, Some(old));
+        verify(&mut app, "bob");
+        assert!(app.pending_link.is_none() && app.link_request.is_none());
+
+        // The next listener can open the same URL. Only their own reply counts.
+        app.apply(Action::OpenLink(url.into()), &ctx);
+        let new = app.link_request.unwrap();
+        assert_ne!(new, old);
+        let reply = |generation| Event::ShareResolved {
+            generation,
+            uri: Some("spotify:playlist:Latest".into()),
+        };
+        app.handle_backend_events(vec![reply(old)]);
+        assert_eq!(app.page(), &Page::Home);
+        app.handle_backend_events(vec![reply(new)]);
+        assert_eq!(app.page(), &Page::Playlist("Latest".into()));
+        assert!(app.now_playing().is_none());
+    }
+
+    #[test]
+    fn session_loss_drops_an_unresolved_track_but_keeps_new_login_links() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        app.apply(Action::OpenLink("spotify:track:prior".into()), &ctx);
+        assert!(app.track_requests.contains("prior"));
+        app.handle_auth(AuthStatus::SignedOut);
+        assert!(app.pending_spotify_link().is_none());
+
+        // A new launch can arrive while there is no verified listener.
+        app.apply(Action::OpenLink("spotify:playlist:next".into()), &ctx);
+        app.handle_auth(AuthStatus::SignedOut);
+        assert_eq!(app.pending_spotify_link(), Some("spotify:playlist:next"));
+        app.handle_auth(AuthStatus::Connected {
+            username: "bob".into(),
+        });
+        app.handle_api(ApiResponse::Me(Ok(User {
+            id: "bob".into(),
+            product: Some("premium".into()),
+            ..Default::default()
+        })));
+        app.open_pending_link();
+        assert_eq!(app.page(), &Page::Playlist("next".into()));
+        assert!(!app.track_requests.contains("prior"));
+        assert!(app.pending_spotify_link().is_none());
     }
 
     #[test]
