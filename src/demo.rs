@@ -10663,10 +10663,12 @@ mod tests {
 
     #[test]
     fn narrow_settings_keep_controls_on_screen() {
-        use crate::i18n::Locale;
+        use crate::i18n::LOCALES;
         let (ctx, mut app) = accessible_app("settings-layout");
         app.backend.set_offline(true);
-        for locale in [Locale::Russian, Locale::English] {
+        // Exercise the long file path and enabled clear button for a verified listener.
+        app.history_path = Some(app.dirs.history_file("0123456789abcdefghijklmnop"));
+        for &locale in LOCALES {
             app.locale = locale;
             for palette in [
                 crate::theme::Palette::dark(),

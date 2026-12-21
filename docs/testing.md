@@ -367,7 +367,7 @@ In the demo, open Search at 760 × 520. The first song should fit below the top 
 
 Use `--demo-show home-loading` in a tall window to check Made for you, New releases, Recently played and Top artists. Each shelf should reserve space for its cards and expose one loading label to screen readers.
 
-The search tests cover long history entries, translated categories, filters with no matches and the artist link inside the top result. The split search test delivers playlist and catalogue replies in both orders and checks that the original playlist buffer survives. The settings test checks the page and its accessibility bounds at seven widths from 240 to 3840 logical points in Russian and English in both themes. It uses a tall canvas to include controls below the fold.
+The search tests cover long history entries, translated categories, filters with no matches and the artist link inside the top result. The split search test delivers playlist and catalogue replies in both orders and checks that the original playlist buffer survives. The settings test checks the page and its accessibility bounds at seven widths from 240 to 3840 logical points in all 17 languages and both themes, with a long account history path. It uses a tall canvas to include controls below the fold.
 
 For a visual check, use a paused interactive demo in an isolated Windows test profile with a notification area. The automated renderer probe disables the tray icon. Repeat in English and Russian at normal and increased display scale.
 

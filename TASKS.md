@@ -100,7 +100,7 @@ Repeat these checks on the release candidate.
 - [x] Share search results across frames. Reuse the original playlist page in both reply orders and prepare only four song rows for the All preview.
 - [x] Fit long recent queries and translated Browse categories in narrow columns. Cover empty filters, episode-only results and artist links beside Play.
 - [x] Synchronize the template and all 16 translation catalogs for Browse, Now Playing, library controls, lyrics and frame rate settings.
-- [x] Check Settings in both themes and languages from 240 to 3840 logical points. Wrap the equalizer and preset controls and account for icons when positioning the theme buttons.
+- [x] Check Settings in both themes and all 17 languages from 240 to 3840 logical points. Wrap the equalizer and preset controls and account for icons when positioning the theme buttons.
 - [x] Skip the MilkDrop preset scan, controls and shortcuts when the plug-in is not built.
 - [x] Keep the command palette and keyboard selection inside the window from 304×208 to 3840×2160 logical points. Check repeated arrow keys, backdrop dismissal, sign-out and Escape over full-screen lyrics.
 - [x] Constrain filter overflow shading to the chip row. Compare narrow Search in light Russian and dark English at 1024×700 and verify loaded artwork after the initial frame.
