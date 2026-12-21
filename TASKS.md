@@ -210,6 +210,7 @@ See the [Windows testing guide](docs/testing.md#graphics-and-memory) for the con
 - [x] Clear the resume point, recent contexts and local queue on sign-out. Verify the saved session and reject stale queue responses. Preserve the queue on same-account reconnect.
 - [x] Test cold starts from disk with matching, different and missing account IDs. Delay playback and navigation restoration until profile confirmation. Preserve window geometry and prioritize new navigation.
 - [x] Drop playlist drafts, notifications, pending lyric retries and old cover effects on sign-out or account switch. Verify that a failed local history clear is reported and can be retried.
+- [x] Report delayed history cleanup failures across sign-out and account switches. Check a locked Windows history file and retry after unlocking it.
 - [ ] Verify removal of retained local data on disconnect, including play history, cached lyrics, logs and old session files. Document the deletion schedule and test failure handling.
 
 - [x] Verify the installer and ZIP payloads against the compiled executable, license and current notices before generating checksums. Check all three SHA-256 values for the local 0.1.0 build.

@@ -158,6 +158,14 @@ Run these checks without a Spotify account or an audio device.
 cargo test --locked --no-default-features --lib -- play_history_follows_verified_accounts reset_data_forgets_local_plays storage_shows_measured_sizes saving_from_the_ui_thread
 ```
 
+Check delayed writes and retry handling in a temporary state directory.
+
+```powershell
+cargo test --locked --no-default-features --lib -- history_clear play_history_follows sign_out_ cache_removal_warning history::tests
+```
+
+The account-switch test pauses the file writer and delivers both success and failure after a second account loads. The second account should see no success message or active clearing indicator for the first account. A failure should produce an anonymous warning. On Windows another test opens a real temporary file without delete sharing, requests a clear and signs out. The original file must survive the failed replacement. Releasing the lock and retrying under the original account should save an empty list. A retry must preserve the outcome of the earlier write for a pending confirmation.
+
 Run `cargo test --locked --no-default-features --lib sign_out_before_confirmation` to cover closing the window between the sign-out request and its confirmation. The test saves a session, signs out and submits a late search and queue update before the exit save. The queue panel preference should survive. The account ID, queue entries, resume track and search history should be absent.
 
 Exercise the account boundary in the same window with the isolated library tests.

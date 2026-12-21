@@ -78,10 +78,12 @@ Spotirust saves up to 12 recent searches and the Spotify account ID in local set
 
 Spotirust keeps up to 500 local plays per Spotify account. Signing out clears the in-memory list. The local file stays on this PC so the same account can load it again. The Recent tab also includes plays reported by Spotify.
 
-1. To remove local plays, choose **Settings → Storage → Clear history** before signing out. Wait for the confirmation before signing out. If the file cannot be saved, retry the operation. This clears only the current account's local list. It does not erase Spotify's own history. If the file cannot be read, Spotirust leaves it untouched and shows **Unavailable**.
+1. To remove local plays, choose **Settings → Storage → Clear history** before signing out. Wait for **Play history cleared**. If the file cannot be saved, close other copies of Spotirust and try again. This clears only the current account's local list. It does not erase Spotify's own history. If the file cannot be read, Spotirust leaves it untouched and shows **Unavailable**.
 2. Use **Clear artwork** and **Clear audio** in the same section if you also want to remove those caches.
 3. Choose **Settings → Account → Sign out**. Spotirust requests removal of saved Spotify access and cached library, playlist, Home and Liked Songs data. Your browser may still be signed in to Spotify.
 4. To revoke access at Spotify as well, open the [Spotify Apps page](https://www.spotify.com/account/apps/) and choose **Remove Access** for the registration you used. If you created the registration, look for the name you gave it. See [Spotify's instructions](https://support.spotify.com/us/article/spotify-on-other-apps/).
+
+In the development build, a clear that finishes after sign-out or an account change can still trigger a general cleanup warning. It does not show the previous listener’s identity or tracks. If you left before confirmation, sign back in to the original account and check its local history. Clearing another account’s list will not help.
 
 If Spotirust reports that it could not remove sign-in data, check that your Windows account can write to the app’s state directory. Revoke the registration on the Spotify Apps page and retry sign-out after restoring access.
 
