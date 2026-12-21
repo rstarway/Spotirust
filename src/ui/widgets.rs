@@ -2966,6 +2966,8 @@ pub struct CardResponse {
 /// The cover a [`card`] shows: its shape and what its play control does.
 #[derive(Clone, Copy, Default)]
 pub struct CardCover {
+    /// Scope gestures to the destination while retaining one animation per slot.
+    item: Option<u64>,
     /// A circular cover, as an artist's portrait.
     pub circular: bool,
     /// Hover offers a play control; cards that only navigate leave it off.
@@ -2975,6 +2977,11 @@ pub struct CardCover {
 }
 
 impl CardCover {
+    pub(super) fn for_item(mut self, key: impl std::hash::Hash) -> Self {
+        self.item = Some(egui::util::hash(key));
+        self
+    }
+
     /// A square cover that plays on hover.
     pub fn square(playing: bool) -> Self {
         Self {
@@ -3107,6 +3114,7 @@ pub(super) fn sized_card(
     layout: CardLayout,
 ) -> CardResponse {
     let CardCover {
+        item,
         circular,
         playable,
         playing,
@@ -3132,7 +3140,11 @@ pub(super) fn sized_card(
     });
     let height =
         PAD + image_size + TITLE_GAP + title_row + SUBTITLE_GAP + 2.0 * subtitle_row + BOTTOM_PAD;
-    let (rect, response) = ui.allocate_exact_size(vec2(layout.width(), height), Sense::click());
+    let size = vec2(layout.width(), height);
+    let (slot, bounds) = ui.allocate_space(size);
+    let mut response = ui.interact(bounds, slot.with(item), Sense::click());
+    response.set_intrinsic_size(size);
+    let rect = ui.layout().align_size_within_rect(size, bounds);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(
             egui::Role::Button,
@@ -3204,7 +3216,7 @@ pub(super) fn sized_card(
             let show_play = hovered || playing;
             // Official Spotify Encore card Play reveal: 220ms cubic ease-out slide-up + fade.
             let anim = ui.ctx().animate_bool_with_time(
-                response.id.with("card-play-reveal"),
+                slot.with("card-play-reveal"),
                 show_play,
                 crate::motion::seconds(ui.ctx(), 0.22),
             );
@@ -3235,17 +3247,12 @@ pub(super) fn sized_card(
                 if !show_play {
                     child.disable();
                 }
-                play = theme::circle_button(
+                play = theme::card_play_button(
                     &mut child,
-                    if playing {
-                        Icon::PauseFilled
-                    } else {
-                        Icon::PlayFilled
-                    },
+                    response.id,
+                    playing,
                     48.0,
-                    palette.accent,
-                    palette.accent_hover,
-                    palette.on_accent,
+                    &palette,
                     &gettext(app.locale, if playing { "Pause" } else { "Play" }),
                 )
                 .clicked();

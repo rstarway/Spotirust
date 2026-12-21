@@ -6801,15 +6801,18 @@ mod tests {
         let (ctx, mut app) = accessible_app("library-grid-drop-highlight");
         app.settings.sidebar_grid = true;
         let tree = accessible_frame(&ctx, &mut app, vec![]);
+        // Home also has a Liked Songs button. AccessKit node order is
+        // unrelated to layout, so target the card in the leftmost column.
         let liked = tree
             .nodes
             .iter()
-            .find_map(|(_, node)| {
+            .filter_map(|(_, node)| {
                 (node.role() == Role::Button && node.label() == Some("Liked Songs"))
                     .then(|| node.bounds())
                     .flatten()
             })
-            .expect("Liked Songs card");
+            .min_by(|a, b| a.x0.total_cmp(&b.x0))
+            .expect("Liked Songs in the library");
         let pos = egui::pos2(liked.x0 as f32 + 24.0, liked.y0 as f32 + 24.0);
         egui::DragAndDrop::set_payload(
             &ctx,
@@ -13029,6 +13032,118 @@ mod tests {
                 &labels,
             );
             app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn home_refresh_cancels_clicks_on_replaced_tiles() {
+        let (ctx, mut app) = accessible_app("tile-refresh");
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame(&ctx, app, events, crate::ui::home::show)
+        };
+        draw(&mut app, vec![]);
+        let text = draw(&mut app, vec![]);
+        let pos = sidebar_text(&text, &playlist(1).name).center();
+        let mut press = pointer_click(pos, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.home.recently_played.get_mut().unwrap()[0]
+            .context
+            .as_mut()
+            .unwrap()
+            .uri = playlist(2).uri;
+        let changed = draw(&mut app, vec![release]);
+        assert!(sidebar_text(&changed, &playlist(2).name).contains(pos));
+        assert!(
+            app.actions.is_empty(),
+            "opened a replacement tile: {:?}",
+            app.actions
+        );
+        draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::Open(Page::Playlist(id))] if id == "pl2")
+        );
+
+        // In the 1280-point fixture the first tile ends at x=311.
+        let play = egui::pos2(279.0, pos.y);
+        for _ in 0..15 {
+            draw(&mut app, vec![egui::Event::PointerMoved(play)]);
+        }
+        let mut press = pointer_click(play, egui::PointerButton::Primary);
+        let release = press.pop().unwrap();
+        draw(&mut app, press);
+        app.home.recently_played.get_mut().unwrap()[0]
+            .context
+            .as_mut()
+            .unwrap()
+            .uri = playlist(3).uri;
+        draw(&mut app, vec![release]);
+        assert!(
+            app.actions.is_empty(),
+            "played a replacement tile: {:?}",
+            app.actions
+        );
+        draw(&mut app, pointer_click(play, egui::PointerButton::Primary));
+        assert!(
+            matches!(app.actions.as_slice(), [Action::PlayContext { uri, .. }] if uri == &playlist(3).uri),
+            "{:?}",
+            app.actions
+        );
+    }
+
+    #[test]
+    fn home_refresh_cancels_navigation_and_play_on_replaced_shelf_cards() {
+        use crate::model::HomeSection;
+        use crate::ui::home;
+        fn grid(app: &mut App, ui: &mut egui::Ui) {
+            home::section_page(app, ui, HomeSection::TopMixes);
+        }
+
+        for play in [true, false] {
+            let (ctx, mut app) = accessible_app("shelf-refresh");
+            app.open(Page::HomeSection(HomeSection::TopMixes));
+            let draw = |app: &mut App, events| {
+                app.actions.clear();
+                view_frame(&ctx, app, events, grid)
+            };
+            draw(&mut app, vec![]);
+            let title = sidebar_text(&draw(&mut app, vec![]), &top_mix(0).name);
+            let pos = if play {
+                egui::pos2(
+                    title.left() + crate::ui::widgets::CARD_ART - 28.0,
+                    title.top() - 38.0,
+                )
+            } else {
+                title.center()
+            };
+            for _ in 0..18 {
+                draw(&mut app, vec![egui::Event::PointerMoved(pos)]);
+            }
+            let mut press = pointer_click(pos, egui::PointerButton::Primary);
+            let release = press.pop().unwrap();
+            draw(&mut app, press);
+            let mixes = app.home.top_mixes.get_mut().unwrap();
+            mixes[0].id = "replacement".into();
+            mixes[0].uri = "spotify:playlist:replacement".into();
+            draw(&mut app, vec![release]);
+            assert!(
+                app.actions.is_empty(),
+                "activated a replacement card: {:?}",
+                app.actions
+            );
+            draw(&mut app, pointer_click(pos, egui::PointerButton::Primary));
+            if play {
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::PlayContext { uri, .. }] if uri == "spotify:playlist:replacement"),
+                    "{:?}",
+                    app.actions
+                );
+            } else {
+                assert!(
+                    matches!(app.actions.as_slice(), [Action::Open(Page::Playlist(id))] if id == "replacement")
+                );
+            }
         }
     }
 

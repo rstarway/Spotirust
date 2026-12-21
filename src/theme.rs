@@ -893,7 +893,16 @@ pub fn circle_button(
 ) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::click());
     paint_circle_button(
-        ui, rect, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
+        ui,
+        rect,
+        response.id,
+        response,
+        icon,
+        diameter,
+        fill,
+        fill_hover,
+        icon_color,
+        tooltip,
     )
 }
 
@@ -922,7 +931,37 @@ pub fn circle_button_in_cell(
         .round_ui();
     let response = ui.interact(cell, id, Sense::click());
     paint_circle_button(
-        ui, rect, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
+        ui, rect, id, response, icon, diameter, fill, fill_hover, icon_color, tooltip,
+    )
+}
+
+/// The command follows its item while the animation stays with the card slot.
+/// This keeps egui from retaining one hover animation per search result.
+pub(crate) fn card_play_button(
+    ui: &mut egui::Ui,
+    command: egui::Id,
+    playing: bool,
+    diameter: f32,
+    palette: &Palette,
+    tooltip: &str,
+) -> Response {
+    let (slot, rect) = ui.allocate_space(Vec2::splat(diameter));
+    let response = ui.interact(rect, command.with(("play", playing)), Sense::click());
+    paint_circle_button(
+        ui,
+        rect,
+        slot,
+        response,
+        if playing {
+            Icon::PauseFilled
+        } else {
+            Icon::PlayFilled
+        },
+        diameter,
+        palette.accent,
+        palette.accent_hover,
+        palette.on_accent,
+        tooltip,
     )
 }
 
@@ -934,6 +973,7 @@ pub fn circle_button_in_cell(
 fn paint_circle_button(
     ui: &egui::Ui,
     rect: Rect,
+    slot: egui::Id,
     response: Response,
     icon: Icon,
     diameter: f32,
@@ -947,9 +987,11 @@ fn paint_circle_button(
     if ui.is_rect_visible(rect) {
         let hovered = response.hovered();
         // Official Spotify Encore hover scale (--encore-button-hover-scale: 1.04, 150ms).
-        let hover_t =
-            ui.ctx()
-                .animate_bool_with_time(response.id.with("encore-hover"), hovered, 0.15);
+        let hover_t = ui.ctx().animate_bool_with_time(
+            slot.with("encore-hover"),
+            hovered,
+            crate::motion::seconds(ui.ctx(), 0.15),
+        );
         let grow = 1.0 + 0.04 * hover_t;
         let radius = diameter / 2.0 * grow;
         let fill = fill.lerp_to_gamma(fill_hover, hover_t);

@@ -3826,7 +3826,7 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 pick_image(&playlist.images, app.art_px(widgets::CARD_ART)),
                 &playlist.name,
                 &title,
-                widgets::CardCover::square(false),
+                widgets::CardCover::square(false).for_item(&playlist.uri),
             );
             if card.play {
                 app.actions.push(Action::PlayContext {

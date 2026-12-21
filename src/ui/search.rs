@@ -602,7 +602,7 @@ fn artist_card(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
         pick_image(&artist.images, card_art),
         &artist.name,
         &gettext(app.locale, "Artist"),
-        widgets::CardCover::portrait(playing_here),
+        widgets::CardCover::portrait(playing_here).for_item((&artist.uri, context_here)),
     );
     if card.play {
         if context_here {
@@ -673,7 +673,7 @@ fn album_card(app: &mut App, ui: &mut egui::Ui, album: &crate::api::models::Albu
         pick_image(&album.images, card_art),
         &album.name,
         subtitle.trim_start_matches(" • "),
-        widgets::CardCover::square(playing_here),
+        widgets::CardCover::square(playing_here).for_item((&album.uri, context_here)),
     );
     if card.play {
         if context_here {
@@ -740,7 +740,7 @@ fn playlist_card(app: &mut App, ui: &mut egui::Ui, playlist: &crate::api::models
         &playlist.name,
         // Translators: {owner} is the name of the playlist's owner.
         &gettext(app.locale, "By {owner}").replace("{owner}", playlist.owner_name()),
-        widgets::CardCover::square(playing_here),
+        widgets::CardCover::square(playing_here).for_item((&playlist.uri, context_here)),
     );
     if card.play {
         if context_here {
@@ -815,7 +815,7 @@ fn show_card(app: &mut App, ui: &mut egui::Ui, show: &crate::api::models::Show) 
         pick_image(&show.images, card_art),
         &show.name,
         &show.publisher,
-        widgets::CardCover::default(),
+        widgets::CardCover::default().for_item(&show.uri),
     );
     if card.clicked {
         app.actions.push(Action::Open(Page::Show(show.id.clone())));

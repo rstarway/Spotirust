@@ -54,7 +54,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                     pick_image(&album.images, card_art),
                     &album.name,
                     &subtitle,
-                    widgets::CardCover::square(playing_here),
+                    widgets::CardCover::square(playing_here).for_item((&album.uri, context_here)),
                 );
                 if card.play {
                     if context_here {
@@ -114,7 +114,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                     pick_image(&artist.images, card_art),
                     &artist.name,
                     &artist_label,
-                    widgets::CardCover::portrait(playing_here),
+                    widgets::CardCover::portrait(playing_here)
+                        .for_item((&artist.uri, context_here)),
                 );
                 if card.play {
                     if context_here {
@@ -174,7 +175,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, page: Page) {
                     pick_image(&show.images, card_art),
                     &show.name,
                     &show.publisher,
-                    widgets::CardCover::default(),
+                    widgets::CardCover::default().for_item(&show.uri),
                 );
                 if card.clicked {
                     app.actions.push(Action::Open(Page::Show(id)));

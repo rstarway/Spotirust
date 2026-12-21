@@ -346,18 +346,22 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                 else {
                     break;
                 };
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(tile_width, height), Sense::click());
+                let size = vec2(tile_width, height);
+                let (slot, bounds) = ui.allocate_space(size);
+                let mut response = ui.interact(bounds, slot.with((page, uri)), Sense::click());
+                response.set_intrinsic_size(size);
+                let rect = ui.layout().align_size_within_rect(size, bounds);
                 response.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), name.as_str())
                 });
+                let mut play_child = false;
                 if ui.is_rect_visible(rect) {
                     let hovered = ui.rect_contains_pointer(rect);
                     if hovered {
                         hovered_art = image.clone();
                     }
                     let hover_t = ui.ctx().animate_bool_with_time(
-                        response.id.with("tile-hover"),
+                        slot.with("tile-hover"),
                         hovered,
                         hover_duration,
                     );
@@ -435,6 +439,7 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                             pos2(rect.right() - 8.0 - play_size * 0.5, rect.center().y),
                             Vec2::splat(play_size),
                         );
+                        play_child = true;
                         let mut child =
                             ui.new_child(egui::UiBuilder::new().max_rect(button).layout(
                                 egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
@@ -443,17 +448,12 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                         if !hovered {
                             child.disable();
                         }
-                        if theme::circle_button(
+                        if theme::card_play_button(
                             &mut child,
-                            if playing_here {
-                                Icon::PauseFilled
-                            } else {
-                                Icon::PlayFilled
-                            },
+                            response.id.with(context_here),
+                            playing_here,
                             play_size,
-                            palette.accent,
-                            palette.accent_hover,
-                            palette.on_accent,
+                            &palette,
                             &gettext(app.locale, if playing_here { "Pause" } else { "Play" }),
                         )
                         .clicked()
@@ -474,6 +474,10 @@ fn quick_access(app: &mut App, ui: &mut egui::Ui) {
                             }
                         }
                     }
+                }
+                // Keep later tile slots stable when this Play button fades out.
+                if !play_child {
+                    ui.skip_ahead_auto_ids(1);
                 }
                 if response.clicked() {
                     app.actions.push(Action::Open(page.clone()));
@@ -576,7 +580,7 @@ fn context_cards<'a>(
             pick_image(images, card_art),
             name,
             &item.subtitle(app),
-            cover,
+            cover.for_item((uri, here)),
             layout,
         );
         if card.play {
@@ -859,7 +863,8 @@ fn recent_cards(app: &mut App, ui: &mut egui::Ui, layout: widgets::CardLayout, i
             track.image(card_art),
             &track.name,
             &track.artist_names(),
-            widgets::CardCover::square(false),
+            widgets::CardCover::square(false)
+                .for_item((&track.uri, track.album.as_ref().map(|a| &a.id))),
             layout,
         );
         if card.play {
@@ -1000,7 +1005,7 @@ fn podcasts(app: &mut App, ui: &mut egui::Ui) {
                         .or_else(|| pick_image(&show.images, card_art)),
                     &episode.name,
                     &subtitle,
-                    widgets::CardCover::square(false),
+                    widgets::CardCover::square(false).for_item((&episode.uri, &show.id)),
                     layout,
                 );
                 if card.play {

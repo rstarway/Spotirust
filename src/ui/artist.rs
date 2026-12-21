@@ -247,7 +247,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
                         pick_image(&artist.images, card_art),
                         &artist.name,
                         &artist_label,
-                        widgets::CardCover::portrait(playing_here),
+                        widgets::CardCover::portrait(playing_here)
+                            .for_item((&artist.uri, context_here)),
                     );
                     if card.play {
                         if context_here {
@@ -307,7 +308,7 @@ fn release_card(
         pick_image(&album.images, app.art_px(layout.art())),
         &album.name,
         subtitle.trim_start_matches(" • "),
-        widgets::CardCover::square(playing_here),
+        widgets::CardCover::square(playing_here).for_item((&album.uri, context_here)),
         layout,
     );
     if card.play {
