@@ -648,57 +648,30 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
         let mut queue_ui = ui.new_child(UiBuilder::new().max_rect(queue_rect));
         super::queue::fullscreen_column(app, &mut queue_ui);
     }
+    // Centre the cover and words as one group, even beside the queue.
+    // Extra width belongs to the outer margins, never the gap between them.
+    let span = Rect::from_min_max(below.min, pos2(lyrics_end, below.bottom()));
+    let min_side = if app.show_queue_panel { 160.0 } else { 200.0 };
     if words {
-        if app.show_queue_panel {
-            // The cover docks left; the lyrics take the middle that remains.
-            let room = lyrics_end - below.left();
-            let side = (room * 0.42)
-                .min(below.height() - 90.0)
-                .min(room - gap - MIN_LYRICS_WITH_COVER)
-                .clamp(160.0, 520.0);
-            let column = Rect::from_min_size(
-                pos2(below.left(), below.center().y - (side + 90.0) / 2.0),
-                vec2(side, side + 90.0),
-            );
-            big_cover(app, ui, column, Align::Min);
-            let lyrics_avail = lyrics_end - column.right() - gap;
-            let lyrics_width = lyrics_avail.clamp(80.0, LYRICS_BESIDE_WIDTH);
-            // Centre the block between the cover and the queue when there is
-            // room to spare; it hugs the cover on narrow windows.
-            let lyrics_x = column.right() + gap + (lyrics_avail - lyrics_width).max(0.0) / 2.0;
-            let lyrics = Rect::from_min_max(
-                pos2(lyrics_x, below.top()),
-                pos2(lyrics_x + lyrics_width, below.bottom()),
-            );
-            let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
-            fullscreen_contents(app, &mut content);
-        } else {
-            // The cover and the lyrics are one group, centred in the window.
-            let side = (below.width() * 0.38)
-                .min(below.height() - 90.0)
-                .clamp(200.0, 520.0);
-            let lyrics_width = (below.width() - side - gap).min(LYRICS_BESIDE_WIDTH);
-            let left = below.center().x - (side + gap + lyrics_width) / 2.0;
-            let column = Rect::from_min_size(
-                pos2(left, below.center().y - (side + 90.0) / 2.0),
-                vec2(side, side + 90.0),
-            );
-            big_cover(app, ui, column, Align::Min);
-            let lyrics = Rect::from_min_max(
-                pos2(column.right() + gap, below.top()),
-                pos2(column.right() + gap + lyrics_width, below.bottom()),
-            );
-            let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
-            fullscreen_contents(app, &mut content);
-        }
-    } else {
-        let span = Rect::from_min_max(
-            pos2(below.left(), below.top()),
-            pos2(lyrics_end, below.bottom()),
+        let fraction = if app.show_queue_panel { 0.42 } else { 0.38 };
+        let side = (span.width() * fraction)
+            .min(span.height() - 90.0)
+            .min(span.width() - gap - MIN_LYRICS_WITH_COVER)
+            .clamp(min_side, 520.0);
+        let width = (span.width() - side - gap).min(LYRICS_BESIDE_WIDTH);
+        let left = span.center().x - (side + gap + width) / 2.0;
+        let column = Rect::from_min_size(
+            pos2(left, span.center().y - (side + 90.0) / 2.0),
+            vec2(side, side + 90.0),
         );
-        // Without the queue the span is the whole room, matching the stock
-        // centred cover exactly.
-        let min_side = if app.show_queue_panel { 160.0 } else { 200.0 };
+        big_cover(app, ui, column, Align::Min);
+        let lyrics = Rect::from_min_size(
+            pos2(column.right() + gap, span.top()),
+            vec2(width, span.height()),
+        );
+        let mut content = ui.new_child(UiBuilder::new().max_rect(lyrics));
+        fullscreen_contents(app, &mut content);
+    } else {
         let side = (span.height() - 140.0)
             .min(span.width() * 0.5)
             .clamp(min_side, 560.0);
@@ -729,6 +702,30 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
                 (gettext(app.locale, "Loading…"), Default::default())
             }
         };
+        if matches!(app.lyrics, Loadable::Failed(_)) {
+            // Keep the full error on hover and leave Retry inside the column.
+            let status = Rect::from_min_max(
+                pos2(span.left(), column.bottom() + 8.0),
+                pos2(span.right(), rect.bottom()),
+            );
+            let mut status = ui.new_child(
+                UiBuilder::new()
+                    .max_rect(status)
+                    .layout(Layout::top_down(Align::Center)),
+            );
+            status.spacing_mut().item_spacing.y = 4.0;
+            theme::text(
+                &mut status,
+                heading,
+                theme::semibold(13.0),
+                Color32::from_gray(200),
+            );
+            let label = gettext(app.locale, "Try again");
+            if theme::pill_button(&mut status, &theme::Palette::dark(), &label, false).clicked() {
+                app.actions.push(Action::RetryLyrics);
+            }
+            return;
+        }
         let heading = ui.painter().text(
             pos2(column.center().x, column.bottom() + 8.0),
             egui::Align2::CENTER_TOP,
@@ -736,22 +733,6 @@ fn with_cover(app: &mut App, ui: &mut egui::Ui, rect: Rect, top: f32) {
             theme::semibold(13.0),
             Color32::from_gray(200),
         );
-        if matches!(app.lyrics, Loadable::Failed(_)) {
-            let retry = Rect::from_center_size(
-                pos2(column.center().x, heading.bottom() + 24.0),
-                vec2(column.width(), 32.0),
-            );
-            let mut retry_ui = ui.new_child(
-                UiBuilder::new()
-                    .max_rect(retry)
-                    .layout(Layout::top_down(Align::Center)),
-            );
-            let label = gettext(app.locale, "Try again");
-            if theme::pill_button(&mut retry_ui, &theme::Palette::dark(), &label, false).clicked() {
-                app.actions.push(Action::RetryLyrics);
-            }
-            return;
-        }
         ui.painter().text(
             pos2(column.center().x, heading.bottom() + 4.0),
             egui::Align2::CENTER_TOP,

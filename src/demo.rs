@@ -14255,19 +14255,28 @@ mod tests {
                 let (ctx, mut app) = accessible_app("queue-header-focus");
                 app.backend.set_offline(true);
                 app.locale = locale;
+                app.show_queue_panel = true;
+                app.lyrics_fullscreen = fullscreen.then_some(false);
                 let frame = |app: &mut App, height, events| {
                     let mut out = ctx.run_ui(
                         egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
-                                egui::vec2(304.0, height),
+                                egui::vec2(
+                                    if fullscreen && height >= 300. {
+                                        840.
+                                    } else {
+                                        304.
+                                    },
+                                    height,
+                                ),
                             )),
                             events,
                             ..Default::default()
                         },
                         |ui| {
                             if fullscreen {
-                                crate::ui::queue::fullscreen_column(app, ui);
+                                crate::ui::lyrics::fullscreen(app, ui);
                             } else {
                                 crate::ui::queue::side_panel(app, ui);
                             }
@@ -14294,7 +14303,7 @@ mod tests {
                     vec![accessible_action(ids[1], Access::Focus, None)],
                 );
                 assert_eq!(focused.focus, ids[1]);
-                for height in [104.0, 76.0, 300.0, 90.0] {
+                for height in [104.0, 182.0, 300.0, 90.0] {
                     let tree = frame(&mut app, height, vec![]);
                     assert_eq!(
                         header(&tree),
@@ -14752,6 +14761,171 @@ mod tests {
             if let Some(below) = below {
                 assert!(centred(&shapes, below), "{below} under the cover");
             }
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn fullscreen_queue_centres_the_art_and_lyrics_together() {
+        let (ctx, mut app) = accessible_app("queue-lyrics-wide");
+        app.backend.set_offline(true);
+        app.lyrics_fullscreen = Some(false);
+        app.show_queue_panel = true;
+        app.settings.queue_width = 360.;
+        app.lyrics = Loadable::Loaded(Some(sample_lyrics()));
+        app.lyrics_following = false;
+        for width in [1920., 3840.] {
+            let frame = |app: &mut App| {
+                view_frame_sized(
+                    &ctx,
+                    app,
+                    vec![],
+                    crate::ui::lyrics::fullscreen,
+                    egui::vec2(width, 1080.),
+                )
+            };
+            frame(&mut app);
+            let rows = frame(&mut app);
+            let cover = rows
+                .iter()
+                .filter(|(t, _)| t == "Rosewood")
+                .map(|(_, r)| *r)
+                .min_by(|a, b| a.left().total_cmp(&b.left()))
+                .unwrap();
+            let words = sidebar_text(&rows, "Streetlights blinking down the river road");
+            // The cover and lyrics reach their caps at these widths.
+            let (cover_width, lyrics_width, gap) = (520., 640., 64.);
+            let middle = (width - app.settings.queue_width - gap) / 2.;
+            let group_width = cover_width + gap + lyrics_width;
+            assert!(
+                (cover.left() - (middle - group_width / 2.)).abs() < 1.,
+                "{width}: {cover:?}"
+            );
+            assert!(
+                (words.left() - cover.left() - cover_width - gap).abs() < 1.,
+                "{width}: {words:?}"
+            );
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn fullscreen_queue_leaves_room_to_retry_a_long_lyrics_error() {
+        let (ctx, mut app) = accessible_app("lyrics-queue-error");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::English;
+        app.lyrics_fullscreen = Some(false);
+        app.show_queue_panel = true;
+        app.settings.queue_width = 380.;
+        app.lyrics = Loadable::Failed("Connection interrupted. ".repeat(20));
+        let frame = |app: &mut App, events| {
+            view_frame_sized(
+                &ctx,
+                app,
+                events,
+                crate::ui::lyrics::fullscreen,
+                egui::vec2(1024., 480.),
+            )
+        };
+        frame(&mut app, vec![]);
+        let rows = frame(&mut app, vec![]);
+        let retry = sidebar_text(&rows, "Try again");
+        assert!(retry.bottom() < 480.);
+        let (_, error) = rows
+            .iter()
+            .find(|(t, _)| t.contains("Connection interrupted"))
+            .unwrap();
+        assert!(error.left() >= 48. && error.right() <= 532., "{error:?}");
+        assert!(error.bottom() < retry.top());
+        app.actions.clear();
+        frame(
+            &mut app,
+            pointer_click(retry.center(), egui::PointerButton::Primary),
+        );
+        assert!(app.actions.iter().any(|a| matches!(a, Action::RetryLyrics)));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn fullscreen_queue_keeps_scroll_when_docking() {
+        let (ctx, mut app) = accessible_app("queue-dock-scroll");
+        app.backend.set_offline(true);
+        app.locale = crate::i18n::Locale::English;
+        app.show_queue_panel = true;
+        app.lyrics_fullscreen = Some(false);
+        app.settings.queue_width = 360.;
+        let frame = |app: &mut App, width, events| {
+            view_frame_sized(
+                &ctx,
+                app,
+                events,
+                crate::ui::lyrics::fullscreen,
+                egui::vec2(width, 290.),
+            )
+        };
+        frame(&mut app, 512., vec![]);
+        let initial = frame(&mut app, 512., vec![]);
+        let in_view = |rows: &[(String, egui::Rect)]| {
+            rows.iter()
+                .any(|(t, r)| t == "Now playing" && r.top() >= 80.)
+        };
+        assert!(in_view(&initial));
+        for _ in 0..15 {
+            frame(
+                &mut app,
+                512.,
+                vec![
+                    egui::Event::PointerMoved(egui::pos2(150., 165.)),
+                    egui::Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: egui::vec2(0., -10.),
+                        modifiers: egui::Modifiers::NONE,
+                        phase: egui::TouchPhase::Move,
+                        source: egui::MouseWheelSource::Unknown,
+                    },
+                ],
+            );
+        }
+        for width in [512., 840., 512.] {
+            let rows = frame(&mut app, width, vec![]);
+            assert!(!in_view(&rows), "queue jumped back to the top at {width}");
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn fullscreen_queue_drag_uses_the_rendered_width() {
+        for (width, right) in [(700., 692.), (1024., 976.)] {
+            let (ctx, mut app) = accessible_app("queue-grip");
+            app.backend.set_offline(true);
+            app.lyrics_fullscreen = Some(false);
+            app.show_queue_panel = true;
+            app.settings.queue_width = 540.;
+            let frame = |app: &mut App, events| {
+                view_frame_sized(
+                    &ctx,
+                    app,
+                    events,
+                    crate::ui::lyrics::fullscreen,
+                    egui::vec2(width, 580.),
+                )
+            };
+            let pos = egui::pos2(right - 380., 240.);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(&mut app, vec![]);
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(pos), button(pos, true)],
+            );
+            let end = pos + egui::vec2(48., 0.);
+            frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+            frame(&mut app, vec![button(end, false)]);
+            assert_eq!(app.settings.queue_width, 332., "width {width}");
             app.backend.shutdown();
         }
     }
