@@ -619,6 +619,7 @@ pub fn populate(app: &mut App) {
     let millis = oldest.as_second() * 1000 + i64::from(oldest.subsec_nanosecond() / 1_000_000);
     app.recents.after = Some(millis.to_string());
     app.recents.complete = false;
+    app.rebuild_recents();
     // Podcast shelf: episodes to continue and new ones, dated from today so
     // the new ones stay new.
     let today = jiff::Zoned::now().date();
@@ -1559,7 +1560,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.show_queue_panel = true;
                 app.queue = match surface {
                     "queue-loading" => Loadable::Loading,
-                    "queue-error" => Loadable::Failed("Connection interrupted".into()),
+                    "queue-error" => Loadable::Failed("connection closed".into()),
                     _ => Loadable::Loaded(Queue::default()),
                 };
             }
@@ -1572,7 +1573,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.recents.loaded_once = true;
                 app.recents.loading = surface == "recents-loading";
                 app.recents.error =
-                    (surface == "recents-error").then(|| "Connection interrupted".into());
+                    (surface == "recents-error").then(|| "connection closed".into());
             }
             "collection-loading" => match app.page().clone() {
                 Page::Playlist(id) => {
@@ -13844,6 +13845,86 @@ mod tests {
             "MilkDrop's screen until the window's has said: {said:?}"
         );
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn short_recents_explains_empty_history_above_the_player() {
+        use crate::i18n::{Locale, gettext};
+        for locale in [Locale::English, Locale::Russian] {
+            let (ctx, mut app) = accessible_app("short-recents");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.queue_tab = QueueTab::Recents;
+            app.recents.items.clear();
+            app.recents_view = Default::default();
+            app.recents.complete = true;
+            for height in [182.0, 80.0, 140.0] {
+                let size = egui::vec2(304.0, height);
+                let view = crate::ui::queue::side_panel;
+                view_frame_sized(&ctx, &mut app, vec![], view, size);
+                let rows = view_frame_sized(&ctx, &mut app, vec![], view, size);
+                for text in ["No recent plays", "Played songs appear here."] {
+                    let label = gettext(locale, text);
+                    let rect = sidebar_text(&rows, &label);
+                    assert!(
+                        rect.bottom() <= height - 4.0,
+                        "{locale:?} {height} {label} {rect:?}"
+                    );
+                }
+            }
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn narrow_recents_keeps_retry_inside_the_panel() {
+        use crate::i18n::{Locale, gettext};
+        for locale in [Locale::English, Locale::Russian] {
+            let (ctx, mut app) = accessible_app("recents-error-wrap");
+            app.backend.set_offline(true);
+            app.locale = locale;
+            app.queue_tab = QueueTab::Recents;
+            app.recents.loaded_once = true;
+            app.recents.loading = false;
+            app.recents.error = Some("The service could not fetch the next group of recently played songs. Please try again later.".into());
+            let size = egui::vec2(240.0, 350.0);
+            let view = crate::ui::queue::fullscreen_column;
+            for has_rows in [true, false] {
+                if !has_rows {
+                    app.recents_view = std::sync::Arc::from([]);
+                }
+                assert_eq!(!app.recents_view.is_empty(), has_rows);
+                view_frame_sized(&ctx, &mut app, vec![], view, size);
+                let rows = view_frame_sized(&ctx, &mut app, vec![], view, size);
+                let retry = sidebar_text(&rows, &gettext(locale, "Retry"));
+                assert!(retry.right() < size.x - 12.0, "{locale:?} {retry:?}");
+                app.actions.clear();
+                view_frame_sized(
+                    &ctx,
+                    &mut app,
+                    pointer_click(retry.center(), egui::PointerButton::Primary),
+                    view,
+                    size,
+                );
+                assert!(app.actions.iter().any(|action| matches!(
+                    (has_rows, action),
+                    (true, Action::LoadMoreRecents) | (false, Action::ReloadRecents)
+                )));
+            }
+            // With the header scrolling above the message, keep the
+            // retry action in the first visible part of the panel.
+            app.recents.error = Some("connection closed".into());
+            let size = egui::vec2(304.0, 80.0);
+            let view = crate::ui::queue::side_panel;
+            view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let rows = view_frame_sized(&ctx, &mut app, vec![], view, size);
+            let retry = sidebar_text(&rows, &gettext(locale, "Retry"));
+            assert!(retry.bottom() <= size.y - 4.0, "{locale:?} {retry:?}");
+            let network = gettext(locale, "Network connection error. Check your connection.");
+            let message = sidebar_text(&rows, &network);
+            assert!(message.bottom() <= size.y - 4.0, "{locale:?} {message:?}");
+            app.backend.shutdown();
+        }
     }
 
     #[test]

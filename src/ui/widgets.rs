@@ -3688,16 +3688,29 @@ pub(super) fn error_with_retry(
 ) {
     let palette = app.palette;
     let message = sanitize_error_message(message, app.locale);
+    let label = egui::Label::new(
+        egui::RichText::new(message.as_ref())
+            .font(theme::regular(13.0))
+            .color(palette.secondary),
+    )
+    .wrap();
+    if ui.clip_rect().height() < 112.0
+        && let Some(retry) = retry
+    {
+        // A second line of controls would start below the player bar.
+        ui.horizontal_top(|ui| {
+            if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Retry"), false)
+                .clicked()
+            {
+                app.actions.push(retry());
+            }
+            ui.add(label);
+        });
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         theme::icon(ui, Icon::CircleAlert, 16.0, palette.danger);
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(message.as_ref())
-                    .font(theme::regular(13.0))
-                    .color(palette.secondary),
-            )
-            .wrap(),
-        );
+        ui.add(label);
         if let Some(retry) = retry
             && theme::soft_button(
                 ui,
@@ -3715,6 +3728,26 @@ pub(super) fn error_with_retry(
 
 /// Where a page has nothing to show: fastframe-ui's empty state.
 pub fn empty_state(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, body: &str) {
+    // On short panels the normal page padding can push both lines below
+    // the viewport. Keep the text visible even when the icon cannot fit.
+    let height = ui.clip_rect().height();
+    if height < 200.0 {
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            if height >= 100.0 {
+                ui.add_space(8.0);
+                theme::icon(ui, icon, 24.0, palette.dim);
+                ui.add_space(4.0);
+            }
+            for (text, font, color) in [
+                (title, theme::semibold(14.0), palette.text),
+                (body, theme::regular(13.0), palette.secondary),
+            ] {
+                ui.add(egui::Label::new(egui::RichText::new(text).font(font).color(color)).wrap());
+            }
+        });
+        return;
+    }
     ui.add_space(48.0);
     ui.add(
         fastframe_ui::Empty::new()

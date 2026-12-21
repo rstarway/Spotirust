@@ -263,8 +263,10 @@ At a 760 × 520 window size and 250% app zoom, the content area has at most 304 
 
 With Search focused at the same zoom, press Ctrl+B. Focus should move to the library toggle. Escape should return to Search without changing the query. Repeat with Ctrl+Shift+Q and check that focus moves to the selected Queue or Recent tab. Shrink the window until the tabs scroll with the songs, then enlarge it. Press Enter to activate the focused tab. Check both the side panel and the queue beside full-screen lyrics.
 
+For the Recent tab, compare `--demo-show recents`, `--demo-show recents-empty` and `--demo-show recents-error`. The first view should show sample history. At 760 × 520 and 250% zoom, check that the empty view explains where plays will appear and that a network failure leaves Retry visible above the player. Repeat at 1024 × 700 and 200% zoom in the light theme. The narrow panel tests click Retry with and without existing rows and check which page reloads.
+
 ```powershell
-cargo test --locked --no-default-features --features demo-memory --lib -- compact_panel panel_minimum short_library_scroll short_window queue_header_keeps_keyboard_focus
+cargo test --locked --no-default-features --features demo-memory --lib -- compact_panel panel_minimum short_library_scroll short_window queue_header_keeps_keyboard_focus short_recents_ narrow_recents_
 ```
 
 The following filters exercise the library, window geometry and accessibility tree without a native window. They use sample data. Run them from the repository root.

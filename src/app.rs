@@ -12396,7 +12396,7 @@ impl App {
     }
 
     /// Merges local and Spotify history for the Recent tab.
-    fn rebuild_recents(&mut self) {
+    pub(crate) fn rebuild_recents(&mut self) {
         self.recents_view = crate::history::merged(self.plays.plays(), &self.recents.items).into();
     }
 

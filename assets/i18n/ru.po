@@ -773,7 +773,7 @@ msgstr "Сортировать по длительности"
 
 #: src/ui/widgets.rs:3200 src/app.rs:15902 src/app.rs:15916
 msgid "Network connection error. Check your connection."
-msgstr "Ошибка сетевого подключения. Проверьте соединение."
+msgstr "Ошибка сети. Проверь подключение."
 
 #: src/ui/widgets.rs:3522
 msgid "Cut"

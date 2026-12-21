@@ -599,22 +599,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
             return;
         }
         if let Some(err) = error {
-            ui.horizontal(|ui| {
-                ui.add_space(8.0);
-                theme::icon(ui, Icon::CircleAlert, 16.0, palette.danger);
-                theme::text(ui, &err, theme::regular(13.0), palette.secondary);
-                if theme::soft_button(
-                    ui,
-                    &palette,
-                    Some(Icon::Refresh),
-                    &gettext(app.locale, "Retry"),
-                    false,
-                )
-                .clicked()
-                {
-                    app.actions.push(Action::ReloadRecents);
-                }
-            });
+            widgets::error_with_retry(ui, app, &err, Some(|| Action::ReloadRecents));
             return;
         }
         if loaded_once {
@@ -633,21 +618,7 @@ fn recents_contents(app: &mut App, ui: &mut egui::Ui) {
 
     // Show error inline if we have items but also an error on next page.
     if let Some(err) = error {
-        ui.horizontal(|ui| {
-            theme::icon(ui, Icon::CircleAlert, 14.0, palette.danger);
-            theme::text(ui, &err, theme::regular(12.0), palette.secondary);
-            if theme::soft_button(
-                ui,
-                &palette,
-                Some(Icon::Refresh),
-                &gettext(app.locale, "Retry"),
-                false,
-            )
-            .clicked()
-            {
-                app.actions.push(Action::LoadMoreRecents);
-            }
-        });
+        widgets::error_with_retry(ui, app, &err, Some(|| Action::LoadMoreRecents));
         ui.add_space(6.0);
     }
 
