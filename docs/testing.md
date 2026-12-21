@@ -180,6 +180,16 @@ cargo test --locked --no-default-features --lib -- pending_heading_shows pending
 
 The layout test opens nine destinations in each bundled language at 760 × 520 logical points. It checks the bottom edge of **Ignore link** and scans accessibility labels and values for private test strings. During browser sign-in it opens help, invokes **Copy**, closes help and dismisses the pending link. The only clipboard command must contain the redirect URI. Session tests cover a delayed short-link response and a track lookup interrupted by sign-out. Repeat with a real browser and two accounts before tagging.
 
+Check sign-in recovery without opening a browser.
+
+```powershell
+cargo test --locked --no-default-features --lib -- translated_windows_login_retry zoomed_login escape_leaves_manual closing_manual_registration
+```
+
+On Windows, all bundled languages must offer retry after a timeout, refusal or unavailable browser. Retry should reuse the pending registration. **Start over** should forget it. At 304 × 208 logical points, keep the primary action and the manual field in view.
+
+For the packaged check, use a test profile and an empty clipboard. Open manual setup, type a partial value and wait a moment. Press Escape, reopen the field and press Ctrl+Z. The field must stay empty. Repeat with **Back**. A partial value must never start sign-in or replace a saved registration.
+
 Install the setup test prerequisites above and `pywin32`. Test only a trusted local build. The check runs the installer in payload verification mode and launches the player from the selected directory and ZIP. Use the same checkout that produced the candidate.
 
 ```powershell
