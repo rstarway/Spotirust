@@ -367,6 +367,14 @@ In the demo, open Search at 760 × 520. The first song should fit below the top 
 
 Use `--demo-show home-loading` in a tall window to check Made for you, New releases, Recently played and Top artists. Each shelf should reserve space for its cards and expose one loading label to screen readers.
 
+For artwork selection, run the focused cases with demo fixtures enabled.
+
+```powershell
+cargo test --locked --no-default-features --features demo-memory --lib -- missing_image_urls playlist_with_a_blank library_uses_the_square grid_cards_use_smaller image_picker playlist_banner_needs quick_access_tiles
+```
+
+A missing, null or whitespace-only address must not win on dimensions. An episode without usable art should display its show cover. Check a playlist with a small square cover and a large landscape banner. The library should keep the square image in both views and avoid a second copy of the same URL. Open the playlist to check its wide header.
+
 The search tests cover long history entries, translated categories, filters with no matches and the artist link inside the top result. The split search test delivers playlist and catalogue replies in both orders and checks that the original playlist buffer survives. The settings test checks the page and its accessibility bounds at seven widths from 240 to 3840 logical points in all 17 languages and both themes, with a long account history path. It uses a tall canvas to include controls below the fold.
 
 For a visual check, use a paused interactive demo in an isolated Windows test profile with a notification area. The automated renderer probe disables the tray icon. Repeat in English and Russian at normal and increased display scale.

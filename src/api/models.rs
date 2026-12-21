@@ -170,6 +170,11 @@ pub fn pick_image(images: &[Image], target: u32) -> Option<&str> {
 fn pick_image_from<'a>(images: impl Iterator<Item = &'a Image>, target: u32) -> Option<&'a str> {
     let mut best: Option<&Image> = None;
     for image in images {
+        // Missing and null URLs deserialize as empty strings. A size alone
+        // must never displace a usable rendition or block the show fallback.
+        if !image.has_url() {
+            continue;
+        }
         let width = image.width.unwrap_or(u32::MAX);
         match best {
             None => best = Some(image),
@@ -543,6 +548,10 @@ pub struct Playlist {
 }
 
 impl Image {
+    fn has_url(&self) -> bool {
+        !self.url.trim().is_empty()
+    }
+
     /// Unknown dimensions are common on session covers. Only a genuine
     /// large landscape source can replace the square playlist layout.
     fn is_banner(&self) -> bool {
@@ -601,7 +610,7 @@ impl Playlist {
         if self.banner_image().is_none() {
             self.desktop_header.clone_from(&previous.desktop_header);
         }
-        if self.images.is_empty() {
+        if !self.images.iter().any(Image::has_url) {
             self.images.clone_from(&previous.images);
         } else if self.banner_image().is_none()
             && let Some(banner) = previous.banner_image()
@@ -627,14 +636,15 @@ impl Playlist {
         if self.owner.display_name.is_none() {
             self.owner.display_name = listed.owner.display_name.clone();
         }
-        if self.images.is_empty() {
+        if !self.images.iter().any(Image::has_url) {
             // An unversioned mosaic is still a usable thumbnail. A previous
             // revision's banner must not take over a new playlist header.
+            self.images.clear();
             self.images.extend(
                 listed
                     .images
                     .iter()
-                    .filter(|image| !image.is_banner())
+                    .filter(|image| image.has_url() && !image.is_banner())
                     .cloned(),
             );
         }
@@ -650,7 +660,7 @@ impl Playlist {
             return;
         }
         self.name = header.name.clone();
-        if self.images.is_empty() {
+        if !self.images.iter().any(Image::has_url) {
             self.images = header.images.clone();
         }
         if self.description.as_deref().is_none_or(str::is_empty) {
@@ -1344,6 +1354,59 @@ mod tests {
         assert_eq!(named(Some("1263908142"), Some("mgc")).owner_name(), "mgc");
         assert_eq!(named(Some("spotify"), None).owner_name(), "Spotify");
         assert_eq!(named(None, None).owner_name(), "Spotify");
+    }
+
+    #[test]
+    fn playlist_with_a_blank_rendition_can_reuse_a_listed_cover() {
+        let mut current = Playlist {
+            id: "p".into(),
+            images: vec![Image::default()],
+            ..Default::default()
+        };
+        let listed = Playlist {
+            id: "p".into(),
+            images: vec![
+                Image {
+                    url: "https://art/cover".into(),
+                    ..Default::default()
+                },
+                Image {
+                    url: "https://art/banner".into(),
+                    width: Some(1800),
+                    height: Some(600),
+                },
+            ],
+            ..Default::default()
+        };
+        current.fill_from(&listed);
+        current.fill_from(&listed);
+        assert_eq!(current.cover_image(64), Some("https://art/cover"));
+        assert_eq!(current.images.len(), 1);
+        assert!(current.banner_image().is_none());
+    }
+
+    #[test]
+    fn missing_image_urls_cannot_hide_a_usable_cover_or_episode_fallback() {
+        let images: Vec<Image> = serde_json::from_str(
+            r#"[
+            {"width": 64, "url": null}, {"width": 128}, {"width": 300, "url": "  "},
+            {"width": 640, "url": "https://art/cover"}
+        ]"#,
+        )
+        .unwrap();
+        for target in [64, 128, 300, 640] {
+            assert_eq!(pick_image(&images, target), Some("https://art/cover"));
+        }
+        assert_eq!(pick_image(&images[..3], 64), None);
+        let episode = PlayableItem::from(Episode {
+            images: images[..3].to_vec(),
+            show: Some(Show {
+                images: images[3..].to_vec(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        assert_eq!(episode.image(64), Some("https://art/cover"));
     }
 
     #[test]

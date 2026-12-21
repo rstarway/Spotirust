@@ -10415,7 +10415,7 @@ impl App {
                     if let Some(listed) = self.library_entry(&id) {
                         playlist.fill_from(listed);
                     }
-                    if let Some(image) = pick_image(&playlist.images, 64) {
+                    if let Some(image) = playlist.cover_image(64) {
                         self.tint_for(Some(image));
                     }
                 }

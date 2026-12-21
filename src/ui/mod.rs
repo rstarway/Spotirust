@@ -451,7 +451,7 @@ fn page_tint(app: &mut App, ctx: &Context) -> Option<Color32> {
             .get(id)
             .and_then(|page| page.playlist.get())
             .or_else(|| app.known_playlist(id))
-            .and_then(|playlist| pick_image(&playlist.images, 64))
+            .and_then(|playlist| playlist.cover_image(64))
             .map(str::to_string),
         Page::Album(id) => app
             .album_pages

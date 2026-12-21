@@ -213,7 +213,7 @@ fn quick_access_tiles(app: &App, height: f32) -> Vec<Tile> {
         song: None,
     };
     let playlist_tile = |playlist: &Playlist| Tile {
-        image: pick_image(&playlist.images, tile_art).map(str::to_string),
+        image: playlist.cover_image(tile_art).map(str::to_string),
         name: playlist.name.clone(),
         page: Page::Playlist(playlist.id.clone()),
         uri: Some(playlist.uri.clone()),
@@ -559,10 +559,10 @@ fn context_cards<'a>(
     let current = app.playing_context_uri();
     let card_art = app.art_px(layout.art());
     for item in cards {
-        let (uri, name, images) = match item {
-            HomeCard::Playlist(p) => (&p.uri, &p.name, &p.images),
-            HomeCard::Release(a) => (&a.uri, &a.name, &a.images),
-            HomeCard::Artist(a) => (&a.uri, &a.name, &a.images),
+        let (uri, name, image) = match item {
+            HomeCard::Playlist(p) => (&p.uri, &p.name, p.cover_image(card_art)),
+            HomeCard::Release(a) => (&a.uri, &a.name, pick_image(&a.images, card_art)),
+            HomeCard::Artist(a) => (&a.uri, &a.name, pick_image(&a.images, card_art)),
         };
         let here = current.as_ref() == Some(uri);
         let playing = here && app.believed_playing();
@@ -574,7 +574,7 @@ fn context_cards<'a>(
         let card = widgets::sized_card(
             ui,
             app,
-            pick_image(images, card_art),
+            image,
             name,
             &item.subtitle(app),
             cover.for_item((uri, here)),

@@ -481,7 +481,7 @@ fn edit_playlist(app: &mut App, ui: &mut egui::Ui) {
             .playlists
             .get()
             .and_then(|playlists| playlists.iter().find(|playlist| &playlist.id == id))
-            .and_then(|playlist| crate::api::models::pick_image(&playlist.images, 100))
+            .and_then(|playlist| playlist.cover_image(100))
             .map(str::to_owned)
     } else {
         None

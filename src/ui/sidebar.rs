@@ -1411,9 +1411,10 @@ impl EntryArt {
 
     /// The grid falls back to the row URL. Avoid a second owned copy
     /// when both sizes resolve to the same image, or no grid is visible.
-    fn grid_image(self, images: &[crate::api::models::Image]) -> Option<String> {
-        let grid = pick_image(images, self.grid?)?;
-        (Some(grid) != pick_image(images, self.row)).then(|| grid.to_owned())
+    fn urls<'a>(self, pick: impl Fn(u32) -> Option<&'a str>) -> (Option<String>, Option<String>) {
+        let row = pick(self.row);
+        let grid = self.grid.and_then(pick).filter(|url| Some(*url) != row);
+        (row.map(str::to_owned), grid.map(str::to_owned))
     }
 }
 
@@ -1449,7 +1450,7 @@ impl Entry {
     /// Called only inside the visible range of a list, grid or collapsed rail.
     fn prepare_visible(&mut self, app: &App) {
         let art = EntryArt::of(app);
-        let images = match self.source {
+        (self.image, self.grid_image) = match self.source {
             Source::Inline => return,
             Source::Playlist(i) => {
                 let Some(playlist) = app.library.playlists.get().and_then(|list| list.get(i))
@@ -1465,7 +1466,7 @@ impl Entry {
                 if art.grid.is_some() {
                     self.grid_subtitle = playlist.owner_name().to_owned();
                 }
-                &playlist.images
+                art.urls(|target| playlist.cover_image(target))
             }
             Source::Artist(i) => {
                 let artist = &app.library.artists.items[i];
@@ -1473,7 +1474,7 @@ impl Entry {
                 self.uri.clone_from(&artist.uri);
                 self.page = Some(Page::Artist(artist.id.clone()));
                 self.subtitle = gettext(app.locale, "Artist").into_owned();
-                &artist.images
+                art.urls(|target| pick_image(&artist.images, target))
             }
             Source::Album(i) => {
                 let album = &app.library.albums.items[i].album;
@@ -1485,7 +1486,7 @@ impl Entry {
                 );
                 self.subtitle = format!("{} • {artists}", app.album_kind_label(album));
                 self.grid_subtitle = artists;
-                &album.images
+                art.urls(|target| pick_image(&album.images, target))
             }
             Source::Show(i) => {
                 let show = &app.library.shows.items[i].show;
@@ -1498,11 +1499,9 @@ impl Entry {
                 if art.grid.is_some() {
                     self.grid_subtitle.clone_from(&show.publisher);
                 }
-                &show.images
+                art.urls(|target| pick_image(&show.images, target))
             }
         };
-        self.image = pick_image(images, art.row).map(str::to_owned);
-        self.grid_image = art.grid_image(images);
     }
 }
 
@@ -3290,6 +3289,33 @@ mod ordering_tests {
     }
 
     #[test]
+    fn library_uses_the_square_cover_even_when_only_the_banner_meets_the_target() {
+        let mut app = app("grid-square-art");
+        let playlist = Playlist {
+            images: vec![
+                crate::api::models::Image {
+                    url: "https://art/square".into(),
+                    width: Some(64),
+                    height: Some(64),
+                },
+                crate::api::models::Image {
+                    url: "https://art/banner".into(),
+                    width: Some(1800),
+                    height: Some(600),
+                },
+            ],
+            ..Default::default()
+        };
+        let mut entry = playlist_entry(&playlist, 0, "", false, 0);
+        app.library.playlists = Loadable::Loaded(vec![playlist]);
+        app.settings.sidebar_grid = true;
+        entry.prepare_visible(&app);
+        assert_eq!(entry.image.as_deref(), Some("https://art/square"));
+        assert!(entry.grid_image.is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn grid_cards_use_smaller_art_than_page_headers() {
         // A 44-point row skips the compressed 64px rendition at 1x.
         let images = [64, 128, 300, 640]
@@ -3311,7 +3337,12 @@ mod ordering_tests {
         entry.prepare_visible(&app);
         assert_eq!(entry.image.as_deref(), Some("128"));
         assert_eq!(entry.grid_image.as_deref(), Some("300"));
-        assert!(EntryArt::of(&app).grid_image(&images[..1]).is_none());
+        assert!(
+            EntryArt::of(&app)
+                .urls(|target| pick_image(&images[..1], target))
+                .1
+                .is_none()
+        );
         assert_eq!(pick_image(&images, 64), Some("64"));
         app.settings.sidebar_grid = false;
         let mut row = playlist_entry(&playlist, 0, "", false, 0);

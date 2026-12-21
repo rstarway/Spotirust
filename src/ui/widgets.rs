@@ -1073,7 +1073,7 @@ pub(crate) fn playlist_picker(
                             paint_cover(
                                 ui,
                                 &palette,
-                                pick_image(&playlist.images, 64),
+                                playlist.cover_image(64),
                                 rect,
                                 4.0,
                                 Icon::Music,

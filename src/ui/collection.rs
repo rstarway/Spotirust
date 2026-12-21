@@ -3842,7 +3842,7 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
             let card = widgets::card(
                 ui,
                 app,
-                pick_image(&playlist.images, app.art_px(widgets::CARD_ART)),
+                playlist.cover_image(app.art_px(widgets::CARD_ART)),
                 &playlist.name,
                 &title,
                 widgets::CardCover::square(false).for_item(&playlist.uri),

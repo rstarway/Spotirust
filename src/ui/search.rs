@@ -306,7 +306,7 @@ fn all(app: &mut App, ui: &mut egui::Ui, results: &SearchResults) {
                 top_result(
                     app,
                     ui,
-                    pick_image(&playlist.images, top_art),
+                    playlist.cover_image(top_art),
                     &playlist.name,
                     TopResultSubtitle::Text(
                         // Translators: {owner} is the name of the playlist's owner.
@@ -726,7 +726,7 @@ fn playlist_card(app: &mut App, ui: &mut egui::Ui, playlist: &crate::api::models
     let card = widgets::card(
         ui,
         app,
-        pick_image(&playlist.images, card_art),
+        playlist.cover_image(card_art),
         &playlist.name,
         // Translators: {owner} is the name of the playlist's owner.
         &gettext(app.locale, "By {owner}").replace("{owner}", playlist.owner_name()),
