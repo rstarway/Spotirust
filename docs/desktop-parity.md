@@ -8,7 +8,7 @@ Start with the [screen and interaction inventory](desktop-inventory.md) for indi
 
 ## Development since Beta 2.1
 
-The comparison tables describe the published baseline. [The next beta checklist](../TASKS.md#next-windows-beta) tracks which changes are in the current source.
+The comparison tables describe the published baseline. [The Windows beta checklist](../TASKS.md#windows-beta-checklist) tracks which changes are in the current source.
 
 | Area | In the current source | Still to verify |
 | --- | --- | --- |

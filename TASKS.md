@@ -11,11 +11,11 @@
 | 5 | Handle Spotify links from Discord and browsers, with reversible Windows integration. | In progress |
 | 6 | Review all screens in Russian and English, in both themes and up to 4K. | In progress |
 | 7 | Audit stability, licensing and release packaging. | In progress |
-| 8 | Publish a tested installer, portable build and signed checksums. | Beta 2.1 available · next build in development |
+| 8 | Publish a tested installer, portable build and signed checksums. | [0.2.0 Beta 1 available](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1) |
 
 ## Road to 0.2.0
 
-The source version is **0.2.0-beta.1**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+The current Windows prerelease is **0.2.0-beta.1**. The checks below track progress toward the stable release.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
@@ -25,11 +25,11 @@ The source version is **0.2.0-beta.1**. The latest published Windows build is **
 | Windows links | Local tests cover startup links and forwarding to a running instance. | Repeat in Discord, Edge and Chrome. Check consent, ordinary URLs and restoring the previous handler on removal. |
 | Updates and release | The [installed Beta 2 to Beta 2.1 test](https://github.com/rstarway/Spotirust/actions/runs/50663441474/job/156331163345) passed with published files on a signed-out Windows runner. Policy tests cover 0.2.0, rollback preferences and disabled updates. | Repeat the signed upgrade with two installed players and review the release assets, distribution and privacy items below. |
 
-The [beta checklist](#next-windows-beta) tracks a subset of this work. Its checkboxes have different costs and overlap with the [end-to-end checks](#end-to-end-checks-before-tagging).
+The [beta checklist](#windows-beta-checklist) tracks a subset of this work. Its checkboxes have different costs and overlap with the [end-to-end checks](#end-to-end-checks-before-tagging).
 
-## Next Windows beta
+## Windows beta checklist
 
-See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, baseline and verification criteria. The changes below are in the source tree. The downloadable Beta 2.1 predates them.
+See the [desktop comparison](docs/desktop-parity.md) for the screen inventory, baseline and verification criteria. The checked items below are included in 0.2.0 Beta 1.
 
 - [x] Stop automatic retries after catalog errors and reject late results on refreshed pages.
 - [x] Wrap errors and keep Retry clickable on narrow pages. Localize playlist rate and quota messages while keeping access errors distinct.

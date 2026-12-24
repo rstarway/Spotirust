@@ -21,9 +21,9 @@
 
 ## Download for Windows x64
 
-**[Installer](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2.1/spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.exe)** · [Portable ZIP](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2.1/spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc.zip) · [Checksums](https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2.1/checksums.txt) · [Beta 2.1 release notes](https://github.com/rstarway/Spotirust/releases/tag/v0.1.0-beta.2.1)
+**[Installer](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc-setup.exe)** · [Portable ZIP](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc.zip) · [Checksums](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt) · [0.2.0 Beta 1 release notes](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1)
 
-**Installing over a running beta?** Quit Spotirust from the tray and run Setup once. It upgrades the existing installation. Starting with Beta 2, installed copies can [download and apply verified updates](docs/windows.md#updates). ZIP users update manually.
+**Already installed?** Versions 0.1.0 Beta 2 and Beta 2.1 check on launch and daily. To get the release now, open **Settings → About** and check for updates. Once downloaded, choose **Restart to update** or fully quit and reopen the player. Version 0.2.0 Beta 1 [checks every 15 minutes](docs/windows.md#updates). For 0.1.0 Beta 1, quit from the tray and run Setup once. ZIP users update manually.
 
 The installer has no Windows Authenticode signature. This beta requires Spotify Premium and a registration for your account. Read [first sign-in](#first-sign-in) before installing. Spotirust is an independent fork of [Spotifast](https://github.com/crmne/spotifast).
 
@@ -42,9 +42,9 @@ The installer has no Windows Authenticode signature. This beta requires Spotify 
 
 <p align="center"><em>Playlist and queue · Album and lyrics</em><br>Captured with the built-in <a href="src/demo.rs">sample library</a> and <a href="https://picsum.photos/">Lorem Picsum</a> artwork.</p>
 
-## In development
+## New in 0.2.0 Beta 1
 
-The [0.2.0 development build](TASKS.md#road-to-020) adds paging arrows on Home, a collapsible Now Playing panel, artist release shelves and searchable liked tracks on artist pages. Public profiles reuse the owner name and picture returned with their playlists. The downloads above are still Beta 2.1.
+[This beta](TASKS.md#road-to-020) adds paging arrows on Home, a collapsible Now Playing panel, artist release shelves and searchable liked tracks on artist pages. Public profiles reuse the owner name and picture returned with their playlists.
 
 The Windows [sign-in guide](docs/windows.md#sign-in) now follows the app language in all 17 bundled languages. It includes a countdown, a way to resume after saving and a manual option. Spotify still handles consent in your browser.
 
