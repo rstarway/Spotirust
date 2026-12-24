@@ -13581,6 +13581,72 @@ mod tests {
     }
 
     #[test]
+    fn home_filters_fit_the_panel_and_open_podcasts_in_every_language() {
+        use crate::i18n::{gettext, pgettext};
+        use egui::accesskit::Role;
+        for &locale in crate::i18n::LOCALES {
+            let (ctx, mut app) = accessible_app("home-filters");
+            app.locale = locale;
+            let draw = |app: &mut App, width, events| {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 600.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| crate::ui::home::show(app, ui),
+                );
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            for width in [640.0, 216.0] {
+                draw(&mut app, width, vec![]);
+                let tree = draw(&mut app, width, vec![]);
+                let [all, music, podcasts] = [
+                    pgettext(locale, "filter", "All"),
+                    gettext(locale, "Music"),
+                    gettext(locale, "Podcasts"),
+                ]
+                .map(|label| {
+                    let id = accessible_node(&tree, &label, Role::Button);
+                    let bounds = tree
+                        .nodes
+                        .iter()
+                        .find(|(i, _)| *i == id)
+                        .unwrap()
+                        .1
+                        .bounds()
+                        .unwrap();
+                    assert!(
+                        bounds.x0 >= 0.0 && bounds.x1 <= f64::from(width),
+                        "{locale:?} {label:?} clipped at {width}: {bounds:?}"
+                    );
+                    bounds
+                });
+                if width == 640.0 {
+                    assert_eq!(all.y0, music.y0);
+                    assert_eq!(music.y0, podcasts.y0);
+                } else {
+                    let pos = egui::pos2(
+                        podcasts.x1 as f32 - 4.0,
+                        ((podcasts.y0 + podcasts.y1) / 2.0) as f32,
+                    );
+                    let tree = draw(
+                        &mut app,
+                        width,
+                        pointer_click(pos, egui::PointerButton::Primary),
+                    );
+                    accessible_node(&tree, &gettext(locale, "Episodes"), Role::Button);
+                }
+            }
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn compact_home_keeps_short_single_word_labels_on_one_line() {
         let (ctx, mut app) = accessible_app("compact-home-labels");
         app.locale = crate::i18n::Locale::German;

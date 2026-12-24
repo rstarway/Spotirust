@@ -8,7 +8,7 @@ use crate::api::models::{
     Album, Artist, Episode, PlayHistory, PlayableItem, Playlist, Show, Track, pick_image,
 };
 use crate::app::App;
-use crate::i18n::gettext;
+use crate::i18n::{gettext, pgettext};
 use crate::model::{Action, HomeSection, Loadable, Page, RowContext, TopPeriod};
 use crate::theme::{self, Icon};
 
@@ -78,27 +78,12 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         .data(|data| data.get_temp::<HomeFilter>(home_filter_id()))
         .unwrap_or_default();
 
-    // Official Spotify Desktop top filter pills: All / Music / Podcasts.
     ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
         for (value, label) in [
-            (
-                HomeFilter::All,
-                if app.locale.tag().starts_with("ru") {
-                    "Все".into()
-                } else {
-                    gettext(app.locale, "All")
-                },
-            ),
-            (
-                HomeFilter::Music,
-                if app.locale.tag().starts_with("ru") {
-                    "Музыка".into()
-                } else {
-                    gettext(app.locale, "Music")
-                },
-            ),
+            (HomeFilter::All, pgettext(app.locale, "filter", "All")),
+            (HomeFilter::Music, gettext(app.locale, "Music")),
             (HomeFilter::Podcasts, gettext(app.locale, "Podcasts")),
         ] {
             if theme::soft_button(ui, &palette, None, &label, filter == value).clicked() {
