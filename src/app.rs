@@ -30332,6 +30332,10 @@ pub(crate) mod tests {
         );
         app.update_source = crate::updates::Source::local("http://127.0.0.1:8080").unwrap();
         near(&app, OVERDUE_RETRY);
+        app.last_update_check = Some(Instant::now());
+        near(&app, Duration::from_secs(15 * 60));
+        app.last_update_check = Some(Instant::now() - Duration::from_secs(16 * 60));
+        near(&app, OVERDUE_RETRY);
         app.update_checking = true;
         assert_eq!(app.next_pass(), None, "a check on its way wakes the app");
         app.update_checking = false;
@@ -32966,7 +32970,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// The daily update check waits for a connection that is not metered,
+    /// The scheduled update check waits for a connection that is not metered,
     /// and, where the app follows the system's word on it, for the internet.
     /// Where it does not (Windows), a "no internet" hint holds nothing back.
     #[test]
@@ -33002,7 +33006,7 @@ pub(crate) mod tests {
     }
 
     /// An automatic download put off on a metered connection starts once the
-    /// connection is not, rather than at the next daily check, and not while
+    /// connection is not, rather than at the next scheduled check, and not while
     /// the connection is down: a download that fails would stop the next
     /// automatic one.
     #[test]
@@ -36653,7 +36657,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_daily_update_check_only_announces_a_new_release() {
+    fn the_scheduled_update_check_only_announces_a_new_release() {
         let mut app = headless_app();
         app.update_checking = true;
         app.handle_backend_events(vec![Event::UpdateChecked {
@@ -36662,7 +36666,7 @@ pub(crate) mod tests {
         }]);
         assert!(
             app.toasts.is_empty(),
-            "the current release needs no daily toast"
+            "the current release needs no repeat toast"
         );
 
         app.update_checking = true;

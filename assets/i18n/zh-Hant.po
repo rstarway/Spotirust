@@ -2291,8 +2291,8 @@ msgid "Update automatically"
 msgstr "自動更新"
 
 #: src/ui/settings.rs:2453
-msgid "Checks GitHub once a day. No personal data is sent."
-msgstr "每天檢查一次 GitHub，不會傳送任何個人資料。"
+msgid "Checks GitHub for updates every 15 minutes."
+msgstr "每 15 分鐘在 GitHub 上檢查一次更新。"
 
 #: src/ui/settings.rs:2460
 msgid ""

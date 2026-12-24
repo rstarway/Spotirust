@@ -2933,10 +2933,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         let update_rows = [
             RowText::new(
                 update_checks.clone(),
-                gettext(
-                    locale,
-                    "Checks GitHub once a day. No personal data is sent.",
-                ),
+                gettext(locale, "Checks GitHub for updates every 15 minutes."),
             ),
             RowText::new(
                 update_automatically_label.clone(),

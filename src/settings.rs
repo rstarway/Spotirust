@@ -371,7 +371,7 @@ pub struct Settings {
     /// macOS: keep Spotifast in the Dock and Cmd-Tab. Off makes it a
     /// menu-bar app, whose menu-bar icon is the way back (#837).
     pub mac_show_in_dock: bool,
-    /// Ask GitHub once a day whether a newer release exists.
+    /// Ask GitHub every 15 minutes whether a newer release exists.
     #[serde(rename = "spotirust_check_for_updates")]
     pub check_for_updates: bool,
     /// A newer release on the same major version downloads in the

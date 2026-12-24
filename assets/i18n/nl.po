@@ -2372,10 +2372,8 @@ msgid "Update automatically"
 msgstr "Automatisch bijwerken"
 
 #: src/ui/settings.rs:2453
-msgid "Checks GitHub once a day. No personal data is sent."
-msgstr ""
-"Controleert GitHub één keer per dag. Er worden geen persoonlijke gegevens "
-"verstuurd."
+msgid "Checks GitHub for updates every 15 minutes."
+msgstr "Controleert elke 15 minuten op updates op GitHub."
 
 #: src/ui/settings.rs:2460
 msgid ""

@@ -22,12 +22,15 @@
 
 pub use fastframe_update::policy::{self, Offer};
 pub use fastframe_update::{
-    CHECK_INTERVAL, DownloadState, Installation, Kind, Manager, Prepared, Release, Source,
-    Unsupported, Updater,
+    DownloadState, Installation, Kind, Manager, Prepared, Release, Source, Unsupported, Updater,
 };
 use fastframe_update::{ManagedUpdate, ReqwestTransport, UpdateConfig};
 use std::path::Path;
 use std::sync::Mutex;
+
+/// Poll the signed release channel while running, including in the tray.
+/// Use the same interval for wakeups and checks, with no extra polling thread.
+pub const CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// The version this build is.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -459,6 +462,10 @@ mod tests {
     fn windows_updates_progress_from_beta_to_stable_without_downgrading() {
         for (from, to) in [
             ("0.1.0-beta.2", "0.1.0-beta.2.1"),
+            ("0.1.0-beta.2", "0.2.0-beta.1"),
+            ("0.1.0-beta.2.1", "0.2.0-beta.1"),
+            ("0.2.0-alpha.12", "0.2.0-beta.1"),
+            ("0.2.0-beta.1", "0.2.0-beta.2"),
             ("0.1.0-beta.2.1", "0.2.0-alpha.1"),
             ("0.2.0-alpha.1", "0.2.0-beta.1"),
             ("0.2.0-beta.1", "0.2.0"),

@@ -2385,8 +2385,8 @@ msgid "Update automatically"
 msgstr "Оновлювати автоматично"
 
 #: src/ui/settings.rs:2453
-msgid "Checks GitHub once a day. No personal data is sent."
-msgstr "Перевіряє GitHub раз на день. Особисті дані не надсилаються."
+msgid "Checks GitHub for updates every 15 minutes."
+msgstr "Перевіряє оновлення на GitHub кожні 15 хвилин."
 
 #: src/ui/settings.rs:2460
 msgid ""
