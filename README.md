@@ -3,15 +3,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc-setup.exe"><img src="docs/brand/windows.svg" width="258" alt="Download the Windows x64 installer"></a>
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0/spotirust-v0.2.0-x86_64-pc-windows-msvc-setup.exe"><img src="docs/brand/windows.svg" width="258" alt="Download the Windows x64 installer"></a>
   &nbsp;
-  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc.zip"><img src="docs/brand/portable.svg" width="173" alt="Download the portable ZIP"></a>
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0/spotirust-v0.2.0-x86_64-pc-windows-msvc.zip"><img src="docs/brand/portable.svg" width="173" alt="Download the portable ZIP"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1"><strong>0.2.0 Beta 1</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/rstarway/Spotirust/releases/tag/v0.2.0"><strong>0.2.0</strong></a> &nbsp;·&nbsp;
   <a href="#first-sign-in">Setup</a> &nbsp;·&nbsp;
-  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt">Checksums</a>
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0/checksums.txt">Checksums</a>
 </p>
 
 <p align="center">Requires Windows x64 and Spotify Premium. Spotirust helps you register a personal app at first sign-in.</p>
@@ -54,12 +54,12 @@ Browse a playlist, check the queue and follow the lyrics without leaving the pla
 2. Review and save the form, then approve access on Spotify’s website. If your build already has a registration, choose **Sign in with Spotify** instead.
 3. Your library loads automatically. Follow the [Windows guide](docs/windows.md#sign-in) to set up playback on this PC or reuse an existing registration.
 
-The installer has no Windows Authenticode signature. The built-in updater verifies the publisher’s signature on the [checksum list](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt) before installation.
+The installer has no Windows Authenticode signature. The built-in updater verifies the publisher’s signature on the [checksum list](https://github.com/rstarway/Spotirust/releases/download/v0.2.0/checksums.txt) before installation.
 
 <details>
 <summary><strong>Updating from an earlier version</strong></summary>
 
-Installed copies of 0.1.0 Beta 2 and Beta 2.1 check on launch and daily. Starting with 0.2.0 Beta 1, Spotirust checks every 15 minutes while running. Open **Settings → About** to check now. After the download, choose **Restart to update** or fully quit and reopen the player. Closing to the tray keeps the current version running.
+Installed copies of 0.1.0 Beta 2 and Beta 2.1 check on launch and daily. Starting with 0.2.0 Beta 1, Spotirust checks every 15 minutes while running. Stable versions check for stable releases only. Open **Settings → About** to check now. After the download, choose **Restart to update** or fully quit and reopen the player. Closing to the tray keeps the current version running.
 
 For 0.1.0 Beta 1, quit from the tray and run Setup once. ZIP users update manually. See [Windows updates](docs/windows.md#updates).
 

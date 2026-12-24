@@ -11,11 +11,11 @@
 | 5 | Handle Spotify links from Discord and browsers, with reversible Windows integration. | In progress |
 | 6 | Review all screens in Russian and English, in both themes and up to 4K. | In progress |
 | 7 | Audit stability, licensing and release packaging. | In progress |
-| 8 | Publish a tested installer, portable build and signed checksums. | [0.2.0 Beta 1 available](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1) |
+| 8 | Publish a tested installer, portable build and signed checksums. | [0.2.0 available](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0) |
 
 ## Road to 0.2.0
 
-The current Windows prerelease is **0.2.0-beta.1**. The checks below track progress toward the stable release.
+The first stable Windows release is **0.2.0**. Open items below track further testing across accounts, devices and display configurations.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ The current Windows prerelease is **0.2.0-beta.1**. The checks below track progr
 | Desktop UI | Narrow and 4K fixtures cover both themes, Home paging, player menus and the artist banner edge. At 250% zoom, small windows can show the library or a playback panel across the full page. | Switch between Windows displays at 100%, 150% and 200%. Check frame pacing, memory and keyboard focus with the packaged build. |
 | Account and playback | Tests exercise account resets, reconnects, cold launches, interrupted snapshot writes and sign-out while another player holds a playlist lock. | Repeat sign-in, library sync, playback, seek, sleep and sign-out on a disposable Windows profile. Repeat with another account. |
 | Windows links | Local tests cover startup links and forwarding to a running instance. | Repeat in Discord, Edge and Chrome. Check consent, ordinary URLs and restoring the previous handler on removal. |
-| Updates and release | The [installed Beta 2 to Beta 2.1 test](https://github.com/rstarway/Spotirust/actions/runs/50663441474/job/156331163345) passed with published files on a signed-out Windows runner. Policy tests cover 0.2.0, rollback preferences and disabled updates. | Repeat the signed upgrade with two installed players and review the release assets, distribution and privacy items below. |
+| Updates and release | The [published 0.2.0 update](https://github.com/rstarway/Spotirust/actions/runs/51637858726) passed on clean Windows runners from 0.1.0 Beta 2, Beta 2.1 and 0.2.0 Beta 1. Each installed player discovered the update, restarted and retained its settings. | Repeat the signed upgrade with two installed players and review the release assets, distribution and privacy items below. |
 
 The [beta checklist](#windows-beta-checklist) tracks a subset of this work. Its checkboxes have different costs and overlap with the [end-to-end checks](#end-to-end-checks-before-tagging).
 
