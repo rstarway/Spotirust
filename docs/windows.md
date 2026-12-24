@@ -120,7 +120,7 @@ Spotirust can control the built-in player and the paired Soloist on this PC. Sol
 
 Select the menu item again to turn it off. Closing to the tray keeps it enabled until you quit.
 
-## Browsing Home in the next beta
+## Browsing Home
 
 Hover over a row to see its paging arrows. Select **Show all** to browse the available mixes, recommendations, recently played tracks or top artists in a grid. In a narrow window, select the heading instead. Use **Back** to return. The Recently played grid combines duplicate tracks in the history already loaded on Home.
 

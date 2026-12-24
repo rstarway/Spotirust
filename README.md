@@ -1,52 +1,69 @@
-<h1 align="center">
-  <img src="packaging/windows/spotify_icon.png" width="80" height="80" alt="">
-  <br>
-  Spotirust
-</h1>
-
-<p align="center">A native Spotify client for Windows, built with Rust and egui.</p>
+<p align="center">
+  <img src="docs/brand/spotirust.png" width="100%" alt="Spotirust — a native Spotify client for Windows">
+</p>
 
 <p align="center">
-  <a href="#build-from-source">Build</a> &nbsp;·&nbsp;
-  <a href="docs/windows.md">Setup</a> &nbsp;·&nbsp;
-  <a href="docs/privacy.md">Privacy</a> &nbsp;·&nbsp;
-  <a href="docs/performance.md">Memory</a> &nbsp;·&nbsp;
-  <a href="TASKS.md">Roadmap</a>
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc-setup.exe"><img src="docs/brand/windows.svg" width="258" alt="Download the Windows x64 installer"></a>
+  &nbsp;
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc.zip"><img src="docs/brand/portable.svg" width="173" alt="Download the portable ZIP"></a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1"><strong>0.2.0 Beta 1</strong></a> &nbsp;·&nbsp;
+  <a href="#first-sign-in">Setup</a> &nbsp;·&nbsp;
+  <a href="https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt">Checksums</a>
+</p>
+
+<p align="center">Requires Windows x64 and Spotify Premium. Spotirust helps you register a personal app at first sign-in.</p>
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/artist-light.png">
-  <img src="docs/screenshots/artist-dark.png" alt="The artist page for Bonobo in Spotirust, with the library on the left and Now Playing on the right" width="100%">
+  <img src="docs/screenshots/artist-dark.png" alt="Bonobo’s artist page with the library, popular tracks and Now Playing" width="100%">
 </picture>
-
-## Download for Windows x64
-
-**[Installer](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc-setup.exe)** · [Portable ZIP](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/spotirust-v0.2.0-beta.1-x86_64-pc-windows-msvc.zip) · [Checksums](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt) · [0.2.0 Beta 1 release notes](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0-beta.1)
-
-**Already installed?** Versions 0.1.0 Beta 2 and Beta 2.1 check on launch and daily. To get the release now, open **Settings → About** and check for updates. Once downloaded, choose **Restart to update** or fully quit and reopen the player. Version 0.2.0 Beta 1 [checks every 15 minutes](docs/windows.md#updates). For 0.1.0 Beta 1, quit from the tray and run Setup once. ZIP users update manually.
-
-The installer has no Windows Authenticode signature. This beta requires Spotify Premium and a registration for your account. Read [first sign-in](#first-sign-in) before installing. Spotirust is an independent fork of [Spotifast](https://github.com/crmne/spotifast).
 
 ## Why Spotirust
 
-- **Close to tray.** Spotirust releases the renderer and in-memory artwork. In a [paused 1280×800 demo](docs/performance.md#spotirust-and-spotifast-on-the-same-pc), private RAM fell from **73.6 MiB** to **16.9 MiB** about 17 seconds after closing the window. Spotifast used **59.8 MiB** open and **56.1 MiB** in the background on the same PC.
-- **Open shared music without interrupting playback.** Set Spotirust as the player for `spotify:` links. The optional [Spotirust Links router](docs/windows.md#opening-a-link-from-discord) opens shared music from Discord and forwards other sites to your browser.
-- **Block remote controls.** Choose [Local only until exit](docs/windows.md#local-only-playback) to limit new playback commands to this PC. Windows still selects the audio output.
-- **Pick up a podcast.** Home → Podcasts shows followed shows and unfinished episodes. Search for new shows or open your saved episodes from the same tab.
-- **Keep Spotify installed.** [Switch players](docs/windows.md#spotify-links-on-windows) without changing what starts with Windows. Restore the previous player from Settings.
+Browse a playlist, check the queue and follow the lyrics without leaving the player. Spotirust is built with Rust and egui.
 
-<p align="center">
-  <a href="docs/screenshots/playlist.png"><img src="docs/screenshots/playlist.png" alt="A playlist and its queue in the light theme" width="49%"></a>
-  <a href="docs/screenshots/lyrics.png"><img src="docs/screenshots/lyrics.png" alt="An album with synchronized lyrics in the dark theme" width="49%"></a>
+- **Keep listening in the background.** Closing the window to the tray frees the renderer and cached artwork. In a [paused Windows demo](docs/performance.md#spotirust-and-spotifast-on-the-same-pc), private memory fell from 73.6 MiB to 16.9 MiB in about 17 seconds.
+- **Open a link without changing the song.** Go straight to a shared playlist, album or artist. You can [route links from Discord](docs/windows.md#opening-a-link-from-discord) and keep your usual browser for other sites.
+- **Find a track you saved.** Press <kbd>Ctrl</kbd> + <kbd>K</kbd> to jump to an artist, then search your liked songs on their page.
+- **Keep playback local.** Use [Local only until exit](docs/windows.md#local-only-playback) to limit new playback commands to this PC for the session.
+
+## Inside the player
+
+<p>
+  <a href="docs/screenshots/home.png"><img src="docs/screenshots/home.png" width="49%" alt="Home with shortcuts, recommendations and mixes"></a>
+  <a href="docs/screenshots/playlist.png"><img src="docs/screenshots/playlist.png" width="49%" alt="Late night focus playlist and the upcoming queue in the light theme"></a>
 </p>
 
-<p align="center"><em>Playlist and queue · Album and lyrics</em><br>Captured with the built-in <a href="src/demo.rs">sample library</a> and <a href="https://picsum.photos/">Lorem Picsum</a> artwork.</p>
+**Home and playlists** · Page through mixes or pick up an unfinished podcast. Open a playlist owner’s profile to see their public playlists.
 
-## New in 0.2.0 Beta 1
+<p>
+  <a href="docs/screenshots/lyrics.png"><img src="docs/screenshots/lyrics.png" width="49%" alt="Fragments album with synchronized lyrics in the right panel"></a>
+  <a href="docs/screenshots/fullscreen.png"><img src="docs/screenshots/fullscreen.png" width="49%" alt="Expanded lyrics next to the album cover"></a>
+</p>
 
-[This beta](TASKS.md#road-to-020) adds paging arrows on Home, a collapsible Now Playing panel, artist release shelves and searchable liked tracks on artist pages. Public profiles reuse the owner name and picture returned with their playlists.
+**Synced lyrics** · Follow along beside an album or expand the lyrics to fill the window. Select a line to jump to that point in the track.
 
-The Windows [sign-in guide](docs/windows.md#sign-in) now follows the app language in all 17 bundled languages. It includes a countdown, a way to resume after saving and a manual option. Spotify still handles consent in your browser.
+<sub>Captured on Windows with the [sample library](src/demo.rs) and [Lorem Picsum](https://picsum.photos/) artwork. Click a thumbnail to see it full size.</sub>
+
+## First sign-in
+
+1. Open Spotirust and choose **Connect Spotify**. The setup assistant can fill in the registration form in Chrome or Edge without an extension.
+2. Review and save the form, then approve access on Spotify’s website. If your build already has a registration, choose **Sign in with Spotify** instead.
+3. Your library loads automatically. Follow the [Windows guide](docs/windows.md#sign-in) to set up playback on this PC or reuse an existing registration.
+
+The installer has no Windows Authenticode signature. The built-in updater verifies the publisher’s signature on the [checksum list](https://github.com/rstarway/Spotirust/releases/download/v0.2.0-beta.1/checksums.txt) before installation.
+
+<details>
+<summary><strong>Updating from an earlier version</strong></summary>
+
+Installed copies of 0.1.0 Beta 2 and Beta 2.1 check on launch and daily. Starting with 0.2.0 Beta 1, Spotirust checks every 15 minutes while running. Open **Settings → About** to check now. After the download, choose **Restart to update** or fully quit and reopen the player. Closing to the tray keeps the current version running.
+
+For 0.1.0 Beta 1, quit from the tray and run Setup once. ZIP users update manually. See [Windows updates](docs/windows.md#updates).
+
+</details>
 
 ## Build from source
 
@@ -59,18 +76,10 @@ cargo build --release --locked --no-default-features
 
 The Cargo package and unpackaged executable use the upstream name `spotifast`. This build excludes MilkDrop and projectM.
 
-## First sign-in
-
-Choose **Connect Spotify** to set up a personal Spotify app. This path requires Spotify Premium. A [Personal registration](https://developer.spotify.com/personal/documentation/web-api/concepts/access-tiers) covers its owner and up to five invited accounts. The assistant can fill in the form in Chrome or Edge without an extension. Review and save the form yourself, then approve access on Spotify’s website.
-
-If your build already includes a registration you can use, select **Sign in with Spotify**. Your library loads after authorization. Playback on this PC has a separate setup step. See the [sign-in guide](docs/windows.md#sign-in) for existing registrations and recovery.
-
-## Contributing
-
-Start with the [code guide](CONTRIBUTING.md) and [Windows tests](docs/testing.md). The [packaging instructions](CONTRIBUTING.md#packaging) cover the installer, portable ZIP and checksums.
+[Contributing](CONTRIBUTING.md) · [Packaging](CONTRIBUTING.md#packaging) · [Windows tests](docs/testing.md) · [Performance](docs/performance.md) · [Roadmap](TASKS.md) · [Privacy](docs/privacy.md)
 
 ## Credits and license
 
-Spotirust is a fork of [Spotifast 0.18.0](https://github.com/crmne/spotifast/tree/7a1ea40) by Carmine Paolino, distributed under the [MIT license](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.txt).
+Spotirust is a fork of [Spotifast 0.18.0](https://github.com/crmne/spotifast/tree/7a1ea40) by Carmine Paolino. It is distributed under the [MIT license](LICENSE). See [third-party notices](THIRD-PARTY-NOTICES.txt).
 
 Spotirust is independent of Spotify AB. All trademarks belong to their respective owners.
