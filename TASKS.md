@@ -15,7 +15,7 @@
 
 ## Road to 0.2.0
 
-The source version is **0.2.0-alpha.12**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
+The source version is **0.2.0-beta.1**. The latest published Windows build is **0.1.0-beta.2.1**. Keep the public downloads on that tag until a candidate passes the release checks.
 
 | Workstream | Evidence in development | What still needs a real-world check |
 | --- | --- | --- |
@@ -110,6 +110,8 @@ Repeat these checks on the release candidate.
 - [x] Keep the command palette and keyboard selection inside the window from 304×208 to 3840×2160 logical points. Check repeated arrow keys, backdrop dismissal, sign-out and Escape over full-screen lyrics.
 - [x] Ignore blank image URLs and keep the square playlist cover in Home, Search, profile and library thumbnails. Retain the wide banner for the page header and fall back to show art for episodes without usable images.
 - [x] Constrain filter overflow shading to the chip row. Compare narrow Search in light Russian and dark English at 1024×700 and verify loaded artwork after the initial frame.
+- [x] Keep all Home filters visible and clickable in narrow windows across all 17 languages.
+- [x] Check for signed Windows updates every 15 minutes while running. Keep installation on restart and respect the user's update preferences.
 - [x] Keep short single words on one line when compact Home tiles have room. Check the German Liked Songs label at three widths.
 - [x] Center the main column at 3840×2160, align Home shortcuts with eight shelf cards and keep Settings within a single group width. Compare six screens at 1024×700, 1920×1080 and 3840×2160. Exercise Search, Settings and Home at 100–250% app zoom.
 - [ ] Verify the same layouts on 150% and 200% Windows displays, including dragging between monitors and scrolling an artist with a wide banner.
