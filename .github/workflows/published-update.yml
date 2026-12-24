@@ -1,0 +1,28 @@
+name: Published Windows update
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    if: github.repository == 'rstarway/Spotirust'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['0.1.0-beta.2', '0.1.0-beta.2.1']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Discover and install the public release from an older client
+        shell: pwsh
+        env:
+          FROM_VERSION: ${{ matrix.version }}
+        run: ./packaging/windows/test-installed-release.ps1 -LiveFrom $env:FROM_VERSION

@@ -1,7 +1,11 @@
 # Run on a disposable GitHub-hosted Windows image only. This exercises the
 # unmodified installers and the real per-user installation registration.
 [CmdletBinding()]
-param([switch] $PublishedHandoff)
+param(
+    [switch] $PublishedHandoff,
+    [ValidateSet('0.1.0-beta.2', '0.1.0-beta.2.1')]
+    [string] $LiveFrom
+)
 
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
@@ -63,18 +67,21 @@ Invoke-WebRequest "$base/spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.
 if ((Get-FileHash -LiteralPath $beta).Hash -ne '60f92adedfdfe09d202fac9ec52b9cb47125864d80334cab2c5c848087874e94') {
     throw 'Unexpected Beta 2.1 installer digest'
 }
-if ($PublishedHandoff) {
-    # Use two immutable releases. Seed only the files normally left by a
-    # download. The installed player must verify the signature, launch its
-    # own helper and receive a first-frame receipt from the updated player.
-    $old = Join-Path $env:RUNNER_TEMP 'beta2.exe'
-    $oldBase = 'https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2'
-    Invoke-WebRequest "$oldBase/spotirust-v0.1.0-beta.2-x86_64-pc-windows-msvc-setup.exe" -OutFile $old
-    if ((Get-FileHash -LiteralPath $old).Hash -ne '7d5f3672dd0b8d967093b858966309a9a94803059f0daab4fb848c79fe75eafb') {
-        throw 'Unexpected Beta 2 installer digest'
+if ($LiveFrom -and $PublishedHandoff) { throw 'Choose one update scenario' }
+if ($PublishedHandoff -or $LiveFrom) {
+    if ($LiveFrom -eq '0.1.0-beta.2.1') {
+        Invoke-SetupCheck $beta 'install-beta21' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
+        Assert-Installation $LiveFrom 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+    } else {
+        $old = Join-Path $env:RUNNER_TEMP 'beta2.exe'
+        $oldBase = 'https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2'
+        Invoke-WebRequest "$oldBase/spotirust-v0.1.0-beta.2-x86_64-pc-windows-msvc-setup.exe" -OutFile $old
+        if ((Get-FileHash -LiteralPath $old).Hash -ne '7d5f3672dd0b8d967093b858966309a9a94803059f0daab4fb848c79fe75eafb') {
+            throw 'Unexpected Beta 2 installer digest'
+        }
+        Invoke-SetupCheck $old 'install-beta2' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
+        Assert-Installation '0.1.0-beta.2' '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
     }
-    Invoke-SetupCheck $old 'install-beta2' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
-    Assert-Installation '0.1.0-beta.2' '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
     # These two legacy players reject software DX12. Provide software OpenGL
     # only in their disposable installation, never in the candidate or Setup.
     $mesa = Join-Path $env:RUNNER_TEMP 'mesa.7z'
@@ -88,43 +95,81 @@ if ($PublishedHandoff) {
     $null = New-Item -ItemType Directory -Path (Split-Path -Parent $settings) -Force
     [IO.File]::WriteAllText($settings, '{"device_name":"QA Player","spotirust_update_automatically":true,"keep_playing_in_background":false}')
 
-    $stage = Join-Path $app ('.spotirust-update-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
-    $null = New-Item -ItemType Directory -Path $stage
-    $payload = Join-Path $stage 'spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.exe'
-    Copy-Item -LiteralPath $beta -Destination $payload
-    foreach ($name in 'checksums.txt', 'checksums.txt.sig') {
-        Invoke-WebRequest "$base/$name" -OutFile (Join-Path $stage $name)
+    if ($LiveFrom) {
+        # The installed client must discover, verify and download the release
+        # on its own. Never seed the stage or pass CI credentials to the app.
+        $manifest = Get-Content -LiteralPath "$PSScriptRoot\..\..\Cargo.toml"
+        $version = [regex]::Match(($manifest -join [Environment]::NewLine), '(?m)^version = "([0-9a-z.-]+)"').Groups[1].Value
+        if (!$version) { throw 'Missing release version' }
+        $legacy = Start-Process -FilePath $exe -PassThru
+        $deadline = [DateTime]::UtcNow.AddSeconds(150)
+        do {
+            if ($legacy.HasExited) { throw 'Old player exited before staging' }
+            Start-Sleep -Milliseconds 500
+            $download = Get-ChildItem -LiteralPath $app -Force -Directory -Filter '.spotirust-update-*' |
+                Where-Object { Test-Path -LiteralPath "$($_.FullName)\staged.json" } |
+                Select-Object -First 1
+        } until ($download -or [DateTime]::UtcNow -gt $deadline)
+        if (!$download) { throw "No automatic download from $LiveFrom within 150 seconds" }
+        $stage = $download.FullName
+        $record = Get-Content -LiteralPath "$stage\staged.json" -Raw | ConvertFrom-Json
+        if ($record.version -cne $version) { throw "Unexpected staged release $($record.version)" }
+        Write-Host "PASS automatic discovery and download from $LiveFrom to $version"
+        $legacy.Refresh()
+        if (!$legacy.CloseMainWindow() -or !$legacy.WaitForExit(30000) -or $legacy.ExitCode) {
+            throw 'Legacy window did not close normally'
+        }
+        # Compare the installed executable with the public ZIP independently.
+        $zip = Join-Path $env:RUNNER_TEMP 'release.zip'
+        Invoke-WebRequest "https://github.com/rstarway/Spotirust/releases/download/v$version/spotirust-v$version-x86_64-pc-windows-msvc.zip" -OutFile $zip
+        $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+        try {
+            $stream = $archive.GetEntry('Spotirust.exe').Open()
+            try { $expectedDigest = (Get-FileHash -InputStream $stream).Hash }
+            finally { $stream.Dispose() }
+        } finally { $archive.Dispose() }
+    } else {
+        # A fixed pair keeps the restart check independent of the latest release.
+        $version = '0.1.0-beta.2.1'
+        $expectedDigest = 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+        $stage = Join-Path $app ('.spotirust-update-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
+        $null = New-Item -ItemType Directory -Path $stage
+        $payload = Join-Path $stage 'spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.exe'
+        Copy-Item -LiteralPath $beta -Destination $payload
+        foreach ($name in 'checksums.txt', 'checksums.txt.sig') {
+            Invoke-WebRequest "$base/$name" -OutFile (Join-Path $stage $name)
+        }
+        # Match the verbatim paths returned by Rust's canonicalize on the runner.
+        $record = @{
+            installation = @{ executable = "\\?\$exe"; kind = 'WindowsInstaller' }
+            directory = "\\?\$stage"
+            payload = "\\?\$payload"
+            sha256 = (Get-FileHash -LiteralPath $payload).Hash.ToLowerInvariant()
+            version = '0.1.0-beta.2.1'
+        }
+        [IO.File]::WriteAllText("$stage\staged.json", ($record | ConvertTo-Json -Compress))
     }
-    # Match the verbatim paths returned by Rust's canonicalize on the runner.
-    $record = @{
-        installation = @{ executable = "\\?\$exe"; kind = 'WindowsInstaller' }
-        directory = "\\?\$stage"
-        payload = "\\?\$payload"
-        sha256 = (Get-FileHash -LiteralPath $payload).Hash.ToLowerInvariant()
-        version = '0.1.0-beta.2.1'
-    }
-    [IO.File]::WriteAllText("$stage\staged.json", ($record | ConvertTo-Json -Compress))
     $first = Start-Process -FilePath $exe -ArgumentList '--start-hidden' -PassThru -WindowStyle Hidden
-    if (!$first.WaitForExit(30000) -or $first.ExitCode -ne 0) { throw 'Beta 2 did not hand off' }
+    if (!$first.WaitForExit(30000) -or $first.ExitCode -ne 0) { throw 'Legacy player did not hand off' }
     $deadline = [DateTime]::UtcNow.AddSeconds(105)
     do {
         Start-Sleep -Milliseconds 250
         $result = Get-Content -LiteralPath "$stage\result.txt" -Raw -ErrorAction SilentlyContinue
     } until ($result -or [DateTime]::UtcNow -gt $deadline)
-    if ($result -cne 'Updated to 0.1.0-beta.2.1' -or
-        (Get-Content -LiteralPath "$stage\started" -Raw) -cne '0.1.0-beta.2.1') {
+    if ($result -cne "Updated to $version" -or
+        (Get-Content -LiteralPath "$stage\started" -Raw) -cne $version) {
         Get-Content -LiteralPath "$stage\helper.log" -Tail 10 -ErrorAction SilentlyContinue
         Write-Host "::error::Missing or unsuccessful first-frame receipt ($result)"
         throw 'Update did not complete'
     }
-    Assert-Installation '0.1.0-beta.2.1' 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+    Assert-Installation $version $expectedDigest
     $running = @(Get-Process -Name Spotirust | Where-Object { $_.Path -eq $exe })
     if ($running.Count -ne 1 -or $running[0].Id -eq $first.Id) { throw 'Expected one relaunched player' }
     $after = Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json
     if ($after.device_name -ne 'QA Player' -or $after.keep_playing_in_background -ne $false) {
         throw 'Lost preferences on automatic restart'
     }
-    Write-Host 'PASS signed Beta 2 to Beta 2.1 handoff, first frame and preferences'
+    Write-Host "PASS signed upgrade to $version, first frame and preferences"
     return
 }
 

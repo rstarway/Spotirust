@@ -347,7 +347,7 @@ cargo test --locked --no-default-features --lib now_playing_preview_only_seeks
 cargo test --locked --no-default-features --lib lyrics_keep_contrast
 cargo test --locked --no-default-features --lib long_hero_titles
 cargo test --locked --no-default-features --lib narrow_search_
-cargo test --locked --no-default-features --lib loading_home_shelves
+cargo test --locked --no-default-features --lib -- loading_home_shelves home_filters_fit
 cargo test --locked --no-default-features --lib narrow_settings_
 cargo test --locked --no-default-features --lib settings_exclude_unavailable_milkdrop
 cargo test --locked --no-default-features --lib a_shift_shortcut
@@ -766,3 +766,9 @@ cargo test --locked --no-default-features --lib -- now_playing_ a_restored_queue
 Hold the pointer down on the artwork, next song or a timed lyric. The tests replace the item or change the output before release. Releasing must do nothing. A fresh click should activate the visible item. The title tests check two rows at 280 and 420 points and keep the full accessible name next to the share button. In a restored queue, a moved song should still play, a missing song should be ignored and a duplicate at the selected position should keep its place.
 
 At 1024 × 738 use `--demo-page episodes`, then `--demo-page show:sh0`. Keep the right panel open. Open the menu on the second episode. The progress bar must end before the menu and a saved episode must offer removal. The episode title, play button and menu must remain independent. Compare the [episode list measurements](performance.md#episode-list-rendering) before changing row virtualization.
+
+## Published Windows update
+
+On publication, the [Windows update workflow](../.github/workflows/published-update.yml) installs 0.1.0 Beta 2 and Beta 2.1 on separate disposable Windows runners. Each player checks the live GitHub release feed with its own defaults. The test waits for a verified download, closes the player normally and starts it again. It checks the helper result, first frame, installer registration, settings and the executable against the release ZIP. No Spotify account is used.
+
+Run this workflow manually on the latest published tag only. An older tag will expect the wrong target version. A failed discovery check requires investigation even if the separate fixed-version installer job passed.
