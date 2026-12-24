@@ -691,7 +691,7 @@ Keep the manual signed-in check on a disposable Windows account. Never run the i
 
 Use a fresh local build directory for each release. The first-run and publisher probes compare normal SHA-256 reads with unbuffered Windows reads of the packaged binaries. If they disagree, stop distribution and investigate the host. Never regenerate the manifest to match an unexplained change. After the packaged first-run test, run
 `python packaging/windows/test-spotirust-upgrade.py <released-exe> <candidate-exe>`
-for each released Beta 1, Beta 2 and Beta 2.1 executable. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
+for each of the 0.1.0 Beta 1, Beta 2, Beta 2.1 and 0.2.0 Beta 1 executables. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
 
 The test builds isolated installers with a random AppId and temporary shortcuts. It installs to a custom directory, holds a file lock, verifies that every file is unchanged, and retries without passing a destination. It compares executable bytes even when version strings match. The test disables shell integration and automatic launch. Check exit requests separately with `test-spotirust-lock.py` and verify relaunch on a disposable Windows account.
 
@@ -769,6 +769,6 @@ At 1024 × 738 use `--demo-page episodes`, then `--demo-page show:sh0`. Keep the
 
 ## Published Windows update
 
-On publication, the [Windows update workflow](../.github/workflows/published-update.yml) installs 0.1.0 Beta 2 and Beta 2.1 on separate disposable Windows runners. Each player checks the live GitHub release feed with its own defaults. The test waits for a verified download, closes the player normally and starts it again. It checks the helper result, first frame, installer registration, settings and the executable against the release ZIP. No Spotify account is used.
+On publication, the [Windows update workflow](../.github/workflows/published-update.yml) installs 0.1.0 Beta 2, 0.1.0 Beta 2.1 and 0.2.0 Beta 1 on separate disposable Windows runners. Each player checks the live GitHub release feed with its own defaults. The test waits for a verified download, closes the player normally and starts it again. It checks the helper result, first frame, installer registration, settings and the executable against the release ZIP. No Spotify account is used.
 
 Run this workflow manually on the latest published tag only. An older tag will expect the wrong target version. A failed discovery check requires investigation even if the separate fixed-version installer job passed.

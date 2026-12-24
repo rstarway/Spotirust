@@ -23,6 +23,8 @@ BASELINES = {
         ("Beta 2", "939be29c648519525e27adf7eabc8dca6fe0cf83"),
     "e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc":
         ("Beta 2.1", "939be29c648519525e27adf7eabc8dca6fe0cf83"),
+    "9182257383d419e4ef2660ebf7d147cbf1d43b985c8a21e3497fdc9528137149":
+        ("0.2.0 Beta 1", "d1d7622c0510992150d4623417a4f56f8c2d4a8f"),
 }
 
 
@@ -71,7 +73,7 @@ def snapshot(app):
 def test(old, new):
     digest = hashlib.sha256(old.read_bytes()).hexdigest()
     if digest not in BASELINES:
-        raise ValueError("Expected the released Beta 1, Beta 2 or Beta 2.1 Windows executable")
+        raise ValueError("Expected a known released Windows executable")
     if hashlib.sha256(new.read_bytes()).hexdigest() == digest:
         raise ValueError("The candidate must differ from the installed executable")
     label, blob = BASELINES[digest]

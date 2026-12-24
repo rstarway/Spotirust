@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [switch] $PublishedHandoff,
-    [ValidateSet('0.1.0-beta.2', '0.1.0-beta.2.1')]
+    [ValidateSet('0.1.0-beta.2', '0.1.0-beta.2.1', '0.2.0-beta.1')]
     [string] $LiveFrom
 )
 
@@ -69,7 +69,16 @@ if ((Get-FileHash -LiteralPath $beta).Hash -ne '60f92adedfdfe09d202fac9ec52b9cb4
 }
 if ($LiveFrom -and $PublishedHandoff) { throw 'Choose one update scenario' }
 if ($PublishedHandoff -or $LiveFrom) {
-    if ($LiveFrom -eq '0.1.0-beta.2.1') {
+    if ($LiveFrom -eq '0.2.0-beta.1') {
+        $old = Join-Path $env:RUNNER_TEMP 'beta020.exe'
+        $oldBase = "https://github.com/rstarway/Spotirust/releases/download/v$LiveFrom"
+        Invoke-WebRequest "$oldBase/spotirust-v${LiveFrom}-x86_64-pc-windows-msvc-setup.exe" -OutFile $old
+        if ((Get-FileHash -LiteralPath $old).Hash -ne '407988a84e1f22f1ab5ba2240a40173c949cc947d19484601fdae898e2bb49d6') {
+            throw 'Unexpected 0.2.0 Beta 1 installer digest'
+        }
+        Invoke-SetupCheck $old 'install-beta020' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
+        Assert-Installation $LiveFrom '9182257383d419e4ef2660ebf7d147cbf1d43b985c8a21e3497fdc9528137149'
+    } elseif ($LiveFrom -eq '0.1.0-beta.2.1') {
         Invoke-SetupCheck $beta 'install-beta21' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
         Assert-Installation $LiveFrom 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
     } else {
@@ -82,7 +91,7 @@ if ($PublishedHandoff -or $LiveFrom) {
         Invoke-SetupCheck $old 'install-beta2' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
         Assert-Installation '0.1.0-beta.2' '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
     }
-    # These two legacy players reject software DX12. Provide software OpenGL
+    # Older players reject software DX12. Provide software OpenGL
     # only in their disposable installation, never in the candidate or Setup.
     $mesa = Join-Path $env:RUNNER_TEMP 'mesa.7z'
     Invoke-WebRequest 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' -OutFile $mesa
