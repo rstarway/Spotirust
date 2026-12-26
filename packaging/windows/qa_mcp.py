@@ -24,7 +24,9 @@ Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "arti
                  "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
                  "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
                  "albums", "artists", "podcasts", "episodes", "profile-empty",
-                 "artist-about", "artist-audience", "long-now-playing", "long-now-playing-wide"]
+                 "artist-about", "artist-audience", "long-now-playing", "long-now-playing-wide",
+                 "profile-following", "now-credits", "now-credits-local", "now-credits-narrow",
+                 "artist-upcoming", "artist-limited", "artist-error"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "playlist": "playlist:pl1", "playlist-banner": "playlist:pl1",
          "album": "album:alb0", "artist": "artist:art0",
@@ -33,13 +35,17 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "top-artists": "home:top-artists", "artist-banner": "artist:art0",
          "liked-by-artist": "liked-artist:art0", "profile": "user:demo",
          "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0",
-         "long-now-playing": "home", "long-now-playing-wide": "home"}
-SURFACES = {"login": "signed-out", "playing-next": "playing-next",
-            "personalized-home": "personalized-home", "artist-banner": "artist-banner",
-            "profile": "profile-preview", "playlist-banner": "playlist-banner",
-            "profile-empty": "profile-empty", "artist-about": "artist-about",
-            "artist-audience": "artist-audience", "long-now-playing": "long-now-playing",
-            "long-now-playing-wide": "long-now-playing-wide"}
+         "long-now-playing": "home", "long-now-playing-wide": "home",
+         "profile-following": "user:demo", "now-credits": "home",
+         "now-credits-local": "home", "now-credits-narrow": "home",
+         "artist-upcoming": "artist:art0", "artist-limited": "artist:art0",
+         "artist-error": "artist:art0"}
+SURFACES = {"login": "signed-out", "profile": "profile-preview"}
+for preset in ("playing-next", "personalized-home", "artist-banner", "playlist-banner",
+               "profile-empty", "profile-following", "artist-about", "artist-audience",
+               "artist-upcoming", "artist-limited", "artist-error", "long-now-playing",
+               "long-now-playing-wide", "now-credits", "now-credits-local", "now-credits-narrow"):
+    SURFACES[preset] = preset
 
 
 def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):
@@ -77,7 +83,7 @@ def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):
 
 @server.tool()
 def preview(screen: Screen = "settings", language: Language = "ru",
-            size: Literal["1024x700", "1280x800", "1920x1080", "3840x2160"] = "1280x800",
+            size: Literal["1024x700", "1280x800", "1380x1730", "1920x1080", "3840x2160"] = "1280x800",
             light: bool = False,
             delay_ms: Literal[1700, 5000] = 1700,
             zoom_percent: Literal[100, 125, 150, 200, 250] = 100) -> Image:

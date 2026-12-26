@@ -7,6 +7,7 @@
 - [x] Copy profile links, refresh public playlists, and open the correct card menu from a profile.
 - [x] Keep follower and following counts available when Spotify omits the public shelf. Skip unknown statistics.
 - [x] Open followers and following from the profile header, search loaded names, and navigate to an artist or listener. Validate both lists on a signed-in session.
+- [x] Restore the filtered connections list after opening another listener. Drop the saved list in the tray and on account reset.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.

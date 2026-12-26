@@ -463,6 +463,13 @@ struct HistoryClear {
     detached: bool,
 }
 
+struct ProfileReturn {
+    index: usize,
+    owner: String,
+    grid: crate::model::ProfileConnections,
+    playlist_query: String,
+}
+
 pub struct App {
     pub dirs: AppDirs,
     #[cfg(windows)]
@@ -730,6 +737,8 @@ pub struct App {
     playback_session: u64,
     pub album_pages: HashMap<String, AlbumPage>,
     pub profile_page: Option<ProfilePage>,
+    // Retain at most one loaded connection grid, never a second playlist collection.
+    profile_return: Option<ProfileReturn>,
     pub artist_pages: HashMap<String, ArtistPage>,
     /// Never reset on page eviction or account reset, so old replies cannot match.
     artist_top_tracks_generation: u64,
@@ -1546,6 +1555,7 @@ impl App {
             playback_session: 0,
             album_pages: HashMap::new(),
             profile_page: None,
+            profile_return: None,
             artist_pages: HashMap::new(),
             artist_top_tracks_generation: 0,
             show_pages: HashMap::new(),
@@ -4554,6 +4564,7 @@ impl App {
         self.link_request = None;
         self.artist_pages.clear();
         self.profile_page = None;
+        self.profile_return = None;
         self.user_lookup_generation = self.user_lookup_generation.wrapping_add(1);
         self.user_names_revision = self.user_names_revision.wrapping_add(1);
         self.user_names = HashMap::new();
@@ -7584,11 +7595,32 @@ impl App {
                     .is_none_or(|profile| profile.owner != id)
                 {
                     self.load_generation = self.load_generation.wrapping_add(1);
-                    self.profile_page = Some(ProfilePage {
+                    let mut next = ProfilePage {
                         owner: id.clone(),
                         generation: self.load_generation,
                         ..Default::default()
-                    });
+                    };
+                    if let Some(previous) = self.profile_return.take()
+                        && previous.index == self.history_index
+                        && previous.owner == id
+                    {
+                        next.connections = Some(previous.grid);
+                        next.filter.query = previous.playlist_query;
+                    }
+                    if let Some(mut old) = self.profile_page.take()
+                        && let Some(index) = self.history_index.checked_sub(1)
+                        && matches!(self.history.get(index), Some(Page::User(owner)) if *owner == old.owner)
+                        && let Some(grid) = old.connections.take()
+                        && grid.rows.get().is_some()
+                    {
+                        self.profile_return = Some(ProfileReturn {
+                            index,
+                            owner: old.owner,
+                            grid,
+                            playlist_query: old.filter.query,
+                        });
+                    }
+                    self.profile_page = Some(next);
                 }
                 if self.network_reachable
                     && self.profile_page.as_ref().is_some_and(|profile| {
@@ -12076,6 +12108,10 @@ impl App {
         self.history.push(page.clone());
         if self.history.len() > crate::page_scroll::HISTORY_LIMIT {
             self.history.remove(0);
+            self.profile_return = self.profile_return.take().and_then(|mut saved| {
+                saved.index = saved.index.checked_sub(1)?;
+                Some(saved)
+            });
         }
         self.history_index = self.history.len() - 1;
         self.library
@@ -12347,6 +12383,9 @@ impl App {
         let current = self.page().clone();
         // The profile can hold thousands of cards plus its connection list.
         // On restore only the profile still on screen needs its search state.
+        if compact {
+            self.profile_return = None;
+        }
         if compact
             && self
                 .profile_page
@@ -33982,6 +34021,61 @@ pub(crate) mod tests {
             other_generation
         );
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_history_restores_one_filtered_grid_without_copying_playlists() {
+        use crate::session_reads::{ConnectionKind, ProfileConnection};
+        let ctx = egui::Context::default();
+        for drop_cache in ["back", "tray", "reset"] {
+            let mut app = connected_listener();
+            app.network_reachable = true;
+            app.offline = false;
+            let source = Page::User("alice".into());
+            app.open(source.clone());
+            app.apply(
+                Action::ProfileConnections(Some(ConnectionKind::Following)),
+                &ctx,
+            );
+            let profile = app.profile_page.as_mut().unwrap();
+            profile.filter.query = "road".into();
+            let grid = profile.connections.as_mut().unwrap();
+            grid.filter.query = "bob".into();
+            grid.rows = Loadable::Loaded(vec![ProfileConnection {
+                uri: "spotify:user:bob".into(),
+                name: "Bob".into(),
+                image_url: None,
+                followers: None,
+            }]);
+            let generation = grid.generation;
+            app.apply(Action::OpenUri("spotify:user:bob".into()), &ctx);
+            assert!(app.profile_page.as_ref().unwrap().connections.is_none());
+            assert!(app.profile_return.is_some());
+            match drop_cache {
+                "tray" => app.window_gone(),
+                "reset" => app.reset_data(),
+                _ => {
+                    for pass in 0..2 {
+                        if pass == 1 {
+                            app.apply(Action::Forward, &ctx);
+                        }
+                        app.apply(Action::Back, &ctx);
+                        assert_eq!(app.page(), &source);
+                        let profile = app.profile_page.as_ref().unwrap();
+                        let grid = profile.connections.as_ref().unwrap();
+                        assert_eq!(profile.filter.query, "road");
+                        assert_eq!(grid.generation, generation);
+                        assert_eq!(grid.filter.query, "bob");
+                        assert_eq!(grid.rows.get().unwrap()[0].name, "Bob");
+                    }
+                    app.apply(Action::Back, &ctx);
+                    assert_eq!(app.page(), &source);
+                    assert!(!app.showing_profile_connections());
+                }
+            }
+            assert!(app.profile_return.is_none());
+            app.backend.shutdown();
+        }
     }
 
     #[test]
