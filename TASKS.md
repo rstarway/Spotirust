@@ -11,10 +11,13 @@
 - [x] Find loaded profiles and playlist owners from Search. Distinguish matching names by ID.
 - [x] Open a known owner from the playlist card menu, retain connections during edits and suppress paging while offline.
 - [x] Preview verified public playlists from the current library on a failed own-profile read. Keep explicit empty responses empty.
+- [x] Preserve the last reported count and visible library preview across retries. A successful response may replace either with an empty result.
+- [x] Resolve a missing playlist owner on demand using playlist metadata. Ignore replies after navigation, disconnect or account reset.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.
 - [x] Read playlist sections and the artist gallery from the existing overview. Skip unavailable items.
+- [x] Label partial artist sections with the available and reported totals. Expand only the cards received.
 - [ ] Load additional artist playlists if Spotify supplies a continuation. The sampled overview has only items and a total. [Get Artist](https://developer.spotify.com/personal/documentation/web-api/reference/get-an-artist) does not document playlist paging.
 - [x] Open a current concert URL returned by the artist overview in a browser. Test the outgoing click separately in the demo.
 - [x] Keep the Now Playing source and song on one line. Check movement, keyboard focus, resting power use and both panel widths.

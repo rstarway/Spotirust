@@ -593,9 +593,9 @@ pub struct ArtistProfile {
     pub verified: bool,
     pub biography: Option<String>,
     pub gallery: std::sync::Arc<[String]>,
-    pub featured: std::sync::Arc<[ArtistPlaylist]>,
-    pub curated: std::sync::Arc<[ArtistPlaylist]>,
-    pub discovered: std::sync::Arc<[ArtistPlaylist]>,
+    pub featured: ArtistPlaylistShelf,
+    pub curated: ArtistPlaylistShelf,
+    pub discovered: ArtistPlaylistShelf,
     pub world_rank: Option<u32>,
     pub followers: Option<u64>,
     pub pick: Option<std::sync::Arc<ArtistPick>>,
@@ -825,13 +825,24 @@ pub struct ArtistPlaylist {
     pub cover: Option<String>,
 }
 
-fn artist_playlists(section: &serde_json::Value) -> std::sync::Arc<[ArtistPlaylist]> {
+/// Bound each overview section independently. Unavailable entries and
+/// duplicates do not consume display slots.
+pub(crate) const MAX_ARTIST_PLAYLISTS: usize = 100;
+
+#[derive(Clone, Debug, Default)]
+pub struct ArtistPlaylistShelf {
+    pub rows: std::sync::Arc<[ArtistPlaylist]>,
+    pub total: Option<u32>,
+}
+
+fn artist_playlists(section: &serde_json::Value) -> ArtistPlaylistShelf {
     let Some(rows) = section["items"].as_array() else {
         return Default::default();
     };
     let mut seen = std::collections::HashSet::new();
-    rows.iter()
-        .take(20)
+    let cards: std::sync::Arc<[_]> = rows
+        .iter()
+        .take(MAX_ARTIST_PLAYLISTS * 2)
         .filter_map(|row| {
             let item = &row["data"];
             if item["__typename"] != "Playlist" {
@@ -862,7 +873,13 @@ fn artist_playlists(section: &serde_json::Value) -> std::sync::Arc<[ArtistPlayli
                 cover,
             })
         })
-        .collect()
+        .take(MAX_ARTIST_PLAYLISTS)
+        .collect();
+    let total = section["totalCount"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n as usize >= cards.len());
+    ArtistPlaylistShelf { rows: cards, total }
 }
 
 fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
@@ -3115,17 +3132,45 @@ mod tests {
             }
         });
         let info = super::artist_profile(&body);
-        assert!(info.discovered.is_empty());
-        assert_eq!(info.featured.len(), 2);
-        assert_eq!(info.featured[0].name, "My mix");
-        assert_eq!(info.featured[0].subtitle, "Curator");
+        assert!(info.discovered.rows.is_empty());
+        assert_eq!(info.featured.rows.len(), 2);
+        assert_eq!(info.featured.total, Some(100));
+        assert_eq!(info.curated.total, None);
+        assert_eq!(info.featured.rows[0].name, "My mix");
+        assert_eq!(info.featured.rows[0].subtitle, "Curator");
         assert_eq!(
-            info.featured[0].cover.as_deref(),
+            info.featured.rows[0].cover.as_deref(),
             Some("https://i.scdn.co/image/test")
         );
-        assert_eq!(info.featured[1].uri, "spotify:playlist:b2");
-        assert_eq!(info.curated.len(), 1);
-        assert_eq!(info.curated[0].subtitle, "A second mix");
+        assert_eq!(info.featured.rows[1].uri, "spotify:playlist:b2");
+        assert_eq!(info.curated.rows.len(), 1);
+        assert_eq!(info.curated.rows[0].subtitle, "A second mix");
+    }
+
+    #[test]
+    fn artist_playlists_keep_later_cards_and_ignore_untrustworthy_totals() {
+        let items: Vec<_> = (0..135)
+            .map(|i| {
+                serde_json::json!({"data":{
+                    "__typename":"Playlist","uri":format!("spotify:playlist:p{i}"),"name":"Mix"
+                }})
+            })
+            .collect();
+        let mut section = serde_json::json!({"totalCount":135,"items":items});
+        section["items"][0] = serde_json::Value::Null;
+        let shelf = super::artist_playlists(&section);
+        assert_eq!(shelf.rows.len(), super::MAX_ARTIST_PLAYLISTS);
+        assert_eq!(shelf.rows[20].uri, "spotify:playlist:p21");
+        assert_eq!(shelf.total, Some(135));
+        for n in [
+            serde_json::json!(3),
+            serde_json::json!(-1),
+            serde_json::json!("135"),
+            serde_json::json!(u64::MAX),
+        ] {
+            section["totalCount"] = n;
+            assert_eq!(super::artist_playlists(&section).total, None);
+        }
     }
 
     #[test]

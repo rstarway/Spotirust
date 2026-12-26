@@ -1102,6 +1102,9 @@ pub struct ProfilePage {
     pub playlists: PagedList<Playlist>,
     /// Retry an inconclusive first read once when the session connects.
     pub awaiting_session: bool,
+    /// Keep a failed read's library preview visible while retrying. Never
+    /// retain a second copy of the account's playlists.
+    pub retrying_unavailable: bool,
     pub filter: ProfileFilter,
     /// Only a count explicitly scoped to public playlists belongs in the header.
     pub public_total: Option<u32>,
@@ -1120,6 +1123,7 @@ pub struct ProfilePage {
 impl ProfilePage {
     pub fn can_expand(&self) -> bool {
         !self.catalog_started
+            && self.playlists.next_offset.is_none()
             && !self.playlists.loading
             && self.public_total.map_or(self.shelf_capped, |total| {
                 total as usize > self.playlists.items.len()
@@ -1445,6 +1449,8 @@ impl Toast {
 #[derive(Clone, Debug)]
 pub enum Action {
     Open(Page),
+    /// Resolve a playlist card that provides only the owner's display name.
+    OpenPlaylistOwner(String),
     ProfileConnections(Option<crate::session_reads::ConnectionKind>),
     /// Opens the radio of a song shown in a list, after caching the row's
     /// song so the page has its name and cover (#644).

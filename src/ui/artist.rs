@@ -335,7 +335,9 @@ fn artist_playlist_sections(
             profile.discovered.clone(),
         ),
     ];
-    for ((key, title, rows), expanded) in sections.into_iter().zip(&mut view.expanded_playlists) {
+    for ((key, title, shelf), expanded) in sections.into_iter().zip(&mut view.expanded_playlists) {
+        let rows = shelf.rows;
+        let partial = shelf.total.filter(|&total| total as usize > rows.len());
         if rows.is_empty() {
             continue;
         }
@@ -349,6 +351,8 @@ fn artist_playlist_sections(
                 |ui| {
                     let toggle = if *expanded {
                         gettext(locale, "Show less")
+                    } else if partial.is_some() {
+                        gettext(locale, "Expand")
                     } else {
                         gettext(locale, "Show all")
                     };
@@ -372,6 +376,18 @@ fn artist_playlist_sections(
             );
         } else {
             widgets::shelf_heading(ui, &palette, &title);
+        }
+        if let Some(total) = partial {
+            let progress = gettext(locale, "Showing {loaded} of {total}")
+                .replace(
+                    "{loaded}",
+                    &crate::util::format_count_for(locale, rows.len() as u64),
+                )
+                .replace(
+                    "{total}",
+                    &crate::util::format_count_for(locale, total.into()),
+                );
+            theme::subtle(ui, &palette, &progress);
         }
         ui.add_space(6.);
         let cards = |ui: &mut egui::Ui, layout: widgets::CardLayout| {

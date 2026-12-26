@@ -1698,24 +1698,42 @@ fn card_actions(
     if let Some(id) = uri
         .strip_prefix("spotify:playlist:")
         .filter(|id| crate::link::is_id(id))
-        && let Some(owner) = owned_playlist
-            .or_else(|| {
+    {
+        let owner = owned_playlist
+            .into_iter()
+            .chain(
                 app.playlist_pages
                     .get(id)
-                    .and_then(|page| page.playlist.get())
-            })
-            .or_else(|| app.known_playlist(id))
+                    .and_then(|page| page.playlist.get()),
+            )
+            .chain(app.known_playlist(id))
+            .chain(
+                app.profile_page
+                    .iter()
+                    .flat_map(|profile| &profile.playlists.items),
+            )
             .filter(|playlist| playlist.id == id && playlist.uri == uri)
-            .and_then(|playlist| playlist.owner.profile_id())
-        && !matches!(app.page(), Page::User(current) if current == owner.as_ref())
-        && menu_item(
-            ui,
-            &palette,
-            Some(Icon::User),
-            &gettext(locale, "View owner’s profile"),
-        )
-    {
-        actions.push(Action::Open(Page::User(owner.into_owned())));
+            .find_map(|playlist| playlist.owner.profile_id());
+        let target = match owner {
+            Some(owner) if matches!(app.page(), Page::User(current) if current == owner.as_ref()) => {
+                None
+            }
+            Some(owner) => Some(Action::Open(Page::User(owner.into_owned()))),
+            None if app.user.is_some() && app.network_reachable && !app.offline => {
+                Some(Action::OpenPlaylistOwner(id.to_owned()))
+            }
+            None => None,
+        };
+        if let Some(action) = target
+            && menu_item(
+                ui,
+                &palette,
+                Some(Icon::User),
+                &gettext(locale, "View owner’s profile"),
+            )
+        {
+            actions.push(action);
+        }
     }
     let radio = match kind {
         "playlist" => Some(gettext(locale, "Go to playlist radio")),

@@ -141,11 +141,11 @@ async fn compare() {
         let profile = &meta.artist_profile;
         println!(
             "featured={} curated={} discovered={}",
-            profile.featured.len(),
-            profile.curated.len(),
-            profile.discovered.len()
+            profile.featured.rows.len(),
+            profile.curated.rows.len(),
+            profile.discovered.rows.len()
         );
-        for (section, cards) in [
+        for (section, shelf) in [
             ("/profile/playlistsV2/items", &profile.curated),
             ("/relatedContent/featuringV2/items", &profile.featured),
             ("/relatedContent/discoveredOnV2/items", &profile.discovered),
@@ -161,7 +161,11 @@ async fn compare() {
                     (item["__typename"] == "Playlist").then_some(item["uri"].as_str()?)
                 })
                 .collect::<std::collections::HashSet<_>>();
-            assert!(cards.len() <= 20);
+            let cards = &shelf.rows;
+            assert!(cards.len() <= MAX_ARTIST_PLAYLISTS);
+            if let Some(total) = shelf.total {
+                assert!(total as usize >= cards.len());
+            }
             assert!(
                 cards
                     .iter()
@@ -170,6 +174,26 @@ async fn compare() {
             if !available.is_empty() {
                 assert!(!cards.is_empty(), "missing cards in {section}");
             }
+        }
+        // A preview can omit the owner URI. Follow the same metadata-only
+        // route used by the card menu without retaining a listener identity.
+        if id == "4Z8W4fKeB5YxbusRsdQVPb"
+            && let Some(card) = profile.curated.rows.first()
+        {
+            let key = card.uri.strip_prefix("spotify:playlist:").unwrap();
+            let Ok(header) = playlist(&session, key).await else {
+                panic!("curated playlist header unavailable")
+            };
+            assert!(header.id == key && header.uri == card.uri);
+            let owner = header
+                .owner
+                .profile_id()
+                .expect("curated playlist has no owner");
+            let result = profile_overview(&session, &owner, PUBLIC_SHELF_LIMIT).await;
+            println!(
+                "curated playlist owner resolved, public shelf available={}",
+                matches!(result, Some(ProfileOverview::Shelf(_)))
+            );
         }
         let concerts = &meta.artist_profile.concerts;
         println!("upcoming_concerts={}", concerts.len());

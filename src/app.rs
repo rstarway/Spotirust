@@ -1073,6 +1073,9 @@ pub struct App {
     /// A Spotify link handed over from outside, waiting for the account
     /// to be signed in and, for a song, for its album to be known.
     pending_link: Option<String>,
+    /// Only the latest explicit owner lookup may navigate. The request uses
+    /// the normal playlist metadata route without loading any tracks.
+    pending_playlist_owner: Option<(String, u64)>,
     /// Identifies a delivery, including a second launch with the same URI.
     /// The sign-in card and queued dismissals must agree on this number.
     pub(crate) login_link_delivery: u64,
@@ -1723,6 +1726,7 @@ impl App {
             rootlist_wanted: false,
             editable_by_grant: std::collections::BTreeSet::new(),
             pending_link: None,
+            pending_playlist_owner: None,
             login_link_delivery: 0,
             linked_song: None,
             link_request: None,
@@ -1867,6 +1871,7 @@ impl App {
     /// The window is gone but the process stays: audio, the tray, and the
     /// media controls keep running until Show or Quit.
     pub fn window_gone(&mut self) {
+        self.pending_playlist_owner = None;
         #[cfg(windows)]
         self.windows_links.window_gone();
         self.last_art_frame = None;
@@ -3356,6 +3361,9 @@ impl App {
                 Event::NetworkStatus(reachable) => {
                     let became_reachable = !self.network_reachable && reachable;
                     self.network_reachable = reachable;
+                    if !reachable {
+                        self.pending_playlist_owner = None;
+                    }
                     if became_reachable {
                         self.on_network_restored();
                     }
@@ -4187,7 +4195,6 @@ impl App {
                         profile.playlists.loading = false;
                         profile.playlists.loaded_once = false;
                         profile.playlists.next_offset = Some(0);
-                        profile.playlists.error = None;
                         profile.awaiting_session = false;
                     }
                     if let Page::User(id) = self.page() {
@@ -4565,6 +4572,7 @@ impl App {
         self.artist_pages.clear();
         self.profile_page = None;
         self.profile_return = None;
+        self.pending_playlist_owner = None;
         self.user_lookup_generation = self.user_lookup_generation.wrapping_add(1);
         self.user_names_revision = self.user_names_revision.wrapping_add(1);
         self.user_names = HashMap::new();
@@ -8212,7 +8220,8 @@ impl App {
             return;
         }
         profile.playlists.loading = true;
-        profile.playlists.error = None;
+        profile.retrying_unavailable |=
+            profile.playlists.error.take().is_some() && profile.playlists.items.is_empty();
         profile.awaiting_session = !profile.catalog_started && offset == 0 && !self.local_ready;
         self.backend.api(ApiRequest::ProfilePlaylists {
             id: profile.owner.clone(),
@@ -8626,8 +8635,8 @@ impl App {
                     profile.generation = self.load_generation;
                     profile.catalog_started = false;
                     profile.next_shelf_limit = None;
-                    profile.shelf_capped = false;
-                    profile.public_total = None;
+                    // A pending offset takes precedence over expansion. Keep
+                    // the last verified total until the first page succeeds.
                     profile.playlists.next_offset = Some(0);
                     self.load_more(page);
                     return;
@@ -10459,6 +10468,36 @@ impl App {
                 mut result,
             } => {
                 if self
+                    .pending_playlist_owner
+                    .as_ref()
+                    .is_some_and(|(key, serial)| key == &id && *serial == generation)
+                {
+                    self.pending_playlist_owner = None;
+                    if self.user.is_none() {
+                        return;
+                    }
+                    match result {
+                        Ok(playlist) => {
+                            if playlist.id == id
+                                && playlist.uri.strip_prefix("spotify:playlist:")
+                                    == Some(id.as_str())
+                                && let Some(owner) = playlist.owner.profile_id()
+                            {
+                                self.open(Page::User(owner.into_owned()));
+                            } else {
+                                self.toast_error(gettext(self.locale, "Could not load this list."));
+                            }
+                        }
+                        Err(
+                            crate::api::ApiError::Status { .. }
+                            | crate::api::ApiError::ProfileUnavailable
+                            | crate::api::ApiError::Decode(_),
+                        ) => self.toast_error(gettext(self.locale, "Could not load this list.")),
+                        Err(error) => self.toast_error(friendly_api_error(self.locale, &error)),
+                    }
+                    return;
+                }
+                if self
                     .playlist_pages
                     .get(&id)
                     .is_none_or(|page| page.generation != generation || page.pending_writes > 0)
@@ -11600,6 +11639,7 @@ impl App {
                     && profile.playlists.loading
                     && profile.playlists.next_offset == Some(offset)
                 {
+                    profile.retrying_unavailable = false;
                     let catalog = profile.catalog_started;
                     let public_total = shelf.as_ref().and_then(|s| s.total);
                     let shelf_capped = shelf.as_ref().is_some_and(|s| s.capped);
@@ -12143,6 +12183,7 @@ impl App {
     /// Drop the navigation intent. An outstanding request may still populate
     /// the cache, but its response must not take over a newer search.
     pub(crate) fn cancel_pending_link(&mut self) {
+        self.pending_playlist_owner = None;
         self.pending_link = None;
         self.link_request = None;
     }
@@ -14968,6 +15009,7 @@ impl App {
         if matches!(
             &action,
             Action::Open(_)
+                | Action::OpenPlaylistOwner(_)
                 | Action::OpenSongRadio { .. }
                 | Action::OpenUri(_)
                 | Action::OpenLink(_)
@@ -15024,6 +15066,24 @@ impl App {
         }
         match action {
             Action::Open(page) => self.open(page),
+            Action::OpenPlaylistOwner(id) => {
+                if self.user.is_none()
+                    || self.offline
+                    || !self.network_reachable
+                    || !crate::link::is_id(&id)
+                    || self
+                        .pending_playlist_owner
+                        .as_ref()
+                        .is_some_and(|(key, _)| key == &id)
+                {
+                    return;
+                }
+                self.cancel_pending_link();
+                self.load_generation = self.load_generation.wrapping_add(1);
+                let generation = self.load_generation;
+                self.pending_playlist_owner = Some((id.clone(), generation));
+                self.backend.api(ApiRequest::Playlist { id, generation });
+            }
             Action::OpenSongRadio { uri, track } => self.open_song_radio(&uri, &track),
             Action::PrepareTint(url) => {
                 if self.settings.accent_from_art {
@@ -15036,6 +15096,7 @@ impl App {
                 }
             }
             Action::OpenLink(uri) => {
+                self.pending_playlist_owner = None;
                 // A repeat link can target the current page, skipping the usual
                 // page-change cleanup. Keep any edit dialog and its draft intact.
                 crate::ui::palette::close(ctx);
@@ -15840,12 +15901,14 @@ impl App {
             Action::SetSearchFilter(filter) => self.search.filter = filter,
             Action::SetTopPeriod(period) => self.set_top_period(period),
             Action::FocusSearch => {
+                self.pending_playlist_owner = None;
                 self.search.focus_requested = true;
                 if !matches!(self.page(), Page::Search) {
                     self.open(Page::Search);
                 }
             }
             Action::ProfileConnections(kind) => {
+                self.pending_playlist_owner = None;
                 let Page::User(id) = self.page() else { return };
                 let id = id.clone();
                 let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == id) else {
@@ -34295,6 +34358,153 @@ pub(crate) mod tests {
         assert_eq!(profile.playlists.items.len(), 1);
         assert_eq!(profile.playlists.items[0].id, "c");
         assert!(profile.playlists.error.is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_owner_lookup_navigates_only_for_the_latest_matching_header() {
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        app.network_reachable = true;
+        app.offline = false;
+        app.open(Page::Home);
+        let lookup = |app: &mut App, id: &str| {
+            app.apply(Action::OpenPlaylistOwner(id.into()), &ctx);
+            app.pending_playlist_owner.clone().unwrap()
+        };
+        let header = |(id, generation): (String, u64), owner: &str| ApiResponse::Playlist {
+            result: Ok(Playlist {
+                id: id.clone(),
+                uri: format!("spotify:playlist:{id}"),
+                owner: crate::api::models::Owner {
+                    uri: Some(format!("spotify:user:{owner}")),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+            id,
+            generation,
+        };
+        let first = lookup(&mut app, "one");
+        assert_eq!(lookup(&mut app, "one"), first);
+        let latest = lookup(&mut app, "two");
+        app.handle_api(header(first, "stale"));
+        assert_eq!(app.page(), &Page::Home);
+        app.handle_api(header(latest, "Zo%C3%A9"));
+        assert_eq!(app.page(), &Page::User("Zoé".into()));
+        assert!(app.playlist_pages.is_empty());
+        assert!(app.pending_playlist_owner.is_none());
+        let stale = lookup(&mut app, "one");
+        app.open(Page::Settings);
+        app.handle_api(header(stale, "stale"));
+        assert_eq!(app.page(), &Page::Settings);
+        let invalid = lookup(&mut app, "two");
+        app.handle_api(header(invalid, "bad/path"));
+        assert_eq!(app.page(), &Page::Settings);
+        let (id, generation) = lookup(&mut app, "two");
+        app.handle_api(ApiResponse::Playlist {
+            id,
+            generation,
+            result: Err(crate::api::ApiError::Status {
+                status: 403,
+                message: "Forbidden".into(),
+            }),
+        });
+        assert!(app.pending_playlist_owner.is_none());
+        assert!(!app.toasts.iter().any(|t| t.message.contains("Forbidden")));
+        let gone = lookup(&mut app, "gone");
+        app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+        app.handle_api(header(gone, "stale"));
+        assert_eq!(app.page(), &Page::Settings);
+        app.apply(Action::OpenPlaylistOwner("two".into()), &ctx);
+        assert!(app.pending_playlist_owner.is_none());
+        assert!(app.backend.take_remote_play_requests().is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_retry_preserves_only_an_unavailable_preview_until_success() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        let initial = app.profile_page.as_ref().unwrap();
+        assert!(!initial.retrying_unavailable);
+        let reply = |generation, result| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            shelf: None,
+            result,
+        };
+        let first = initial.generation;
+        app.handle_api(reply(first, Err(crate::api::ApiError::ProfileUnavailable)));
+        app.reload(page.clone());
+        let retry = app.profile_page.as_ref().unwrap();
+        assert!(retry.retrying_unavailable && retry.playlists.error.is_none());
+        let active = retry.generation;
+        app.handle_api(reply(first, Ok(playlist_page(&["stale"], 0, 1))));
+        assert!(app.profile_page.as_ref().unwrap().retrying_unavailable);
+        app.handle_api(reply(active, Ok(playlist_page(&[], 0, 0))));
+        assert!(!app.profile_page.as_ref().unwrap().retrying_unavailable);
+        app.reload(page);
+        assert!(!app.profile_page.as_ref().unwrap().retrying_unavailable);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn refreshing_a_partial_profile_keeps_the_count_and_restarts_at_the_first_page() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        let reply = |generation, result| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            shelf: Some(crate::backend::ProfileShelf {
+                total: Some(44),
+                capped: false,
+            }),
+            result,
+        };
+        let initial = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(initial, Ok(playlist_page(&["a", "b"], 0, 2))));
+        assert!(app.profile_page.as_ref().unwrap().can_expand());
+        app.reload(page.clone());
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.public_total, Some(44));
+        assert_eq!(
+            profile.requested_shelf(),
+            Some(crate::session_reads::PUBLIC_SHELF_LIMIT)
+        );
+        assert!(profile.playlists.loading && !profile.is_continuation());
+        app.handle_api(reply(
+            profile.generation,
+            Err(crate::api::ApiError::ProfileUnavailable),
+        ));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.public_total, Some(44));
+        assert!(!profile.can_expand());
+        assert_eq!(profile.playlists.items.len(), 2);
+        app.reload(page);
+        let fresh = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation: fresh,
+            offset: 0,
+            owner: None,
+            shelf: Some(crate::backend::ProfileShelf {
+                total: Some(0),
+                capped: false,
+            }),
+            result: Ok(playlist_page(&[], 0, 0)),
+        });
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.public_total, Some(0));
+        assert!(profile.playlists.items.is_empty() && profile.playlists.error.is_none());
         app.backend.shutdown();
     }
 

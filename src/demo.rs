@@ -995,8 +995,8 @@ fn artist_overview_fixture(app: &mut App, with_playlists: bool) {
             verified: true,
             ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
             gallery: [101,102,103].map(|i| image(i)[0].url.clone()).into(),
-            featured:shelf(1,8),
-            curated:shelf(0,1),
+            featured:crate::session_reads::ArtistPlaylistShelf{rows:shelf(1,8), total:Some(8)},
+            curated:crate::session_reads::ArtistPlaylistShelf{rows:shelf(0,1), total:Some(5)},
             discovered:Default::default(),
             world_rank: Some(484),
             followers: Some(1_234_567),
@@ -4092,6 +4092,24 @@ mod tests {
                 .items
                 .is_empty()
         );
+        // A second read must keep the same preview but disable the retry
+        // affordance. A successful empty shelf then replaces the preview.
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.playlists.error = None;
+        profile.playlists.loading = true;
+        profile.retrying_unavailable = true;
+        let pending = draw(&mut app, vec![]);
+        assert!(pending.iter().any(|(s, _)| s == "Sunday morning"));
+        assert!(!pending.iter().any(|(s, _)| s == "Retry"));
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.playlists.loading = false;
+        profile.retrying_unavailable = false;
+        profile.public_total = Some(0);
+        profile.playlists.fail("Unavailable".into());
+        let confirmed = draw(&mut app, vec![]);
+        assert!(!confirmed.iter().any(|(s, _)| s == "Sunday morning"));
+        assert!(confirmed.iter().any(|(s, _)| s == "Retry"));
+        app.profile_page.as_mut().unwrap().public_total = None;
         app.network_reachable = false;
         let offline = draw(&mut app, vec![]);
         assert!(offline.iter().any(|(s, _)| s == "Sunday morning"));
@@ -5130,6 +5148,48 @@ mod tests {
     }
 
     #[test]
+    fn artist_playlist_menu_resolves_unknown_profile_only_on_click() {
+        let (ctx, mut app) = accessible_app("artist-playlists");
+        app.locale = crate::i18n::Locale::English;
+        artist_overview_fixture(&mut app, true);
+        app.offline = false;
+        app.network_reachable = true;
+        app.library.playlists = Loadable::Loaded(Vec::new());
+        app.home.made_for_you = Loadable::Loaded(Vec::new());
+        app.home.top_mixes = Loadable::Loaded(Vec::new());
+        app.search.results = Loadable::Loaded(Arc::new(SearchResults::default()));
+        app.playlist_pages.clear();
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let draw = |app: &mut App, events| {
+            view_frame_sized(&ctx, app, events, view, egui::vec2(1250., 6000.))
+        };
+        draw(&mut app, vec![]);
+        let labels = draw(&mut app, vec![]);
+        let card = sidebar_text(&labels, "Late night focus").center();
+        app.actions.clear();
+        draw(
+            &mut app,
+            pointer_click(card, egui::PointerButton::Secondary),
+        );
+        let menu = draw(&mut app, vec![]);
+        assert!(
+            !app.actions
+                .iter()
+                .any(|a| matches!(a, Action::OpenPlaylistOwner(_)))
+        );
+        let item = sidebar_text(&menu, "View owner’s profile").center();
+        draw(&mut app, pointer_click(item, egui::PointerButton::Primary));
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a,Action::OpenPlaylistOwner(id) if id=="pl1"))
+        );
+        assert!(played_contexts(&app).is_empty());
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn artist_playlists_open_the_right_context_and_hide_missing_sections() {
         let (ctx, mut app) = accessible_app("artist-playlists");
         app.locale = crate::i18n::Locale::English;
@@ -5144,6 +5204,8 @@ mod tests {
         let featured = sidebar_text(&paint, "Featured on");
         let curated = sidebar_text(&paint, "Artist playlists");
         assert!(featured.top() < curated.top());
+        assert!(paint.iter().any(|(s, _)| s == "Showing 1 of 5"));
+        assert!(!paint.iter().any(|(s, _)| s == "Showing 8 of 8"));
         assert!(!paint.iter().any(|(s, _)| s == "Discovered on"));
         for (name, target) in [("Late night focus", "pl1"), ("Discover Weekly", "pl0")] {
             let at = sidebar_text(&paint, name).center();

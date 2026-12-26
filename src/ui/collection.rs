@@ -3982,6 +3982,7 @@ fn public_playlists(
         list.can_load_more(),
     );
     let catalog = profile.catalog_started;
+    let retrying = profile.retrying_unavailable;
     let progress = public_total.filter(|&n| n as usize > count).map(|total| {
         let loaded = util::format_count_for(app.locale, count as u64);
         let total = util::format_count_for(app.locale, total.into());
@@ -4027,7 +4028,10 @@ fn public_playlists(
     // A public profile read can fail while this account's library is available.
     // Keep this preview separate from server counts, search results and cursors.
     let own = !id.is_empty() && app.user_id() == Some(id);
-    let fallback = own && count == 0 && !loading && (unavailable || error.is_some());
+    let fallback = own
+        && count == 0
+        && public_total != Some(0)
+        && (unavailable || error.is_some() || retrying);
     let retry = || {
         if retry_page {
             Action::LoadMore(page.clone())
@@ -4035,11 +4039,12 @@ fn public_playlists(
             Action::Reload(page.clone())
         }
     };
-    if online
-        && (catalog || fallback)
-        && let Some(message) = &error
-    {
-        widgets::error_with_retry(ui, app, message, Some(retry));
+    if online {
+        if let Some(message) = &error {
+            widgets::error_with_retry(ui, app, message, Some(retry));
+        } else if fallback && loading && !catalog {
+            widgets::loading_row(ui, &palette, app.locale);
+        }
     }
     ui.add_space(10.0);
     if count > 0 && matches.as_ref().is_some_and(|rows| rows.is_empty()) {
@@ -4119,13 +4124,13 @@ fn public_playlists(
         create_profile_playlist(app, ui);
         return;
     }
-    if (catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12 {
+    if error.is_some()
+        || ((catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12)
+    {
         return;
     }
     if loading {
         widgets::loading_row(ui, &palette, app.locale);
-    } else if let Some(error) = error {
-        widgets::error_with_retry(ui, app, &error, Some(retry));
     } else if count == 0 && !more && !expand {
         theme::subtle(ui, &palette, &gettext(app.locale, "No public playlists"));
         if own {
