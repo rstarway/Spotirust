@@ -72,6 +72,15 @@ def snapshot(app):
             for p in app.iterdir() if p.is_file()}
 
 
+def registration(key):
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as entry:
+        values = {}
+        for i in range(winreg.QueryInfoKey(entry)[1]):
+            name, value, kind = winreg.EnumValue(entry, i)
+            values[name] = (value, kind)
+        return values
+
+
 def test(old, new):
     digest = hashlib.sha256(old.read_bytes()).hexdigest()
     if digest not in BASELINES:
@@ -109,6 +118,7 @@ def test(old, new):
             # changes. Preserve the registered destination for the retry.
             log = base / "blocked.log"
             original = snapshot(app)
+            before_lock = registration(key)
             with exe.open("rb"):
                 result = subprocess.run([after, *FLAGS, "/LOG=" + str(log)], timeout=90,
                                         creationflags=subprocess.CREATE_NO_WINDOW)
@@ -117,7 +127,9 @@ def test(old, new):
                 raise AssertionError(messages[-1500:])
             if snapshot(app) != original or icon.exists() or default.exists():
                 raise AssertionError("Setup changed the installation while the file was locked")
-            print("PASS", label, "lock left all installed files intact")
+            if registration(key) != before_lock:
+                raise AssertionError("Setup changed the uninstall entry while the file was locked")
+            print("PASS", label, "lock left files and registration intact")
             run(after, *FLAGS)
             if default.exists() or exe.read_bytes() != new.read_bytes():
                 raise AssertionError(f"Upgrade did not replace {label} in place")
@@ -125,10 +137,12 @@ def test(old, new):
                 raise AssertionError("Upgrade changed user data or recreated a removed shortcut")
             if (app / "spotirust-installer.txt").read_bytes() != (HERE / "spotirust-installer.txt").read_bytes():
                 raise AssertionError("Missing installer marker")
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as entry:
-                version = winreg.QueryValueEx(entry, "DisplayVersion")[0]
-                if version not in subprocess.check_output([exe, "--version"], text=True):
-                    raise AssertionError("Wrong DisplayVersion")
+            version, _ = registration(key)["DisplayVersion"]
+            reported = subprocess.check_output(
+                [exe, "--version"], cwd=app, timeout=15, encoding="utf-8",
+                creationflags=subprocess.CREATE_NO_WINDOW).strip()
+            if not version or reported != f"Spotirust {version}":
+                raise AssertionError(f"DisplayVersion {version!r} does not match {reported!r}")
             print("PASS", label, "upgraded in place to", version)
         finally:
             for path in (app, default):
@@ -136,7 +150,13 @@ def test(old, new):
                     TOOLS["remove_payload"](path, FLAGS)
         if exe.exists() or personal.read_bytes() != b"keep":
             raise AssertionError("Unexpected uninstall result")
-        print("PASS single uninstall preserved unrelated data")
+        try:
+            registration(key)
+        except FileNotFoundError:
+            pass
+        else:
+            raise AssertionError("Uninstall left the registration behind")
+        print("PASS single uninstall cleared registration and preserved unrelated data")
 
 
 if __name__ == "__main__":
