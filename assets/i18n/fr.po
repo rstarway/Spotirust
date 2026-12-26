@@ -499,6 +499,10 @@ msgstr "Les titres écoutés s’affichent ici."
 msgid "Load more"
 msgstr "Charger plus"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Voir le profil du créateur"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profils"

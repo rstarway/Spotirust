@@ -499,6 +499,10 @@ msgstr "I brani ascoltati appaiono qui."
 msgid "Load more"
 msgstr "Carica altri"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Visualizza profilo dell’autore"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profili"

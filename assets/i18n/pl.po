@@ -504,6 +504,10 @@ msgstr "Tutaj pojawią się odtworzone utwory."
 msgid "Load more"
 msgstr "Wczytaj więcej"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Pokaż profil twórcy"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profile"

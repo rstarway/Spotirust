@@ -495,6 +495,10 @@ msgstr "재생한 곡이 여기에 표시됩니다."
 msgid "Load more"
 msgstr "더 불러오기"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "만든 사람의 프로필 보기"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "프로필"

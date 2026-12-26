@@ -1678,6 +1678,28 @@ fn card_actions(
         }
     }
     menu_separator(ui, &palette);
+    if let Some(id) = uri
+        .strip_prefix("spotify:playlist:")
+        .filter(|id| crate::link::is_id(id))
+        && let Some(owner) = owned_playlist
+            .or_else(|| {
+                app.playlist_pages
+                    .get(id)
+                    .and_then(|page| page.playlist.get())
+            })
+            .or_else(|| app.known_playlist(id))
+            .filter(|playlist| playlist.id == id && playlist.uri == uri)
+            .and_then(|playlist| playlist.owner.profile_id())
+        && !matches!(app.page(), Page::User(current) if current == owner.as_ref())
+        && menu_item(
+            ui,
+            &palette,
+            Some(Icon::User),
+            &gettext(locale, "View owner’s profile"),
+        )
+    {
+        actions.push(Action::Open(Page::User(owner.into_owned())));
+    }
     let radio = match kind {
         "playlist" => Some(gettext(locale, "Go to playlist radio")),
         "album" => Some(gettext(locale, "Go to album radio")),

@@ -499,6 +499,10 @@ msgstr "Çalınan şarkılar burada görünür."
 msgid "Load more"
 msgstr "Daha fazla yükle"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Oluşturanın profilini gör"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profiller"

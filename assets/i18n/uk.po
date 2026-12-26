@@ -504,6 +504,10 @@ msgstr "Тут з’являться прослухані пісні."
 msgid "Load more"
 msgstr "Завантажити ще"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Відкрити профіль автора"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Профілі"

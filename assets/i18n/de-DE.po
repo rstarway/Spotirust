@@ -499,6 +499,10 @@ msgstr "Hier erscheinen gespielte Songs."
 msgid "Load more"
 msgstr "Weitere laden"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Profil des Erstellers anzeigen"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profile"

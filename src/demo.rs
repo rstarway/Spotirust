@@ -3991,6 +3991,32 @@ mod tests {
     }
 
     #[test]
+    fn offline_profile_keeps_cards_without_dead_paging_controls() {
+        let (ctx, mut app) = accessible_app("profile-offline");
+        app.locale = crate::i18n::Locale::English;
+        profile_preview(&mut app);
+        app.network_reachable = false;
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "demo");
+        let title = app.profile_page.as_ref().unwrap().playlists.items[0]
+            .name
+            .clone();
+        let painted = view_frame(&ctx, &mut app, vec![], view);
+        assert!(painted.iter().any(|(s, _)| s == &title));
+        assert!(painted.iter().any(|(s, _)| s == "You're offline"));
+        assert!(
+            !painted
+                .iter()
+                .any(|(s, _)| matches!(s.as_str(), "Find more playlists" | "Load more" | "Retry"))
+        );
+        app.profile_page.as_mut().unwrap().playlists = PagedList::default();
+        let painted = view_frame(&ctx, &mut app, vec![], view);
+        assert!(painted.iter().any(|(s, _)| s == "You're offline"));
+        assert!(!painted.iter().any(|(s, _)| s == "No public playlists"));
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn public_profile_expansion_button_works_with_a_filter_and_unknown_total() {
         use crate::i18n::{Locale, gettext};
         let (ctx, mut app) = accessible_app("profile-expand");
@@ -13853,6 +13879,36 @@ mod tests {
             Some((vec![chosen.uri().to_string()], chosen.uri().to_string())),
             "a search result is not a queue of the other results"
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn search_playlist_menu_opens_the_owner_without_starting_playback() {
+        let (ctx, mut app) = accessible_app("profile-owner-menu");
+        app.locale = crate::i18n::Locale::English;
+        app.search.filter = SearchFilter::Playlists;
+        let view = crate::ui::search::show;
+        let editorial = playlist(0);
+        assert!(editorial.owned_by("spotify"));
+        view_frame(&ctx, &mut app, vec![], view);
+        let painted = view_frame(&ctx, &mut app, vec![], view);
+        let at = sidebar_text(&painted, &editorial.name).center();
+        app.actions.clear();
+        view_frame(
+            &ctx,
+            &mut app,
+            pointer_click(at, egui::PointerButton::Secondary),
+            view,
+        );
+        let menu = view_frame(&ctx, &mut app, vec![], view);
+        let owner = sidebar_text(&menu, "View owner’s profile").center();
+        view_frame(
+            &ctx,
+            &mut app,
+            pointer_click(owner, egui::PointerButton::Primary),
+            view,
+        );
+        assert!(matches!(app.actions.as_slice(), [Action::Open(Page::User(id))] if id=="spotify"));
         app.backend.shutdown();
     }
 

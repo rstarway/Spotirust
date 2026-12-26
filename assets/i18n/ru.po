@@ -525,6 +525,10 @@ msgstr "Здесь появятся прослушанные треки."
 msgid "Load more"
 msgstr "Загрузить ещё"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Открыть профиль автора"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Профили"

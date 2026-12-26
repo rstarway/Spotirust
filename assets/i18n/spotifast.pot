@@ -502,6 +502,10 @@ msgstr ""
 msgid "Load more"
 msgstr ""
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr ""
+
 #: src/model.rs
 msgid "Profiles"
 msgstr ""

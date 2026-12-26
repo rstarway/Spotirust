@@ -499,6 +499,10 @@ msgstr "Spelade låtar visas här."
 msgid "Load more"
 msgstr "Läs in fler"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Visa skaparens profil"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profiler"

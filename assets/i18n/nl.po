@@ -499,6 +499,10 @@ msgstr "Afgespeelde nummers verschijnen hier."
 msgid "Load more"
 msgstr "Meer laden"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "Profiel van de maker bekijken"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profielen"

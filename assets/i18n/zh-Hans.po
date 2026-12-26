@@ -495,6 +495,10 @@ msgstr "播放过的歌曲会显示在这里。"
 msgid "Load more"
 msgstr "加载更多"
 
+#: src/ui/widgets.rs
+msgid "View owner’s profile"
+msgstr "查看创建者的个人资料"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "个人资料"

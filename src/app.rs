@@ -8188,6 +8188,11 @@ impl App {
         *profile = ProfilePage {
             owner: owner.clone(),
             generation: self.load_generation,
+            // A playlist edit can complete while the listener is browsing a
+            // different list. Its query and in-flight request are independent.
+            connections: profile.connections.take(),
+            followers: profile.followers,
+            following: profile.following,
             ..Default::default()
         };
         profile.filter.query = query;
@@ -11599,8 +11604,8 @@ impl App {
                     let public_total = shelf.as_ref().and_then(|s| s.total);
                     let shelf_capped = shelf.as_ref().is_some_and(|s| s.capped);
                     if let Some(header) = &owner {
-                        profile.followers = header.followers;
-                        profile.following = header.following;
+                        profile.followers = header.followers.or(profile.followers);
+                        profile.following = header.following.or(profile.following);
                     }
                     match result {
                         Ok(page) if catalog && shelf.is_some() => {
@@ -34022,6 +34027,47 @@ pub(crate) mod tests {
             app.profile_page.as_ref().unwrap().generation,
             other_generation
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_playlist_edit_preserves_pending_followers_and_known_counts() {
+        let mut app = connected_listener();
+        app.offline = false;
+        app.network_reachable = true;
+        app.open(Page::User("alice".into()));
+        app.apply(
+            Action::ProfileConnections(Some(crate::session_reads::ConnectionKind::Followers)),
+            &egui::Context::default(),
+        );
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.followers = Some(3);
+        profile.following = Some(9);
+        let grid = profile.connections.as_mut().unwrap();
+        grid.filter.query = "zo".into();
+        let generation = grid.generation;
+        app.invalidate_own_profile();
+        app.handle_backend_events(vec![Event::ProfileConnections {
+            id: "alice".into(),
+            generation,
+            rows: Some(vec![]),
+        }]);
+        app.handle_api(ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation: app.profile_page.as_ref().unwrap().generation,
+            offset: 0,
+            owner: Some(crate::session_reads::UserProfile {
+                followers: Some(0),
+                ..Default::default()
+            }),
+            shelf: None,
+            result: Ok(playlist_page(&[], 0, 0)),
+        });
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!((profile.followers, profile.following), (Some(0), Some(9)));
+        let grid = profile.connections.as_ref().unwrap();
+        assert_eq!(grid.filter.query, "zo");
+        assert!(grid.rows.get().is_some());
         app.backend.shutdown();
     }
 
