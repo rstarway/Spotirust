@@ -1096,6 +1096,17 @@ pub struct ProfileConnections {
     pub filter: ProfileFilter,
 }
 
+/// Connectivity and the transport result can arrive in either order.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum ProfileRecovery {
+    #[default]
+    Idle,
+    /// The request failed before we observed a network outage.
+    WaitForDisconnect,
+    /// A disconnect has been observed. Wait for a failed read and a visible page.
+    Interrupted,
+}
+
 #[derive(Default)]
 pub struct ProfilePage {
     pub connections: Option<ProfileConnections>,
@@ -1104,6 +1115,7 @@ pub struct ProfilePage {
     pub playlists: PagedList<Playlist>,
     /// Retry an inconclusive first read once when the session connects.
     pub awaiting_session: bool,
+    pub recovery: ProfileRecovery,
     /// Keep a failed read's library preview visible while retrying. Never
     /// retain a second copy of the account's playlists.
     pub retrying_unavailable: bool,

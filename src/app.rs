@@ -3363,10 +3363,15 @@ impl App {
                     self.network_reachable = reachable;
                     if !reachable {
                         self.pending_playlist_owner = None;
-                        if let Some(view) = self.profile_page.as_mut().and_then(|p| p.connections.as_mut())
-                            && view.rows.is_loading()
-                        {
-                            view.retry_after_connect = true;
+                        if let Some(profile) = &mut self.profile_page {
+                            if profile.playlists.loading || profile.recovery == ProfileRecovery::WaitForDisconnect {
+                                profile.recovery = ProfileRecovery::Interrupted;
+                            }
+                            if let Some(view) = &mut profile.connections
+                                && view.rows.is_loading()
+                            {
+                                view.retry_after_connect = true;
+                            }
                         }
                     }
                     if became_reachable {
@@ -4483,20 +4488,7 @@ impl App {
                     self.refresh_queue(true);
                 }
             }
-            Page::User(id) => {
-                if self.profile_page.as_ref().is_some_and(|profile| {
-                    profile.owner == id
-                        && profile.playlists.error.is_some()
-                        && !profile.is_continuation()
-                }) {
-                    // Refresh in place so the current search, connections and
-                    // last good cards survive a failed reconnect.
-                    self.resume_profile_connections();
-                    self.reload(Page::User(id));
-                } else {
-                    self.ensure_loaded(Page::User(id));
-                }
-            }
+            Page::User(id) => self.ensure_loaded(Page::User(id)),
             Page::Settings => {}
         }
     }
@@ -7639,6 +7631,7 @@ impl App {
                     self.profile_page = Some(next);
                 }
                 self.resume_profile_connections();
+                self.resume_interrupted_profile();
                 if self.network_reachable
                     && self.profile_page.as_ref().is_some_and(|profile| {
                         !profile.playlists.loaded_once && !profile.playlists.loading
@@ -8277,6 +8270,21 @@ impl App {
         self.shared_grant || self.user_id() == Some(id)
     }
 
+    fn resume_interrupted_profile(&mut self) {
+        if self.network_reachable
+            && !self.offline
+            && let Page::User(id) = self.page()
+            && let Some(profile) = &self.profile_page
+            && profile.owner == *id
+            && profile.recovery == ProfileRecovery::Interrupted
+            && profile.playlists.error.is_some()
+            && profile.playlists.can_load_more()
+        {
+            // Keep the exact catalog offset, prefix and remaining hidden-page budget.
+            self.request_profile_page();
+        }
+    }
+
     fn request_profile_page(&mut self) {
         let Some(profile) = &mut self.profile_page else {
             return;
@@ -8286,6 +8294,10 @@ impl App {
         };
         if !self.network_reachable || profile.playlists.loading {
             return;
+        }
+        if std::mem::take(&mut profile.recovery) == ProfileRecovery::Interrupted {
+            self.load_generation = self.load_generation.wrapping_add(1);
+            profile.generation = self.load_generation;
         }
         profile.playlists.loading = true;
         profile.retrying_unavailable |=
@@ -11709,6 +11721,18 @@ impl App {
                     && profile.playlists.loading
                     && profile.playlists.next_offset == Some(offset)
                 {
+                    profile.recovery = match &result {
+                        Err(crate::api::ApiError::Network(_)) => match profile.recovery {
+                            ProfileRecovery::Interrupted => ProfileRecovery::Interrupted,
+                            _ => ProfileRecovery::WaitForDisconnect,
+                        },
+                        Err(crate::api::ApiError::ProfileUnavailable)
+                            if !profile.is_continuation() =>
+                        {
+                            ProfileRecovery::WaitForDisconnect
+                        }
+                        _ => ProfileRecovery::Idle,
+                    };
                     let catalog = profile.catalog_started;
                     let public_total = shelf.as_ref().and_then(|s| s.total);
                     let shelf_capped = shelf.as_ref().is_some_and(|s| s.capped);
@@ -11788,6 +11812,7 @@ impl App {
                     } else if !catalog && offset == 0 && self.local_ready {
                         self.request_user_names(vec![id]);
                     }
+                    self.resume_interrupted_profile();
                 }
             }
             ApiResponse::RelatedArtists { id, result } => {
@@ -34622,6 +34647,130 @@ pub(crate) mod tests {
         assert!(app.pending_playlist_owner.is_none());
         assert!(app.backend.take_remote_play_requests().is_empty());
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn interrupted_profile_reads_resume_once_at_the_same_offset() {
+        for offset in [0, 2] {
+            for failed_at in ["before", "during", "after"] {
+                let mut app = connected_listener();
+                app.network_reachable = true;
+                app.offline = false;
+                app.local_ready = true;
+                let page = Page::User("alice".into());
+                app.open(page.clone());
+                let reply = |generation, offset, result| ApiResponse::ProfilePlaylists {
+                    id: "alice".into(),
+                    generation,
+                    offset,
+                    owner: None,
+                    shelf: None,
+                    result,
+                };
+                let original = app.profile_page.as_ref().unwrap().generation;
+                app.handle_api(reply(original, 0, Ok(playlist_page(&["a", "b"], 0, 4))));
+                app.profile_page.as_mut().unwrap().filter.query = "a".into();
+                if offset == 0 {
+                    app.reload(page);
+                } else {
+                    app.load_more(page);
+                }
+                let pending = app.profile_page.as_ref().unwrap().generation;
+                let fail = |generation| {
+                    reply(
+                        generation,
+                        offset,
+                        Err(crate::api::ApiError::Network("offline".into())),
+                    )
+                };
+                if failed_at == "before" {
+                    app.handle_api(fail(pending));
+                }
+                app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+                if failed_at == "during" {
+                    app.handle_api(fail(pending));
+                }
+                app.handle_backend_events(vec![Event::NetworkStatus(true)]);
+                if failed_at == "after" {
+                    assert_eq!(app.profile_page.as_ref().unwrap().generation, pending);
+                    app.handle_api(fail(pending));
+                }
+                let profile = app.profile_page.as_ref().unwrap();
+                let retry = profile.generation;
+                assert_ne!(retry, pending);
+                assert!(profile.playlists.loading && profile.playlists.error.is_none());
+                assert_eq!(profile.playlists.next_offset, Some(offset));
+                assert_eq!(profile.filter.query, "a");
+                app.handle_api(reply(
+                    pending,
+                    offset,
+                    Ok(playlist_page(&["stale"], offset, 3)),
+                ));
+                app.handle_api(fail(retry));
+                let profile = app.profile_page.as_ref().unwrap();
+                assert_eq!(profile.playlists.items.len(), 2);
+                assert!(profile.playlists.error.is_some() && !profile.playlists.loading);
+                app.backend.shutdown();
+            }
+        }
+    }
+
+    #[test]
+    fn reconnect_does_not_repeat_a_rate_limited_profile_request() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        app.offline = false;
+        app.local_ready = true;
+        app.open(Page::User("alice".into()));
+        let generation = app.profile_page.as_ref().unwrap().generation;
+        app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+        app.handle_api(ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            shelf: None,
+            result: Err(crate::api::ApiError::RateLimited),
+        });
+        app.handle_backend_events(vec![Event::NetworkStatus(true)]);
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.generation, generation);
+        assert!(profile.playlists.error.is_some() && !profile.playlists.loading);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn interrupted_profile_only_retries_transport_errors_when_visible() {
+        for transient in [false, true] {
+            let mut app = connected_listener();
+            app.network_reachable = true;
+            app.offline = false;
+            app.local_ready = true;
+            let page = Page::User("alice".into());
+            app.open(page.clone());
+            let generation = app.profile_page.as_ref().unwrap().generation;
+            app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+            app.open(Page::Settings);
+            app.handle_backend_events(vec![Event::NetworkStatus(true)]);
+            app.handle_api(ApiResponse::ProfilePlaylists {
+                id: "alice".into(),
+                generation,
+                offset: 0,
+                owner: None,
+                shelf: None,
+                result: Err(if transient {
+                    crate::api::ApiError::Network("offline".into())
+                } else {
+                    crate::api::ApiError::RateLimited
+                }),
+            });
+            assert!(!app.profile_page.as_ref().unwrap().playlists.loading);
+            app.open(page);
+            let profile = app.profile_page.as_ref().unwrap();
+            assert_eq!(profile.playlists.loading, transient);
+            assert_eq!(profile.generation != generation, transient);
+            app.backend.shutdown();
+        }
     }
 
     #[test]
