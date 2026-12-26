@@ -51,6 +51,18 @@ DESKTOP_CASES = (
 )
 
 
+NAVIGATION_CASES = (
+    ("login", "ru", "1024x700", False, 100),
+    ("menu", "ru", "1280x800", False, 100),
+    ("search", "ru", "1920x1080", False, 125),
+    ("queue", "en", "1024x700", True, 100),
+    ("settings", "ru", "3840x2160", False, 200),
+    ("playing-next", "en", "1280x800", False, 100),
+    ("new-releases", "ru", "1920x1080", False, 125),
+    ("episodes", "en", "1280x800", True, 100),
+)
+
+
 def check_photo_edges(gray):
     # Fixed 1380x1730 fixture. Sample across the photos, away from rounded
     # corners. Fractional scrolling can move a bright seam by several rows.
@@ -75,6 +87,31 @@ def check_library_preview(gray):
             raise ValueError(f"Unexpected profile cover in slot {index}")
 
 
+def check_navigation(image, name):
+    # The Home page can be a valid, nonblank screenshot when a command was
+    # ignored. Check the actual popup, queue tab and primary actions as well.
+    if name == "menu-ru-1280x800-100":
+        menu = image.crop((16, 56, 266, 280)).convert("L").histogram()
+        if sum(menu[37:44]) < 40000 or sum(menu[210:]) < 800:
+            raise ValueError("Missing menu background or entries")
+    if name == "playing-next-en-1280x800-100":
+        tabs = image.crop((930, 71, 1060, 116)).convert("L").histogram()
+        if not 900 <= sum(tabs[210:]) <= 2500:
+            raise ValueError("Missing selected Queue tab")
+    buttons = {
+        "login-ru-1024x700-100": ((370, 435, 650, 485), 8000),
+        "new-releases-ru-1920x1080-125": ((352, 205, 430, 287), 2000),
+        "settings-ru-3840x2160-200": ((1350, 635, 1965, 745), 14000),
+    }
+    if name in buttons:
+        bounds, minimum = buttons[name]
+        area = image.crop(bounds).convert("RGB")
+        green = sum(n for n, (r, g, b) in area.getcolors(area.width * area.height)
+                    if g > 155 and g > r + 65 and g > b + 50)
+        if green < minimum:
+            raise ValueError(f"{name}: missing primary action")
+
+
 def validate(data, size, name):
     expected = tuple(map(int, size.split("x")))
     with Image.open(BytesIO(data), formats=["PNG"]) as image:
@@ -85,6 +122,7 @@ def validate(data, size, name):
         low, high = gray.getextrema()
         if low == high:
             raise ValueError("Blank preview")
+        check_navigation(image, name)
         if name == "artist-playlists-ru-1380x1730-100":
             check_photo_edges(gray)
         elif name == "profile-library-ru-1380x1730-100":
@@ -125,9 +163,14 @@ async def check(folder, cases):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="New directory for screenshots")
-    parser.add_argument("--desktop", action="store_true", help="Run the additional desktop comparisons only")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--desktop", action="store_const", const=DESKTOP_CASES, dest="cases",
+                       help="Run the additional desktop comparisons only")
+    group.add_argument("--navigation", action="store_const", const=NAVIGATION_CASES, dest="cases",
+                       help="Check login, navigation, settings and queue layouts")
+    parser.set_defaults(cases=CASES)
     options = parser.parse_args()
-    cases = DESKTOP_CASES if options.desktop else CASES
+    cases = options.cases
     destination = options.output
     if destination:
         destination.mkdir(parents=True, exist_ok=False)

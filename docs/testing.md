@@ -639,9 +639,9 @@ Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1
 
 Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Use Python 3.11 or newer with uv. Start the optional local MCP server with `uv run --script packaging/windows/qa_mcp.py` over standard input and output. It does not listen on a network port or ship with the player.
 
-Run `uv run --script packaging/windows/test-spotirust-previews.py` to exercise sixteen preset combinations without opening the player on the active desktop. Pass `--output <new-folder>` to retain the PNG files for visual review. Otherwise the screenshots are discarded. Use `--desktop` for eight additional comparisons covering the personalized Home view, playlist and artist banners, the expanded artist biography, a compact album, Liked Songs, Podcasts and a wide Now Playing panel. Use a separate output directory for each run.
+Run `uv run --script packaging/windows/test-spotirust-previews.py` to exercise sixteen preset combinations without opening the player on the active desktop. Pass `--output <new-folder>` to retain the PNG files for visual review. Otherwise the screenshots are discarded. Use `--desktop` for eight additional comparisons covering the personalized Home view, playlist and artist banners, the expanded artist biography, a compact album, Liked Songs, Podcasts and a wide Now Playing panel. Use `--navigation` for eight views covering sign-in, the main menu, Search, both queue layouts, Settings, new releases and saved episodes. Use a separate output directory for each run.
 
-The checks cover tool discovery, PNG decoding, dimensions and blank frames. Two 1380 × 1730 Russian presets also check the rendered content.
+The checks cover tool discovery, PNG decoding, dimensions and blank frames. The navigation run also checks the menu background and labels, selected queue tab and primary buttons in sign-in, new releases and Settings. These checks use the fixed fixture sizes and zoom levels. Two 1380 × 1730 Russian presets also check the rendered content.
 
 - The artist playlist preview checks both photos for single bright lines caused by fractional pixel alignment.
 - The library fallback preview checks that three covers are visible and the fourth slot stays empty. Rust tests check ownership and visibility.
