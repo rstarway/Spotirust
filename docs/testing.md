@@ -702,7 +702,7 @@ Keep the manual signed-in check on a disposable Windows account. Never run the i
 
 Use a fresh local build directory for each release. The first-run and publisher probes compare normal SHA-256 reads with unbuffered Windows reads of the packaged binaries. If they disagree, stop distribution and investigate the host. Never regenerate the manifest to match an unexplained change. After the packaged first-run test, run
 `python packaging/windows/test-spotirust-upgrade.py <released-exe> <candidate-exe>`
-for each of the 0.1.0 Beta 1, Beta 2, Beta 2.1 and 0.2.0 Beta 1 executables. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
+against 0.1.0 Beta 1, Beta 2, Beta 2.1, 0.2.0 Beta 1 and stable 0.2.0. Use a full checkout with the historical installer scripts. The test identifies each baseline by its executable digest and loads the matching script from Git.
 
 The test builds isolated installers with a random AppId and temporary shortcuts. It installs to a custom directory, holds a file lock, verifies that every file is unchanged, and retries without passing a destination. It compares executable bytes even when version strings match. The test disables shell integration and automatic launch. Check exit requests separately with `test-spotirust-lock.py` and verify relaunch on a disposable Windows account.
 
