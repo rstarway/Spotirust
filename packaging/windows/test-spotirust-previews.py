@@ -38,15 +38,44 @@ CASES = (
 )
 
 
-def validate(data, size):
+def check_photo_edges(gray):
+    # Fixed 1380x1730 fixture. Sample across the photos, away from rounded
+    # corners. Fractional scrolling can move a bright seam by several rows.
+    for name, box in (("About", (310, 226, 960, 732)), ("Now Playing", (1050, 493, 1320, 770))):
+        photo = gray.crop(box)
+        rows = photo.resize((1, photo.height), Image.Resampling.BOX).tobytes()
+        if max(rows) - min(rows) < 60:
+            raise ValueError(f"{name} photo missing or flat")
+        # A normal caption changed the row mean by up to 15 levels in this
+        # fixture. Both observed single-pixel seams exceeded 110 levels.
+        for y in range(1, len(rows) - 1):
+            if rows[y] - max(rows[y - 1], rows[y + 1]) > 60:
+                raise ValueError(f"Bright seam in {name} photo at y={box[1] + y}")
+
+
+def check_library_preview(gray):
+    # The failed profile fixture should show three textured covers and
+    # leave the fourth slot empty. Ownership is tested in the Rust suite.
+    for index, center in enumerate((360, 540, 720, 900), 1):
+        low, high = gray.crop((center - 48, 483, center + 48, 576)).getextrema()
+        if (index <= 3 and high - low < 40) or (index == 4 and high - low > 10):
+            raise ValueError(f"Unexpected profile cover in slot {index}")
+
+
+def validate(data, size, name):
     expected = tuple(map(int, size.split("x")))
     with Image.open(BytesIO(data), formats=["PNG"]) as image:
         if image.size != expected:
             raise ValueError(f"Expected {expected}, received {image.size}")
         image.load()
-        low, high = image.convert("L").getextrema()
+        gray = image.convert("L")
+        low, high = gray.getextrema()
         if low == high:
             raise ValueError("Blank preview")
+        if name == "artist-playlists-ru-1380x1730-100":
+            check_photo_edges(gray)
+        elif name == "profile-library-ru-1380x1730-100":
+            check_library_preview(gray)
 
 
 async def check(folder):
@@ -74,7 +103,7 @@ async def check(folder):
             if len(result.content) != 1 or result.content[0].type != "image":
                 raise ValueError(f"{name}: expected one image")
             data = base64.b64decode(result.content[0].data, validate=True)
-            validate(data, size)
+            validate(data, size, name)
             with (folder / f"{name}.png").open("xb") as output:
                 output.write(data)
             print(f"PASS {name}", flush=True)
