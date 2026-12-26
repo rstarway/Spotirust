@@ -979,6 +979,19 @@ fn artist_overview_fixture(app: &mut App) {
             ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
             about_image: Some(image(101)[0].url.clone()),
             world_rank: Some(484),
+            followers: Some(1_234_567),
+            concerts: ["Tokyo", "Osaka","Kyoto"].into_iter().enumerate().map(|(index,city)|{
+                let start = Timestamp::now().checked_add(jiff::SignedDuration::from_secs((index as i64+1)*86400)).unwrap();
+                crate::session_reads::Concert {
+                    id:format!("demo{index}"), city:city.into(),venue:"Concert Hall".into(),
+                    date:start.to_zoned(jiff::tz::TimeZone::UTC).date(),start,
+                }
+            }).collect(),
+            top_cities: [("London, GB",423_000),("São Paulo, BR",316_000),("Tokyo, JP",235_456)].map(|(name,listeners)|crate::session_reads::ListenerCity {name:name.into(),listeners}).into(),
+            pick: Some(std::sync::Arc::new(crate::session_reads::ArtistPick {
+                id: album(0).id, playlist: false, title: album(0).name,
+                image:Some(image(0)[0].url.clone()),comment:Some("New album".into()),
+            })),
             merch: [("Live sessions on vinyl", "$24"), ("Tour shirt", "$22"), ("Studio sessions CD", "$12")]
                 .into_iter().enumerate().map(|(i, (name, price))| crate::session_reads::ArtistProduct {
                     name: name.into(),
@@ -1307,10 +1320,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                         .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
                 }
             }
-            "artist-banner" | "artist-about" => {
+            "artist-banner" | "artist-about" | "artist-audience" => {
                 artist_overview_fixture(app);
-                if surface == "artist-about" {
+                if surface != "artist-banner" {
                     let page = Page::Artist(artist(0).id);
+                    if let Some(page) = app.artist_pages.get_mut("art0") {
+                        page.view.expanded_biography = surface == "artist-audience";
+                    }
                     app.open(page.clone());
                     app.page_scroll.visit(&page, false);
                     app.page_scroll.record(10000.0);
@@ -4683,6 +4699,14 @@ mod tests {
             let rank = sidebar_text(&data, "#484");
             let label = sidebar_text(&data, "в мире");
             let product = sidebar_text(&data, "Live sessions on vinyl");
+            let tokyo = sidebar_text(&data, "Tokyo");
+            assert!(tokyo.right() <= width && tokyo.bottom() < product.top());
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(tokyo.center(), egui::PointerButton::Primary),
+            );
+            assert!(app.actions.iter().any(|a|matches!(a,Action::OpenUrl(url) if url=="https://open.spotify.com/concert/demo0")));
             let bio = data
                 .iter()
                 .find(|(s, _)| s.starts_with("Field recordings"))
@@ -4710,6 +4734,20 @@ mod tests {
             );
             let open = frame(&mut app, vec![]);
             assert!(app.artist_pages["art0"].view.expanded_biography);
+            let city = sidebar_text(&open, "London, GB");
+            assert!(city.top() > bio.bottom() && city.right() <= width);
+            let pick = sidebar_text(&open, "New album");
+            assert!(pick.right() <= width);
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(pick.center(), egui::PointerButton::Primary),
+            );
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|a| matches!(a,Action::Open(Page::Album(id)) if id=="alb0"))
+            );
             assert!(
                 open.iter()
                     .filter(|(s, _)| s.starts_with("Field recordings"))
@@ -5741,6 +5779,35 @@ mod tests {
                 "{pos:?}: {:?}",
                 app.actions
             );
+        }
+    }
+
+    #[test]
+    fn now_playing_tour_dates_follow_the_primary_artist_only() {
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("artist-banner");
+        artist_overview_fixture(&mut app);
+        let draw = |app: &mut App, events| {
+            view_frame_sized(&ctx, app, events, side_panel, egui::vec2(1280.0, 2300.0))
+        };
+        for width in [crate::theme::SIDE_PANEL_MIN_WIDTH, 420.0] {
+            app.settings.queue_width = width;
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(0)));
+            draw(&mut app, vec![]);
+            let data = draw(&mut app, vec![]);
+            let first = sidebar_text(&data, "Tokyo");
+            let second = sidebar_text(&data, "Osaka");
+            assert!(first.bottom() < second.top() && first.left() >= 1280.0 - width);
+            assert!(!data.iter().any(|(s, _)| s == "Kyoto"));
+            app.actions.clear();
+            draw(
+                &mut app,
+                pointer_click(second.center(), egui::PointerButton::Primary),
+            );
+            assert!(app.actions.iter().any(|a|matches!(a,Action::OpenUrl(url) if url=="https://open.spotify.com/concert/demo1")));
+            app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(track(1)));
+            let next = draw(&mut app, vec![]);
+            assert!(!next.iter().any(|(s, _)| s == "Tokyo" || s == "Osaka"));
         }
     }
 

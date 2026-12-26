@@ -23,17 +23,23 @@ Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "arti
                  "search", "queue", "login", "playing-next", "personalized-home",
                  "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
                  "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
-                 "albums", "artists", "podcasts", "episodes"]
+                 "albums", "artists", "podcasts", "episodes", "profile-empty",
+                 "artist-about", "artist-audience", "long-now-playing", "long-now-playing-wide"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "playlist": "playlist:pl1", "playlist-banner": "playlist:pl1",
          "album": "album:alb0", "artist": "artist:art0",
          "personalized-home": "home", "made-for-you": "home:made-for-you",
          "top-mixes": "home:top-mixes", "recent": "home:recent",
          "top-artists": "home:top-artists", "artist-banner": "artist:art0",
-         "liked-by-artist": "liked-artist:art0", "profile": "user:demo"}
+         "liked-by-artist": "liked-artist:art0", "profile": "user:demo",
+         "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0",
+         "long-now-playing": "home", "long-now-playing-wide": "home"}
 SURFACES = {"login": "signed-out", "playing-next": "playing-next",
             "personalized-home": "personalized-home", "artist-banner": "artist-banner",
-            "profile": "profile-preview", "playlist-banner": "playlist-banner"}
+            "profile": "profile-preview", "playlist-banner": "playlist-banner",
+            "profile-empty": "profile-empty", "artist-about": "artist-about",
+            "artist-audience": "artist-audience", "long-now-playing": "long-now-playing",
+            "long-now-playing-wide": "long-now-playing-wide"}
 
 
 def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):

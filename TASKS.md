@@ -7,7 +7,9 @@
 - [x] Copy profile links, refresh public playlists, and open the correct card menu from a profile.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
-- [ ] Compare Featured On, artist-owned playlists and tour dates. Only show sections backed by the current artist’s data.
+- [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.
+- [ ] Compare Featured On and artist-owned playlists. The current overview has guest releases, not a playlist list. Check for an available playlist source before adding a shelf.
+- [ ] Verify a concert link in the browser with a current event. The demo only checks the outgoing address.
 - [x] Keep the Now Playing source and song on one line. Check movement, keyboard focus, resting power use and both panel widths.
 - [ ] Compare credits and the lyrics preview at both panel widths.
 

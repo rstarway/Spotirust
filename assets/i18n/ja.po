@@ -5380,3 +5380,15 @@ msgstr "グッズ"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "この統計はあなただけが閲覧できます"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "アーティストからのおすすめ"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "人気の都市"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "ツアー中"

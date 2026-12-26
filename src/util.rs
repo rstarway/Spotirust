@@ -101,20 +101,8 @@ pub fn format_date(locale: Locale, iso: &str) -> String {
         return iso.to_string();
     };
     let day = parts.next();
-    let month_name = match month {
-        "01" => pgettext(locale, "month", "Jan"),
-        "02" => pgettext(locale, "month", "Feb"),
-        "03" => pgettext(locale, "month", "Mar"),
-        "04" => pgettext(locale, "month", "Apr"),
-        "05" => pgettext(locale, "month", "May"),
-        "06" => pgettext(locale, "month", "Jun"),
-        "07" => pgettext(locale, "month", "Jul"),
-        "08" => pgettext(locale, "month", "Aug"),
-        "09" => pgettext(locale, "month", "Sep"),
-        "10" => pgettext(locale, "month", "Oct"),
-        "11" => pgettext(locale, "month", "Nov"),
-        "12" => pgettext(locale, "month", "Dec"),
-        _ => return iso.to_string(),
+    let Some(month_name) = short_month(locale, month) else {
+        return iso.to_string();
     };
     let dated = match day.and_then(|day| day.trim_start_matches('0').parse::<u8>().ok()) {
         Some(day) => {
@@ -127,6 +115,24 @@ pub fn format_date(locale: Locale, iso: &str) -> String {
     dated
         .replace("{month}", &month_name)
         .replace("{year}", year)
+}
+
+pub(crate) fn short_month(locale: Locale, month: &str) -> Option<std::borrow::Cow<'static, str>> {
+    Some(match month {
+        "01" => pgettext(locale, "month", "Jan"),
+        "02" => pgettext(locale, "month", "Feb"),
+        "03" => pgettext(locale, "month", "Mar"),
+        "04" => pgettext(locale, "month", "Apr"),
+        "05" => pgettext(locale, "month", "May"),
+        "06" => pgettext(locale, "month", "Jun"),
+        "07" => pgettext(locale, "month", "Jul"),
+        "08" => pgettext(locale, "month", "Aug"),
+        "09" => pgettext(locale, "month", "Sep"),
+        "10" => pgettext(locale, "month", "Oct"),
+        "11" => pgettext(locale, "month", "Nov"),
+        "12" => pgettext(locale, "month", "Dec"),
+        _ => return None,
+    })
 }
 
 pub use crate::relative_date::RELATIVE_DATE_LIMIT_SECONDS;

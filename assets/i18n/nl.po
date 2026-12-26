@@ -5409,3 +5409,15 @@ msgstr "Merchandise"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Alleen jij kunt deze statistieken zien"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Keuze van de artiest"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Populairste steden"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "Op tournee"

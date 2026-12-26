@@ -5297,3 +5297,15 @@ msgstr "굿즈"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "나만 볼 수 있는 통계입니다"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "아티스트 추천"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "인기 도시"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "투어 중"

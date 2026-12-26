@@ -186,7 +186,20 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
             }
         };
 
-        if liked_by_artist > 0 && ui.available_width() >= 900.0 {
+        let pick = app.artist_profile(&artist.uri).and_then(|p| p.pick.clone());
+        let has_side = liked_by_artist > 0 || pick.is_some();
+        let sidebar = |app: &mut App, ui: &mut egui::Ui| {
+            if liked_by_artist > 0 {
+                artist_liked_card(app, ui, id, artist, liked_by_artist);
+            }
+            if let Some(pick) = pick.as_deref() {
+                if liked_by_artist > 0 {
+                    ui.add_space(16.0);
+                }
+                artist_pick_card(app, ui, pick);
+            }
+        };
+        if has_side && ui.available_width() >= 900.0 {
             let total_w = ui.available_width();
             // At a 1690-point viewport the second column starts 1065 points in.
             let left_w = (total_w * 0.617).round();
@@ -199,14 +212,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
                 });
                 ui.vertical(|ui| {
                     ui.set_width(right_w);
-                    artist_liked_card(app, ui, id, artist, liked_by_artist);
+                    sidebar(app, ui);
                 });
             });
         } else {
             render_popular_tracks(app, ui);
-            if liked_by_artist > 0 {
+            if has_side {
                 ui.add_space(16.0);
-                artist_liked_card(app, ui, id, artist, liked_by_artist);
+                sidebar(app, ui);
             }
         }
         ui.add_space(20.0);
@@ -275,6 +288,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
             });
         }
         ui.add_space(24.0);
+        if let Some(concerts) = app.artist_profile(&artist.uri).map(|p| p.concerts.clone())
+            && let Some(url) = concert_list(app, ui, &concerts, false)
+        {
+            app.actions.push(Action::OpenUrl(url));
+        }
         if !artist.name.is_empty() {
             artist_about_section(app, ui, artist, &mut page.view.expanded_biography);
         }
@@ -989,6 +1007,177 @@ fn artist_actions(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
     ui.add_space(20.0);
 }
 
+/// Artist and Now Playing share the same overview and date handling.
+/// Only a local, fixed-host link can leave this widget.
+pub(super) fn concert_list(
+    app: &App,
+    ui: &mut egui::Ui,
+    concerts: &[crate::session_reads::Concert],
+    panel: bool,
+) -> Option<String> {
+    if concerts.is_empty() {
+        return None;
+    }
+    let now = jiff::Timestamp::now();
+    let first = concerts.partition_point(|event| event.start <= now);
+    let events = &concerts[first..];
+    if events.is_empty() {
+        return None;
+    }
+    let palette = app.palette;
+    let mut open = None;
+    let frame = if panel {
+        egui::Frame::new()
+            .fill(palette.surface)
+            .corner_radius(8)
+            .inner_margin(16)
+    } else {
+        egui::Frame::NONE
+    };
+    frame.show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        ui.set_width(ui.available_width().min(900.0));
+        let title = gettext(app.locale, "On tour");
+        if panel {
+            theme::text(ui, title, theme::bold(16.0), palette.text);
+        } else {
+            widgets::shelf_heading(ui, &palette, &title);
+        }
+        for event in events.iter().take(if panel { 2 } else { 6 }) {
+            let width = ui.available_width();
+            let row = ui.allocate_space(egui::vec2(width, 70.0)).1;
+            if !ui.is_rect_visible(row) {
+                continue;
+            }
+            let date = event.date.to_string();
+            let full = util::format_date(app.locale, &date);
+            let name = format!("{} · {} · {}", event.city, event.venue, full);
+            let response = ui.interact(
+                row,
+                ui.make_persistent_id(("tour-date", &event.id)),
+                egui::Sense::click(),
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &name)
+            });
+            if response.hovered() || response.has_focus() {
+                ui.painter().rect_filled(row, 6, palette.surface_hover);
+            }
+            let square = egui::Rect::from_center_size(
+                row.left_center() + egui::vec2(34.0, 0.0),
+                egui::Vec2::splat(52.0),
+            );
+            ui.painter().rect_filled(square, 5, palette.window);
+            let month = util::short_month(app.locale, &date[5..7]).unwrap_or_default();
+            let month = widgets::ellipsized(ui, &month, theme::bold(12.0), palette.text, 48.0, 1);
+            ui.painter().galley(
+                square.center() - egui::vec2(month.size().x / 2.0, 21.0),
+                month,
+                palette.text,
+            );
+            ui.painter().text(
+                square.center() + egui::vec2(0.0, 7.0),
+                egui::Align2::CENTER_CENTER,
+                event.date.day(),
+                theme::bold(21.0),
+                palette.text,
+            );
+            let area = row
+                .with_min_x(square.right() + 12.0)
+                .with_max_x(row.right() - 6.0);
+            let mut labels = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(area)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            labels.set_clip_rect(ui.clip_rect().intersect(area));
+            labels.spacing_mut().item_spacing.y = 1.0;
+            labels.add_space(5.0);
+            theme::text(&mut labels, &event.city, theme::bold(15.0), palette.text);
+            theme::text(
+                &mut labels,
+                &event.venue,
+                theme::regular(14.0),
+                palette.secondary,
+            );
+            theme::text(&mut labels, &full, theme::regular(13.0), palette.secondary);
+            theme::focus_ring(ui, &response);
+            if response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(name)
+                .clicked()
+            {
+                open = Some(format!("https://open.spotify.com/concert/{}", event.id));
+            }
+        }
+    });
+    if !panel {
+        ui.add_space(24.0);
+    }
+    open
+}
+
+fn artist_pick_card(app: &mut App, ui: &mut egui::Ui, pick: &crate::session_reads::ArtistPick) {
+    let palette = app.palette;
+    let heading = gettext(app.locale, "Artist’s pick");
+    widgets::shelf_heading(ui, &palette, &heading);
+    ui.add_space(10.0);
+    let kind = if pick.playlist {
+        gettext(app.locale, "Playlist")
+    } else {
+        gettext(app.locale, "Album")
+    };
+    let width = ui.available_width().clamp(1.0, 480.0);
+    let response = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .id_salt(("artist-pick", pick.playlist, &pick.id))
+                .sense(egui::Sense::click()),
+            |ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 12.0;
+                    if width >= 176.0 {
+                        let (rect, _) =
+                            ui.allocate_exact_size(egui::Vec2::splat(76.0), egui::Sense::hover());
+                        widgets::paint_cover(
+                            ui,
+                            &palette,
+                            pick.image.as_deref(),
+                            rect,
+                            5.0,
+                            Icon::Music,
+                            Some(app.backend.art()),
+                        );
+                    }
+                    ui.vertical(|ui| {
+                        ui.set_width(ui.available_width());
+                        if let Some(comment) = &pick.comment {
+                            theme::text(ui, comment, theme::regular(13.0), palette.secondary);
+                        }
+                        theme::text(ui, &pick.title, theme::bold(16.0), palette.text);
+                        theme::subtle(ui, &palette, &kind);
+                    });
+                });
+            },
+        )
+        .response;
+    let label = format!("{heading}, {}, {kind}", pick.title);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &label));
+    theme::focus_ring(ui, &response);
+    if response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label)
+        .clicked()
+    {
+        app.actions.push(Action::Open(if pick.playlist {
+            Page::Playlist(pick.id.clone())
+        } else {
+            Page::Album(pick.id.clone())
+        }));
+    }
+}
+
 fn artist_liked_card(
     app: &mut App,
     ui: &mut egui::Ui,
@@ -1064,7 +1253,11 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expan
     let details = app.artist_profile(&artist.uri);
     let products = details.map(|p| p.merch.clone()).unwrap_or_default();
     let has_about = details.is_some_and(|p| {
-        p.biography.is_some() || p.world_rank.is_some() || p.about_image.is_some()
+        p.biography.is_some()
+            || p.world_rank.is_some()
+            || p.about_image.is_some()
+            || !p.top_cities.is_empty()
+            || p.followers.is_some_and(|n| n > 0)
     }) || app.play_counts.contains_key(&artist.uri)
         || artist.followers.as_ref().is_some_and(|f| f.total > 0)
         || !artist.genres.is_empty();
@@ -1103,11 +1296,17 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
     let profile = app.artist_profile(&artist.uri);
     let bio = profile.and_then(|p| p.biography.as_deref());
     let rank = profile.and_then(|p| p.world_rank);
+    let cities = profile.map(|p| p.top_cities.as_ref()).unwrap_or_default();
+    let followers = profile
+        .and_then(|p| p.followers)
+        .or_else(|| artist.followers.as_ref().map(|f| f.total))
+        .filter(|&n| n > 0);
+    let expandable = bio.is_some() || !cities.is_empty();
     let width = ui.available_width().clamp(1.0, 900.0);
     let inset = (width * 0.05).clamp(12.0, 40.0);
     let text_width = (width - 2.0 * inset).clamp(1.0, 580.0);
     let height = (width * 0.618).max(240.0);
-    let sense = if bio.is_some() {
+    let sense = if expandable {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
@@ -1118,13 +1317,7 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
             .play_counts
             .get(&artist.uri)
             .map(|&n| monthly_listeners_text(app.locale, n))
-            .or_else(|| {
-                artist
-                    .followers
-                    .as_ref()
-                    .filter(|f| f.total > 0)
-                    .map(|f| followers_text(app.locale, f.total))
-            });
+            .or_else(|| followers.map(|n| followers_text(app.locale, n)));
         let picture = profile
             .and_then(|p| p.about_image.as_deref())
             .or_else(|| app.artist_headers.get(&artist.uri).map(String::as_str))
@@ -1142,7 +1335,7 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
         shade.min.y += height * 0.22;
         widgets::cover_shade(ui, shade, egui::Align::BOTTOM, 224);
         theme::focus_ring(ui, &response);
-        if response.has_focus() || (response.hovered() && bio.is_some()) {
+        if response.has_focus() || (response.hovered() && expandable) {
             ui.painter()
                 .rect_filled(rect, 8, egui::Color32::from_white_alpha(12));
         }
@@ -1224,7 +1417,7 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
             if let Some(place) = rank {
                 label.push_str(&format!(", #{place} {world}"));
             }
-            let role = if bio.is_some() {
+            let role = if expandable {
                 label.push_str(&format!(", {toggle}"));
                 egui::Role::Button
             } else {
@@ -1232,7 +1425,7 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
             };
             egui::WidgetInfo::labeled(role, ui.is_enabled(), label)
         });
-        if bio.is_some()
+        if expandable
             && response
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .on_hover_text(toggle)
@@ -1241,18 +1434,48 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
             *expanded = !*expanded;
         }
     }
-    if *expanded && let Some(text) = bio {
+    if *expanded && expandable {
         ui.add_space(12.0);
-        let full = crate::bidi::layout(
-            ui.painter(),
-            text,
-            theme::regular(15.0),
-            palette.text,
-            width,
-            usize::MAX,
-            None,
-        );
-        ui.add(egui::Label::new(full).selectable(true));
+        if let Some(text) = bio {
+            let full = crate::bidi::layout(
+                ui.painter(),
+                text,
+                theme::regular(15.0),
+                palette.text,
+                width,
+                usize::MAX,
+                None,
+            );
+            ui.add(egui::Label::new(full).selectable(true));
+        }
+        if let Some(n) = followers
+            && app.play_counts.contains_key(&artist.uri)
+        {
+            theme::subtle(ui, &palette, &followers_text(app.locale, n));
+        }
+        if !cities.is_empty() {
+            ui.add_space(8.0);
+            theme::section_title(ui, &palette, &gettext(app.locale, "Top cities"));
+            ui.add_space(4.0);
+            for city in cities {
+                let count = monthly_listeners_text(app.locale, city.listeners);
+                if width < 520.0 {
+                    theme::text(ui, &city.name, theme::bold(15.0), palette.text);
+                    theme::subtle(ui, &palette, &count);
+                } else {
+                    egui::Sides::new().shrink_left().show(
+                        ui,
+                        |ui| {
+                            theme::text(ui, &city.name, theme::bold(15.0), palette.text);
+                        },
+                        |ui| {
+                            theme::subtle(ui, &palette, &count);
+                        },
+                    );
+                }
+                ui.add_space(4.0);
+            }
+        }
         if !artist.genres.is_empty() {
             theme::subtle(ui, &palette, &artist.genres.join(" • "));
         }

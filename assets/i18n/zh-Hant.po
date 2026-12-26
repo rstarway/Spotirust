@@ -5204,3 +5204,15 @@ msgstr "周邊商品"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "只有你能看到這些統計資料"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "藝人精選"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "熱門城市"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "巡演中"

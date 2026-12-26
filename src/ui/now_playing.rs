@@ -822,6 +822,14 @@ fn panel_body(
 
     credits_card(app, ui, now, reveal_credits || show_artists);
 
+    if !now.is_episode
+        && let Some(id) = now.artists.first().and_then(|a| a.id.as_deref())
+        && let Some(profile) = app.artist_profile(&format!("spotify:artist:{id}"))
+        && let Some(url) = super::artist::concert_list(app, ui, &profile.concerts, true)
+    {
+        app.actions.push(Action::OpenUrl(url));
+    }
+
     next_in_queue_card(app, ui);
 
     ui.add_space(8.0);
@@ -1042,9 +1050,9 @@ fn about_artist_card(
                 .as_ref()
                 .and_then(|artist| pick_image(&artist.images, app.art_px(ui.available_width())))
         });
-    let followers = known
-        .as_ref()
-        .and_then(|artist| artist.followers.as_ref().map(|f| f.total));
+    let followers = profile
+        .and_then(|p| p.followers)
+        .or_else(|| known.and_then(|artist| artist.followers.as_ref().map(|f| f.total)));
 
     // Register the card before its controls so Follow owns its own click.
     let mut toggle = false;

@@ -5371,3 +5371,15 @@ msgstr "Merch"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Bara du kan se den här statistiken"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Artistens val"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Toppstäder"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "På turné"

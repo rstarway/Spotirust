@@ -4710,3 +4710,15 @@ msgstr ""
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr ""
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr ""

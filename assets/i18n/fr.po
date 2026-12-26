@@ -5463,3 +5463,15 @@ msgstr "Boutique"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Vous seul pouvez voir ces statistiques"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Choix de l’artiste"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Villes principales"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "En tournée"

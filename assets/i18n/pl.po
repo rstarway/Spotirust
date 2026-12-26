@@ -5432,3 +5432,15 @@ msgstr "Sklep"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Tylko Ty widzisz te statystyki"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Wybór wykonawcy"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Najpopularniejsze miasta"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "W trasie"

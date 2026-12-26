@@ -638,7 +638,7 @@ Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1
 Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Use Python 3.11 or newer with uv. Start the optional local MCP server with `uv run --script packaging/windows/qa_mcp.py` over standard input and output. It does not listen on a network port or ship with the player.
 
 - `preview` renders a fresh demo profile on a private Windows desktop. Choose a screen, English or Russian, window size and theme. Set `zoom_percent` to 100, 125, 150, 200 or 250 to change only the temporary profile. The default capture delay is 1700 ms. Use `delay_ms=5000` to recheck placeholders while a build is running or when capturing at 4K. The menu preset simulates a click inside egui. Playback and device names are sample data. The Windows settings screen reads the current associations.
-- Home presets include `personalized-home`, `made-for-you`, `top-mixes`, `recent`, `top-artists`, `top-songs` and `new-releases`. Compare `artist-banner` with `artist`, then check `liked-by-artist` and `profile`. The library also has `albums`, `artists`, `podcasts` and `episodes` presets.
+- Home presets include `personalized-home`, `made-for-you`, `top-mixes`, `recent`, `top-artists`, `top-songs` and `new-releases`. Compare `artist-banner`, `artist-about` and `artist-audience`. Check `liked-by-artist`, `profile`, `profile-empty`, `long-now-playing` and `long-now-playing-wide`. The library also has `albums`, `artists`, `podcasts` and `episodes` presets.
 - `installer_preview` renders the final wizard page using Inno Setup 6 and the isolated registration fixture. It supplies the answer to the link prompt, leaves the launch checkbox clear and never opens Settings.
 - `link_status` reads the effective Windows handlers for HTTP, HTTPS and Spotify and checks for the saved browser executables. It returns no local paths and launches nothing. An executable on disk does not guarantee a successful launch.
 - `verify_handoff` checks the current `dist/Spotirust.exe` against a disposable receiver. Build the Windows package first. This checks navigation after the player receives a URL. It does not change Windows defaults or click a link in Discord.
@@ -704,8 +704,10 @@ Publish the four files in `signed` without renaming them under the exact tag `v<
 
 ### Artist photos and shop
 
-Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build to start near the bottom of the artist page. Compare a compact window and a wide one, then repeat with `light,artist-about`. The ranking and products in this fixture are synthetic. Links use an invalid domain.
+Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build to start near the bottom of the artist page. Compare a compact window and a wide one, then repeat with `light,artist-about`. The ranking, concert dates and products in this fixture are synthetic. Product links use an invalid domain. Concert buttons use sample IDs and have no corresponding event.
 
+- On the same demo artist, select Artist’s pick. The album should open without starting playback. A pinned item with conflicting identifiers should stay hidden. Open the `artist-audience` preset to check the listening cities and follower count.
+- Check that upcoming events are ordered by start time and retain their advertised calendar dates. Now Playing only shows the first two events for the primary artist. Switch songs and make sure no previous dates remain.
 - Keep the monthly count and preview inside the photo. Open the full biography with the mouse and keyboard, select text and collapse it again.
 - At 1,060 points of available content width, the shop moves alongside the photo. A narrower view stacks its rows below the biography. Product names must leave room for their prices.
 - The [signed-in check](#signed-in-catalog-check) reports gallery, rank and shop availability separately. Missing fields are normal. Confirm there is no rank badge or store heading when data is absent. Switching artists must never reuse the previous artist’s details.

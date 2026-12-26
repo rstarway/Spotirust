@@ -5387,3 +5387,15 @@ msgstr "Mağaza"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Bu istatistikleri yalnızca sen görebilirsin"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Sanatçının seçimi"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "En çok dinlenen şehirler"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "Turnede"

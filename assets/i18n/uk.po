@@ -5432,3 +5432,15 @@ msgstr "Магазин"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Цю статистику бачиш лише ти"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Вибір виконавця"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Найпопулярніші міста"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "У турі"

@@ -5421,3 +5421,15 @@ msgstr "Магазин"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "Эта статистика видна только тебе"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "Выбор исполнителя"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "Где слушают чаще всего"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "Сейчас в туре"

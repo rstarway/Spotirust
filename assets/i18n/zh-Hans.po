@@ -5194,3 +5194,15 @@ msgstr "周边商品"
 #: src/ui/home.rs
 msgid "Only you can see these stats"
 msgstr "只有你能看到这些统计数据"
+
+#: src/ui/artist.rs
+msgid "Artist’s pick"
+msgstr "艺人精选"
+
+#: src/ui/artist.rs
+msgid "Top cities"
+msgstr "热门城市"
+
+#: src/ui/artist.rs
+msgid "On tour"
+msgstr "巡演中"

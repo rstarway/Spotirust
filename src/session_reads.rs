@@ -594,8 +594,136 @@ pub struct ArtistProfile {
     pub biography: Option<String>,
     pub about_image: Option<String>,
     pub world_rank: Option<u32>,
+    pub followers: Option<u64>,
+    pub pick: Option<std::sync::Arc<ArtistPick>>,
+    pub top_cities: std::sync::Arc<[ListenerCity]>,
+    pub concerts: std::sync::Arc<[Concert]>,
     pub merch: std::sync::Arc<[ArtistProduct]>,
     pub ranked_releases: std::sync::Arc<[Album]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Concert {
+    pub id: String,
+    pub start: jiff::Timestamp,
+    pub date: jiff::civil::Date,
+    pub city: String,
+    pub venue: String,
+}
+
+fn concert(row: &serde_json::Value) -> Option<Concert> {
+    let entry = &row["data"];
+    if entry["__typename"].as_str()? != "ConcertV2" {
+        return None;
+    }
+    let id = entry["uri"].as_str()?.strip_prefix("spotify:concert:")?;
+    if !crate::link::is_id(id) {
+        return None;
+    }
+    let start = entry["startDateIsoString"].as_str()?;
+    // Preserve the advertised date across time zones. Compare instants
+    // separately so an event disappears as soon as its start passes.
+    Some(Concert {
+        id: id.into(),
+        start: start.parse().ok()?,
+        date: start.get(..10)?.parse().ok()?,
+        city: artist_label(&entry["location"]["city"], 256)?,
+        venue: artist_label(&entry["location"]["name"], 512)?,
+    })
+}
+
+fn upcoming_concerts(
+    artist: &serde_json::Value,
+    now: jiff::Timestamp,
+) -> std::sync::Arc<[Concert]> {
+    let Some(items) = artist["goods"]["concerts"]["items"].as_array() else {
+        return Default::default();
+    };
+    let mut concerts: Vec<_> = items
+        .iter()
+        .take(32)
+        .filter_map(concert)
+        .filter(|event| event.start > now)
+        .collect();
+    concerts.sort_by_key(|event| event.start);
+    let mut seen = std::collections::HashSet::new();
+    concerts.retain(|event| seen.insert(event.id.clone()));
+    concerts.truncate(6);
+    concerts.into()
+}
+
+#[derive(Clone, Debug)]
+pub struct ArtistPick {
+    pub id: String,
+    pub playlist: bool,
+    pub title: String,
+    pub image: Option<String>,
+    pub comment: Option<String>,
+}
+
+fn artist_pick(artist: &serde_json::Value) -> Option<std::sync::Arc<ArtistPick>> {
+    let pick = &artist["profile"]["pinnedItem"];
+    let item = &pick["itemV2"]["data"];
+    let uri = pick["uri"].as_str()?;
+    if item["uri"].as_str()? != uri {
+        return None;
+    }
+    let (playlist, id) = match item["__typename"].as_str()? {
+        "Album" => (false, uri.strip_prefix("spotify:album:")?),
+        "Playlist" => (true, uri.strip_prefix("spotify:playlist:")?),
+        _ => return None,
+    };
+    if !crate::link::is_id(id) {
+        return None;
+    }
+    Some(std::sync::Arc::new(ArtistPick {
+        id: id.into(),
+        playlist,
+        title: artist_label(&item["name"], 1024)?,
+        image: profile_art(&item["coverArt"], 160)
+            .or_else(|| profile_art(&pick["thumbnailImage"], 160)),
+        comment: artist_label(&pick["comment"], 512),
+    }))
+}
+
+#[derive(Clone, Debug)]
+pub struct ListenerCity {
+    pub name: String,
+    pub listeners: u64,
+}
+
+fn listener_cities(artist: &serde_json::Value) -> std::sync::Arc<[ListenerCity]> {
+    let Some(rows) = artist["stats"]["topCities"]["items"].as_array() else {
+        return Default::default();
+    };
+    let mut cities = Vec::new();
+    for row in rows.iter().take(20) {
+        let Some(listeners) = pathfinder_count(&row["numberOfListeners"]).filter(|&n| n > 0) else {
+            continue;
+        };
+        let Some(city) = row["city"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 160 && !s.chars().any(char::is_control))
+        else {
+            continue;
+        };
+        let name = match row["country"].as_str().map(str::trim) {
+            Some(country)
+                if country.len() == 2 && country.bytes().all(|b| b.is_ascii_alphabetic()) =>
+            {
+                format!("{city}, {}", country.to_ascii_uppercase())
+            }
+            _ => city.to_owned(),
+        };
+        if !cities.iter().any(|entry: &ListenerCity| entry.name == name) {
+            cities.push(ListenerCity { name, listeners });
+        }
+        if cities.len() == 5 {
+            break;
+        }
+    }
+    cities.into()
 }
 
 #[derive(Clone, Debug)]
@@ -639,18 +767,19 @@ fn profile_art(image: &serde_json::Value, target: u64) -> Option<String> {
         .map(|(_, url)| url)
 }
 
-fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]> {
-    fn label(value: &serde_json::Value, limit: usize) -> Option<String> {
-        let raw = value.as_str()?.trim();
-        if raw.len() > limit {
-            return None;
-        }
-        let text = crate::util::strip_html(raw)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        (!text.is_empty()).then_some(text)
+fn artist_label(value: &serde_json::Value, limit: usize) -> Option<String> {
+    let raw = value.as_str()?.trim();
+    if raw.len() > limit {
+        return None;
     }
+    let text = crate::util::strip_html(raw)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!text.is_empty()).then_some(text)
+}
+
+fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]> {
     let mut products = Vec::new();
     if let Some(items) = artist
         .pointer("/goods/merch/items")
@@ -660,7 +789,7 @@ fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]
             let Some(url) = spotify_https(&item["url"], &["shop.spotify.com"]) else {
                 continue;
             };
-            let Some(name) = label(&item["description"], 1024) else {
+            let Some(name) = artist_label(&item["description"], 1024) else {
                 continue;
             };
             if products
@@ -671,7 +800,7 @@ fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]
             }
             products.push(ArtistProduct {
                 name,
-                price: label(&item["price"], 96),
+                price: artist_label(&item["price"], 96),
                 image: profile_art(&item["image"], 96),
                 url,
             });
@@ -723,6 +852,10 @@ fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
         biography,
         about_image,
         world_rank,
+        followers: pathfinder_count(&artist["stats"]["followers"]),
+        top_cities: listener_cities(artist),
+        pick: artist_pick(artist),
+        concerts: upcoming_concerts(artist, jiff::Timestamp::now()),
         merch: artist_products(artist),
         ..Default::default()
     }
@@ -2795,6 +2928,86 @@ mod tests {
             artist["stats"]["worldRank"] = value;
             assert_eq!(super::artist_profile(&artist).world_rank, None);
         }
+    }
+
+    #[test]
+    fn tour_dates_validate_identity_sort_and_preserve_the_announced_day() {
+        let entry = |uri, start| {
+            serde_json::json!({"data":{
+                "__typename":"ConcertV2","uri":uri,"startDateIsoString":start,
+                "location":{"name":"<b>Main</b> Hall","city":"Tokyo"}
+            }})
+        };
+        let artist = serde_json::json!({"goods":{"concerts":{"items":[
+            entry("spotify:concert:later","2030-01-03T19:00:00+09:00"),
+            entry("spotify:concert:soon","2030-01-02T00:30:00+09:00"),
+            entry("spotify:concert:soon","2030-01-02T00:30:00+09:00"),
+            entry("spotify:concert:past","2030-01-01T22:00:00+09:00"),
+            entry("spotify:concert:bad/uri","2030-01-04T20:00:00+09:00"),
+            entry("spotify:concert:notime","2030-01-04"),
+            entry("spotify:album:wrong","2030-01-05T00:00:00Z")
+        ]}}});
+        let concerts = super::upcoming_concerts(&artist, "2030-01-01T14:00:00Z".parse().unwrap());
+        assert_eq!(concerts.len(), 2);
+        assert_eq!(concerts[0].id, "soon");
+        assert_eq!(concerts[0].date.to_string(), "2030-01-02");
+        assert_eq!(concerts[0].venue, "Main Hall");
+        assert_eq!(concerts[1].id, "later");
+    }
+
+    #[test]
+    fn artist_pick_requires_the_named_item_and_a_matching_destination() {
+        let mut artist = serde_json::json!({"profile":{"pinnedItem":{
+            "uri":"spotify:album:abc","comment":" <i>New</i> record ",
+            "itemV2":{"data":{"__typename":"Album","uri":"spotify:album:abc","name":"First",
+              "coverArt":{"sources":[{"url":"https://example.invalid/art"}]}}}
+        }}});
+        let pick = super::artist_pick(&artist).unwrap();
+        assert_eq!(pick.title, "First");
+        assert_eq!(pick.comment.as_deref(), Some("New record"));
+        assert!(!pick.playlist && pick.image.is_none());
+        for uri in [
+            "spotify:album:wrong",
+            "spotify:album:a/b",
+            "spotify:playlist:abc",
+        ] {
+            artist["profile"]["pinnedItem"]["itemV2"]["data"]["uri"] = uri.into();
+            assert!(super::artist_pick(&artist).is_none());
+        }
+        let pin = &mut artist["profile"]["pinnedItem"];
+        pin["uri"] = "spotify:playlist:abc".into();
+        pin["itemV2"]["data"]["__typename"] = "Playlist".into();
+        assert!(super::artist_pick(&artist).unwrap().playlist);
+        artist["profile"]["pinnedItem"]["itemV2"]["data"]["name"] = " ".into();
+        assert!(super::artist_pick(&artist).is_none());
+    }
+
+    #[test]
+    fn audience_cities_keep_valid_unique_rows_in_spotify_order() {
+        let city = |name, country, count| {
+            serde_json::json!({
+                "city":name, "country":country, "numberOfListeners":count
+            })
+        };
+        let artist = serde_json::json!({"stats":{"followers":"999","topCities":{"items":[
+            city("", "GB", "91"), city("London","GB","85"), city("London","gb","84"),
+            city("Paris","FR","0"), city("invalid","US","?"), city("London","CA","70"),
+            {"city":"Tokyo", "numberOfListeners":55},
+            city("A","US","16"),city("B","US","12"),city("C","US","9")
+        ]}}});
+        let profile = super::artist_profile(&artist);
+        assert_eq!(profile.followers, Some(999));
+        let cities = &profile.top_cities;
+        assert_eq!(cities.len(), 5);
+        assert_eq!(cities[0].name, "London, GB");
+        assert_eq!(cities[1].name, "London, CA");
+        assert_eq!(cities[2].listeners, 55);
+        assert_eq!(cities[4].name, "B, US");
+        assert!(
+            super::artist_profile(&serde_json::json!({}))
+                .top_cities
+                .is_empty()
+        );
     }
 
     #[test]

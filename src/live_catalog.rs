@@ -99,6 +99,29 @@ async fn compare() {
             meta.artist_profile.world_rank.is_some(),
             meta.artist_profile.merch.len(),
         );
+        println!(
+            "cities={} artist_pick={} followers={}",
+            meta.artist_profile.top_cities.len(),
+            meta.artist_profile.pick.is_some(),
+            meta.artist_profile.followers.is_some()
+        );
+        let concerts = &meta.artist_profile.concerts;
+        println!("upcoming_concerts={}", concerts.len());
+        assert!(
+            concerts.len() <= 6
+                && concerts
+                    .windows(2)
+                    .all(|pair| pair[0].start <= pair[1].start)
+        );
+        if let Some(pick) = &meta.artist_profile.pick {
+            let item = &artist["profile"]["pinnedItem"];
+            let uri = if pick.playlist {
+                "spotify:playlist:"
+            } else {
+                "spotify:album:"
+            };
+            assert!(item["uri"].as_str() == Some(format!("{uri}{}", pick.id).as_str()));
+        }
         if let Some(value) = badge {
             statuses.insert(value);
         }
