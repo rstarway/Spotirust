@@ -4141,7 +4141,7 @@ fn public_playlists(
     }
 }
 
-fn library_profile_preview<'a>(
+pub(crate) fn library_profile_preview<'a>(
     library: &'a crate::model::Library,
     owner: &str,
 ) -> Vec<&'a Playlist> {

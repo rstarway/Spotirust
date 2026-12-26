@@ -1,4 +1,4 @@
-//! Opt-in checks of public information. No player or Connect device is started.
+//! Opt-in checks of catalog and profile metadata. No player or Connect device is started.
 //! Keep credentials, raw responses and account details out of diagnostics.
 use super::*;
 use crate::{
@@ -41,6 +41,84 @@ async fn live_profile_connections() {
     })
     .await
     .expect("profile check timed out");
+}
+
+/// Exercise the installed listener's actual data without refreshing a Web
+/// grant or printing account identifiers, playlist names or response bodies.
+#[tokio::test]
+#[ignore = "requires permission to read the installed listener's profile and library"]
+async fn live_own_profile() {
+    use crate::model::{Library, Loadable};
+
+    let expected = std::env::var("SPOTIRUST_LIVE_PROFILE").unwrap_or_default();
+    assert!(matches!(
+        expected.as_str(),
+        "inspect" | "empty" | "populated" | "preview"
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(45), async {
+        let session = playback_session().await;
+        let owner = session.username();
+        let overview = profile_overview(&session, &owner, PUBLIC_SHELF_LIMIT)
+            .await
+            .expect("profile overview unavailable");
+        let outcome = match overview {
+            ProfileOverview::Shelf(shelf) => {
+                let mut seen = std::collections::HashSet::new();
+                for row in &shelf.items {
+                    assert!(row.owner.id.as_deref() == Some(owner.as_str()));
+                    assert!(row.public == Some(true) && seen.insert(&row.id));
+                }
+                if !shelf.items.is_empty() {
+                    "populated"
+                } else if shelf.total == Some(0) {
+                    "empty"
+                } else {
+                    "unconfirmed"
+                }
+            }
+            ProfileOverview::Metadata(_) => {
+                // No owner-name requests. Only use fields from the library itself.
+                let Ok(pages) = rootlist(&session).await else {
+                    panic!("library unavailable")
+                };
+                let Ok(rows) = library_rows(&pages) else {
+                    panic!("library metadata unavailable")
+                };
+                let owned = |p: &&Playlist| p.owner.id.as_deref() == Some(owner.as_str());
+                let no_cards = if rows.iter().filter(owned).any(|p| p.public.is_none()) {
+                    "unknown-visibility"
+                } else if rows.iter().filter(owned).any(|p| p.public == Some(true)) {
+                    "unusable-public-rows"
+                } else {
+                    "no-known-public-rows"
+                };
+                let library = Library {
+                    playlists: Loadable::Loaded(rows),
+                    ..Default::default()
+                };
+                let cards = crate::ui::collection::library_profile_preview(&library, &owner);
+                let mut seen = std::collections::HashSet::new();
+                assert!(cards.len() <= 12);
+                for card in &cards {
+                    assert!(card.owner.id.as_deref() == Some(owner.as_str()));
+                    assert!(card.public == Some(true) && seen.insert(&card.id));
+                    assert!(card.uri.strip_prefix("spotify:playlist:") == Some(card.id.as_str()));
+                }
+                if cards.is_empty() {
+                    no_cards
+                } else {
+                    "preview"
+                }
+            }
+        };
+        session.shutdown();
+        println!("Profile outcome: {outcome}");
+        if expected != "inspect" {
+            assert_eq!(outcome, expected);
+        }
+    })
+    .await
+    .expect("own profile check timed out");
 }
 
 async fn playback_session() -> Session {

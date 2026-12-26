@@ -766,6 +766,19 @@ On a partially loaded profile, disconnect the network. Existing cards should sta
 
 On a signed-in profile, select a nonzero count. Check that the selected list replaces the playlists and the other count switches lists. The header uses the reported total. The grid filters up to the first 1,000 returned entries. If fewer names are visible than the reported total, the grid shows its coverage. Check that selecting **Back** or using the navigation arrow restores the playlist search. Switch lists before a response arrives and verify the first response cannot replace the new list. Filter the list, open another listener, then navigate back and forward twice. The original filter and grid should return. Only the most recent grid is retained. The tray and account reset discard it.
 
+With the listener’s permission, inspect the installed session. This reads the public overview first. Only if the overview has no shelf does it read the library metadata for the preview. It does not refresh Web credentials, request owner names or print playlist details.
+
+```powershell
+$env:SPOTIRUST_LIVE_PROFILE = 'inspect'
+try {
+    cargo test --locked --no-default-features --lib session_reads::live_catalog::live_own_profile -- --ignored --exact --nocapture
+} finally {
+    Remove-Item Env:SPOTIRUST_LIVE_PROFILE
+}
+```
+
+For acceptance, replace `inspect` with `empty` on an account known to have zero public playlists and `populated` on another account with public playlists. The check fails if the observed shelf does not match. The separate `preview` case requires verified public library cards and a missing shelf. An unconfirmed count, unknown visibility, unusable rows or a library without known public rows cannot certify an empty profile. These checks cover the session response and the preview filter. Verify Web fallback and navigation separately.
+
 The optional check below reads the signed-in listener’s followers and following via the playback session. It checks that returned destinations are unique profiles or artists. It prints no names or IDs and does not change subscriptions.
 
 ```powershell
