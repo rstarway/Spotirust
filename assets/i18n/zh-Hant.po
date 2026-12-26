@@ -511,6 +511,10 @@ msgstr "藝人的歌單"
 msgid "Discovered on"
 msgstr "發掘藝人的歌單"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "來自你的音樂庫"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "個人檔案"

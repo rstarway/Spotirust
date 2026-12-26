@@ -21,13 +21,16 @@ SERVER = Path(__file__).with_name("qa_mcp.py").resolve()
 CASES = (
     ("profile", "en", "1280x800", False, 100),
     ("profile-search", "ru", "1280x800", False, 100),
+    ("profile-library", "ru", "1380x1730", False, 100),
     ("profile-empty", "ru", "1024x700", True, 100),
     ("profile-following", "ru", "1280x800", False, 100),
     ("profile-following", "en", "3840x2160", True, 200),
     ("now-credits", "ru", "1380x1730", False, 100),
     ("now-credits-local", "en", "1380x1730", True, 100),
     ("now-credits-narrow", "ru", "1380x1730", False, 100),
+    ("artist-playlists", "ru", "2560x1440", False, 100),
     ("artist-playlists", "ru", "1380x1730", False, 100),
+    ("artist-about", "ru", "1024x700", False, 100),
     ("artist-about", "en", "1920x1080", False, 100),
     ("artist-limited", "ru", "1024x700", False, 100),
     ("artist-error", "en", "1280x800", True, 100),
@@ -52,10 +55,14 @@ async def check(folder):
         await client.initialize()
         tools = await client.list_tools()
         preview = next(tool for tool in tools.tools if tool.name == "preview")
-        presets = preview.inputSchema["properties"]["screen"]["enum"]
-        missing = {case[0] for case in CASES}.difference(presets)
-        if missing:
-            raise ValueError(f"Missing preview presets: {sorted(missing)}")
+        properties = preview.inputSchema["properties"]
+        for index, field in enumerate(("screen", "language", "size")):
+            supported = properties[field]["enum"]
+            missing = {case[index] for case in CASES}.difference(supported)
+            if missing:
+                raise ValueError(f"Unsupported preview {field}: {sorted(missing)}")
+        if any(case[4] not in properties["zoom_percent"]["enum"] for case in CASES):
+            raise ValueError("Unsupported preview zoom")
         for screen, language, size, light, zoom in CASES:
             name = f"{screen}-{language}-{size}-{zoom}"
             result = await client.call_tool("preview", {

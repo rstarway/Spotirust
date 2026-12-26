@@ -511,6 +511,10 @@ msgstr "アーティストのプレイリスト"
 msgid "Discovered on"
 msgstr "見つけた場所"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "マイライブラリから"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "プロフィール"

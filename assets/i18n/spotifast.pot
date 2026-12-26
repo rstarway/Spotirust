@@ -518,6 +518,10 @@ msgstr ""
 msgid "Discovered on"
 msgstr ""
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr ""
+
 #: src/model.rs
 msgid "Profiles"
 msgstr ""

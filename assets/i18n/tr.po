@@ -515,6 +515,10 @@ msgstr "Sanatçının çalma listeleri"
 msgid "Discovered on"
 msgstr "Keşfedildiği yerler"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "Kitaplığından"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profiller"

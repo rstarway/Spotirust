@@ -520,6 +520,10 @@ msgstr "Плейлісти виконавця"
 msgid "Discovered on"
 msgstr "Де слухають"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "З твоєї медіатеки"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Профілі"

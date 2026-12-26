@@ -1176,6 +1176,21 @@ fn empty_profile_preview(app: &mut App) {
     app.profile_page = Some(profile);
 }
 
+fn library_profile_fixture(app: &mut App) {
+    empty_profile_preview(app);
+    app.offline = false;
+    app.network_reachable = true;
+    let message = crate::i18n::gettext(
+        app.locale,
+        "Public playlists are unavailable for this profile.",
+    );
+    app.profile_page
+        .as_mut()
+        .unwrap()
+        .playlists
+        .fail(message.into_owned());
+}
+
 fn profile_preview(app: &mut App) {
     let owner = "demo".to_owned();
     app.open(Page::User(owner.clone()));
@@ -1363,6 +1378,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 }
             }
             "profile-empty" => empty_profile_preview(app),
+            "profile-library" => library_profile_fixture(app),
             "playlist-banner" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1")
                     && let Some(playlist) = page.playlist.get_mut()
@@ -4008,6 +4024,96 @@ mod tests {
             );
             app.backend.shutdown();
         }
+    }
+
+    #[test]
+    fn failed_own_profile_only_previews_verified_public_library_rows() {
+        let (ctx, mut app) = accessible_app("profile-library");
+        app.locale = crate::i18n::Locale::English;
+        library_profile_fixture(&mut app);
+        let mut unknown = playlist(6);
+        unknown.public = None;
+        let mut mismatched = playlist(8);
+        mismatched.uri = playlist(2).uri;
+        app.library.playlists = Loadable::Loaded(vec![
+            playlist(0),
+            playlist(1),
+            unknown,
+            mismatched,
+            playlist(2),
+            playlist(2),
+        ]);
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "demo");
+        let draw = |app: &mut App, events| {
+            view_frame_sized(&ctx, app, events, view, egui::vec2(850., 1800.))
+        };
+        draw(&mut app, vec![]);
+        let data = draw(&mut app, vec![]);
+        for name in [
+            "From your library",
+            "Sunday morning",
+            "Retry",
+            "Create a playlist",
+        ] {
+            assert_eq!(data.iter().filter(|(s, _)| s == name).count(), 1, "{name}");
+        }
+        for name in [
+            "No public playlists",
+            "Discover Weekly",
+            "Late night focus",
+            "Dinner party",
+            "Road trip",
+        ] {
+            assert!(!data.iter().any(|(s, _)| s == name), "{name}");
+        }
+        for (name, expected) in [
+            ("Sunday morning", Page::Playlist("pl2".into())),
+            ("Retry", Page::User("demo".into())),
+        ] {
+            app.actions.clear();
+            draw(
+                &mut app,
+                pointer_click(
+                    sidebar_text(&data, name).center(),
+                    egui::PointerButton::Primary,
+                ),
+            );
+            assert!(app.actions.iter().any(
+                |a| matches!(a,Action::Open(p) if *p==expected && name!="Retry")
+                    || matches!(a,Action::Reload(p) if *p==expected && name=="Retry")
+            ));
+        }
+        assert!(
+            app.profile_page
+                .as_ref()
+                .unwrap()
+                .playlists
+                .items
+                .is_empty()
+        );
+        app.network_reachable = false;
+        let offline = draw(&mut app, vec![]);
+        assert!(offline.iter().any(|(s, _)| s == "Sunday morning"));
+        assert!(
+            !offline
+                .iter()
+                .any(|(s, _)| s == "Retry" || s == "Create a playlist")
+        );
+        app.user.as_mut().unwrap().id = "visitor".into();
+        let other = draw(&mut app, vec![]);
+        assert!(
+            !other
+                .iter()
+                .any(|(s, _)| s == "From your library" || s == "Sunday morning")
+        );
+        app.user.as_mut().unwrap().id = "demo".into();
+        app.network_reachable = true;
+        empty_profile_preview(&mut app);
+        let empty = draw(&mut app, vec![]);
+        assert!(empty.iter().any(|(s, _)| s == "No public playlists"));
+        assert!(!empty.iter().any(|(s, _)| s == "Sunday morning"));
+        app.backend.shutdown();
     }
 
     #[test]

@@ -23,7 +23,7 @@ Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "arti
                  "search", "queue", "login", "playing-next", "personalized-home",
                  "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
                  "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
-                 "albums", "artists", "podcasts", "episodes", "profile-empty",
+                 "albums", "artists", "podcasts", "episodes", "profile-empty", "profile-library",
                  "artist-about", "artist-audience", "artist-playlists", "long-now-playing", "long-now-playing-wide",
                  "profile-following", "profile-search", "now-credits", "now-credits-local", "now-credits-narrow",
                  "artist-upcoming", "artist-limited", "artist-error"]
@@ -34,7 +34,7 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "top-mixes": "home:top-mixes", "recent": "home:recent",
          "top-artists": "home:top-artists", "artist-banner": "artist:art0",
          "liked-by-artist": "liked-artist:art0", "profile": "user:demo",
-         "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0", "artist-playlists": "artist:art0",
+         "profile-empty": "user:demo", "profile-library": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0", "artist-playlists": "artist:art0",
          "long-now-playing": "home", "long-now-playing-wide": "home",
          "profile-search": "search", "profile-following": "user:demo", "now-credits": "home",
          "now-credits-local": "home", "now-credits-narrow": "home",
@@ -42,7 +42,7 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "artist-error": "artist:art0"}
 SURFACES = {"login": "signed-out", "profile": "profile-preview"}
 for preset in ("playing-next", "personalized-home", "artist-banner", "playlist-banner",
-               "profile-empty", "profile-following", "profile-search", "artist-about", "artist-audience", "artist-playlists",
+               "profile-empty", "profile-library", "profile-following", "profile-search", "artist-about", "artist-audience", "artist-playlists",
                "artist-upcoming", "artist-limited", "artist-error", "long-now-playing",
                "long-now-playing-wide", "now-credits", "now-credits-local", "now-credits-narrow"):
     SURFACES[preset] = preset
@@ -83,7 +83,7 @@ def private_run(exe, arguments, folder, observe=None, timeout_ms=45000):
 
 @server.tool()
 def preview(screen: Screen = "settings", language: Language = "ru",
-            size: Literal["1024x700", "1280x800", "1380x1730", "1920x1080", "3840x2160"] = "1280x800",
+            size: Literal["1024x700", "1280x800", "1380x1730", "1920x1080", "2560x1440", "3840x2160"] = "1280x800",
             light: bool = False,
             delay_ms: Literal[1700, 5000] = 1700,
             zoom_percent: Literal[100, 125, 150, 200, 250] = 100) -> Image:

@@ -541,6 +541,10 @@ msgstr "Плейлисты исполнителя"
 msgid "Discovered on"
 msgstr "Где слушают"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "Из твоей медиатеки"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Профили"

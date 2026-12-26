@@ -4024,31 +4024,59 @@ fn public_playlists(
         );
     }
     let matches = profile.filter.matches(list);
+    // A public profile read can fail while this account's library is available.
+    // Keep this preview separate from server counts, search results and cursors.
+    let own = !id.is_empty() && app.user_id() == Some(id);
+    let fallback = own && count == 0 && !loading && (unavailable || error.is_some());
+    let retry = || {
+        if retry_page {
+            Action::LoadMore(page.clone())
+        } else {
+            Action::Reload(page.clone())
+        }
+    };
     if online
-        && catalog
+        && (catalog || fallback)
         && let Some(message) = &error
     {
-        widgets::error_with_retry(ui, app, message, Some(|| Action::LoadMore(page.clone())));
+        widgets::error_with_retry(ui, app, message, Some(retry));
     }
     ui.add_space(10.0);
     if count > 0 && matches.as_ref().is_some_and(|rows| rows.is_empty()) {
         theme::subtle(ui, &palette, &gettext(app.locale, "No matches."));
+    }
+    let cached = if fallback {
+        library_profile_preview(&app.library, id)
+    } else {
+        Vec::new()
+    };
+    if !cached.is_empty() {
+        theme::subtle(ui, &palette, &gettext(app.locale, "From your library"));
     }
     let height = widgets::card_row_height(ui);
     let current = app.playing_context_uri();
     let mut actions = Vec::new();
     widgets::virtual_wrapped_cards(
         ui,
-        matches.as_ref().map_or(count, |rows| rows.len()),
+        if fallback {
+            cached.len()
+        } else {
+            matches.as_ref().map_or(count, |rows| rows.len())
+        },
         height,
         |ui, index| {
-            let index = matches.as_ref().map_or(index, |rows| rows[index]);
-            let Some(playlist) = app
-                .profile_page
-                .as_ref()
-                .and_then(|profile| profile.playlists.items.get(index))
-            else {
-                return;
+            let playlist = if fallback {
+                cached[index]
+            } else {
+                let index = matches.as_ref().map_or(index, |rows| rows[index]);
+                let Some(playlist) = app
+                    .profile_page
+                    .as_ref()
+                    .and_then(|profile| profile.playlists.items.get(index))
+                else {
+                    return;
+                };
+                playlist
             };
             let uri = &playlist.uri;
             let here = current.as_ref() == Some(uri);
@@ -4087,47 +4115,67 @@ fn public_playlists(
     if unavailable {
         return;
     }
+    if fallback {
+        create_profile_playlist(app, ui);
+        return;
+    }
     if (catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12 {
         return;
     }
     if loading {
         widgets::loading_row(ui, &palette, app.locale);
     } else if let Some(error) = error {
-        widgets::error_with_retry(
-            ui,
-            app,
-            &error,
-            Some(move || {
-                if retry_page {
-                    Action::LoadMore(page)
-                } else {
-                    Action::Reload(page)
-                }
-            }),
-        );
+        widgets::error_with_retry(ui, app, &error, Some(retry));
     } else if count == 0 && !more && !expand {
         theme::subtle(ui, &palette, &gettext(app.locale, "No public playlists"));
-        if app.user_id() == Some(id)
-            && !id.is_empty()
-            && app.network_reachable
-            && !app.offline
-            && theme::soft_button(
-                ui,
-                &palette,
-                Some(Icon::Plus),
-                &gettext(app.locale, "Create a playlist"),
-                false,
-            )
-            .clicked()
-        {
-            app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
-                name: String::new(),
-                public: false,
-                add_uris: Default::default(),
-            }));
+        if own {
+            create_profile_playlist(app, ui);
         }
     } else if (more || expand) && theme::soft_button(ui, &palette, None, &label, false).clicked() {
         app.actions.push(Action::LoadMore(page));
+    }
+}
+
+fn library_profile_preview<'a>(
+    library: &'a crate::model::Library,
+    owner: &str,
+) -> Vec<&'a Playlist> {
+    let mut seen = std::collections::HashSet::new();
+    library
+        .playlists
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(|p| {
+            p.owner.id.as_deref() == Some(owner)
+                && p.public == Some(true)
+                && crate::link::is_id(&p.id)
+                && p.uri.strip_prefix("spotify:playlist:") == Some(p.id.as_str())
+                && !p.name.trim().is_empty()
+                && seen.insert(p.id.as_str())
+        })
+        .take(12)
+        .collect()
+}
+
+fn create_profile_playlist(app: &mut App, ui: &mut egui::Ui) {
+    let palette = app.palette;
+    if app.network_reachable
+        && !app.offline
+        && theme::soft_button(
+            ui,
+            &palette,
+            Some(Icon::Plus),
+            &gettext(app.locale, "Create a playlist"),
+            false,
+        )
+        .clicked()
+    {
+        app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+            name: String::new(),
+            public: false,
+            add_uris: Default::default(),
+        }));
     }
 }
 

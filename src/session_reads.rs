@@ -1904,7 +1904,11 @@ fn parse_public_prefix(
 ) -> Option<(Vec<Playlist>, Option<u32>, bool)> {
     let rows = match body.get("public_playlists") {
         Some(serde_json::Value::Array(rows)) => rows.as_slice(),
-        None if body["total_public_playlists_count"].as_u64() == Some(0) => &[],
+        None | Some(serde_json::Value::Null)
+            if body["total_public_playlists_count"].as_u64() == Some(0) =>
+        {
+            &[]
+        }
         _ => return None,
     };
     let mut seen = std::collections::HashSet::new();
@@ -1933,21 +1937,25 @@ fn parse_public_prefix(
         let Some(name) = row["name"].as_str().filter(|n| !n.trim().is_empty()) else {
             continue;
         };
-        if row["public"] == false || !seen.insert(key.to_owned()) {
+        // The public shelf normally omits visibility. If present, an explicit
+        // flag must agree before the row can become a public card.
+        if row
+            .get("public")
+            .is_some_and(|flag| flag.as_bool() != Some(true))
+            || !seen.insert(key.to_owned())
+        {
             continue;
         }
-        let images = row["image_url"]
-            .as_str()
-            .filter(|url| {
-                url.starts_with("https://i.scdn.co/")
-                    || url.starts_with("https://image-cdn-ak.spotifycdn.com/")
-            })
-            .map(|url| Image {
-                url: url.into(),
-                ..Default::default()
-            })
-            .into_iter()
-            .collect();
+        let images = spotify_https(
+            &row["image_url"],
+            &["i.scdn.co", "image-cdn-ak.spotifycdn.com"],
+        )
+        .map(|url| Image {
+            url,
+            ..Default::default()
+        })
+        .into_iter()
+        .collect();
         items.push(Playlist {
             id: key.into(),
             uri,
@@ -3702,6 +3710,40 @@ mod tests {
         assert!(super::parse_public_playlists(&body, "other").is_none());
         body["total_public_playlists_count"] = serde_json::json!(2);
         assert!(super::parse_public_playlists(&body, "alice").is_none());
+    }
+
+    #[test]
+    fn a_null_shelf_is_empty_only_when_the_profile_explicitly_reports_zero() {
+        let mut body = serde_json::json!({"uri":"spotify:user:alice","public_playlists":null});
+        assert!(super::parse_public_playlists(&body, "alice").is_none());
+        for count in [
+            serde_json::json!(1),
+            serde_json::json!("0"),
+            serde_json::Value::Null,
+        ] {
+            body["total_public_playlists_count"] = count;
+            assert!(super::parse_public_playlists(&body, "alice").is_none());
+        }
+        body["total_public_playlists_count"] = serde_json::json!(0);
+        let empty = super::parse_public_playlists(&body, "alice").unwrap();
+        assert_eq!(empty.total, Some(0));
+        assert!(empty.items.is_empty() && !empty.capped);
+        assert!(super::parse_public_playlists(&body, "bob").is_none());
+    }
+
+    #[test]
+    fn invalid_visibility_cannot_claim_a_public_playlist_or_hide_its_valid_copy() {
+        let body = serde_json::json!({"public_playlists":[
+            {"uri":"spotify:playlist:A","name":"Secret","public":"false"},
+            {"uri":"spotify:playlist:B","name":"Unknown","public":null},
+            {"uri":"spotify:playlist:A","name":"Public","public":true,
+                "image_url":"https://i.scdn.co/image/test"},
+            {"uri":"spotify:playlist:C","name":"No cover","image_url":"https://i.scdn.co/"}]});
+        let shelf = super::parse_public_playlists(&body, "alice").unwrap();
+        assert_eq!(shelf.items.len(), 2);
+        assert_eq!(shelf.items[0].name, "Public");
+        assert_eq!(shelf.items[0].images.len(), 1);
+        assert!(shelf.items[1].images.is_empty());
     }
 
     #[test]

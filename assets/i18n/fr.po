@@ -515,6 +515,10 @@ msgstr "Playlists de l’artiste"
 msgid "Discovered on"
 msgstr "Découvert sur"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "Dans ta bibliothèque"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profils"

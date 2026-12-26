@@ -515,6 +515,10 @@ msgstr "Artistens spellistor"
 msgid "Discovered on"
 msgstr "Upptäckt på"
 
+#: src/ui/collection.rs
+msgid "From your library"
+msgstr "Från ditt bibliotek"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profiler"
