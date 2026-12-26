@@ -787,7 +787,7 @@ fn sticky_page_header(
         bg_base.r(),
         bg_base.g(),
         bg_base.b(),
-        (242.0 * alpha) as u8,
+        (255.0 * alpha) as u8,
     );
     let top_corners = CornerRadius {
         nw: theme::RADIUS,
@@ -796,9 +796,18 @@ fn sticky_page_header(
         se: 0,
     };
     ui.painter().rect_filled(bar_rect, top_corners, bg);
+    // Own the covered rows without adding an empty keyboard tab stop.
+    // Leave the scrollbar uncovered and register Play above this shield.
+    let shield = bar_rect.with_max_x(bar_rect.right() - ui.spacing().scroll.bar_width);
+    ui.interact(
+        shield,
+        ui.make_persistent_id("sticky-shield"),
+        egui::Sense::click() - egui::Sense::focusable_noninteractive(),
+    );
 
     let mut child = ui.new_child(
         egui::UiBuilder::new()
+            .id_salt(("sticky-header", &page))
             .max_rect(
                 bar_rect
                     .with_min_x(column.left() - 4.0)

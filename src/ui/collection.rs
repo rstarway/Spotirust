@@ -5323,6 +5323,48 @@ mod tests {
     }
 
     #[test]
+    fn sticky_header_blocks_pointer_clicks_on_covered_rows_only() {
+        let mut app = finite_playlist_app();
+        app.open(Page::Playlist("finite".into()));
+        let ctx = collection_window(&app);
+        let mut draw = |offset, events| {
+            let mut clicked = false;
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(900.0, 600.0))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    let row = area.with_max_y(area.top() + 56.0);
+                    clicked = ui
+                        .interact(
+                            row,
+                            ui.make_persistent_id("covered-row"),
+                            egui::Sense::click(),
+                        )
+                        .clicked();
+                    super::super::sticky_page_header(&mut app, ui, area, area, offset, None);
+                },
+            );
+            out.textures_delta.clear();
+            clicked
+        };
+        let pos = egui::pos2(460.0, 30.0);
+        for offset in [0.0, 500.0, 0.0] {
+            draw(offset, vec![egui::Event::PointerMoved(pos)]);
+            let events = [true, false].map(|pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: Default::default(),
+            });
+            assert_eq!(draw(offset, events.into()), offset == 0.0);
+        }
+    }
+
+    #[test]
     fn sticky_header_plays_the_filtered_order_only_while_enabled() {
         let mut app = finite_playlist_app();
         app.locale = crate::i18n::Locale::English;

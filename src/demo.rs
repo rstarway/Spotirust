@@ -4700,6 +4700,16 @@ mod tests {
             let label = sidebar_text(&data, "в мире");
             let product = sidebar_text(&data, "Live sessions on vinyl");
             let tokyo = sidebar_text(&data, "Tokyo");
+            let osaka = sidebar_text(&data, "Osaka");
+            let kyoto = sidebar_text(&data, "Kyoto");
+            assert!(kyoto.right() <= width);
+            if width >= 960.0 {
+                assert!(tokyo.right() < osaka.left() && osaka.right() < kyoto.left());
+            } else if width >= 640.0 {
+                assert!(tokyo.right() < osaka.left() && kyoto.top() > osaka.bottom());
+            } else {
+                assert!(tokyo.bottom() < osaka.top() && osaka.bottom() < kyoto.top());
+            }
             assert!(tokyo.right() <= width && tokyo.bottom() < product.top());
             app.actions.clear();
             frame(
@@ -4748,11 +4758,14 @@ mod tests {
                     .iter()
                     .any(|a| matches!(a,Action::Open(Page::Album(id)) if id=="alb0"))
             );
+            let mut descriptions = open
+                .iter()
+                .filter(|(s, _)| s.starts_with("Field recordings"));
+            let (full, position) = descriptions.next().expect("expanded biography");
+            assert!(full.ends_with("cinema.") && position.top() > bio.bottom());
             assert!(
-                open.iter()
-                    .filter(|(s, _)| s.starts_with("Field recordings"))
-                    .count()
-                    >= 2
+                descriptions.next().is_none(),
+                "hide the preview while reading the full text"
             );
             frame(
                 &mut app,
@@ -21220,7 +21233,10 @@ mod tests {
                 settle!();
                 continue;
             };
-            if bounds.y0 >= 60.0 && bounds.y1 <= 200.0 {
+            // AccessKit reports full layout bounds even for chips behind
+            // the sticky artist header. Target the first unobscured rows.
+            let visible_top = f64::from(crate::theme::top_bar_height()) + 80.0;
+            if bounds.y0 >= visible_top && bounds.y1 <= visible_top + 140.0 {
                 before = offset;
                 at = Some(egui::pos2(
                     ((bounds.x0 + bounds.x1) / 2.0) as f32,
@@ -21228,7 +21244,7 @@ mod tests {
                 ));
                 break;
             }
-            direction = if bounds.y0 < 60.0 { -1.0 } else { 1.0 };
+            direction = if bounds.y0 < visible_top { -1.0 } else { 1.0 };
             draw(&mut app, wheel(direction));
             settle!();
         }

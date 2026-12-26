@@ -1036,16 +1036,36 @@ pub(super) fn concert_list(
     };
     frame.show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
-        ui.set_width(ui.available_width().min(900.0));
+        ui.set_width(ui.available_width());
         let title = gettext(app.locale, "On tour");
         if panel {
             theme::text(ui, title, theme::bold(16.0), palette.text);
         } else {
             widgets::shelf_heading(ui, &palette, &title);
         }
-        for event in events.iter().take(if panel { 2 } else { 6 }) {
-            let width = ui.available_width();
-            let row = ui.allocate_space(egui::vec2(width, 70.0)).1;
+        let events = &events[..events.len().min(if panel { 2 } else { 6 })];
+        let available = ui.available_width();
+        let columns = if panel {
+            1
+        } else {
+            ((available / 320.0) as usize).clamp(1, 3).min(events.len())
+        };
+        let row_height = 70.0;
+        let gap = 12.0;
+        let width = (available + gap) / columns as f32 - gap;
+        let rows = events.len().div_ceil(columns);
+        let grid = ui
+            .allocate_space(egui::vec2(
+                available,
+                (row_height + gap) * rows as f32 - gap,
+            ))
+            .1;
+        for (index, event) in events.iter().enumerate() {
+            let offset = egui::vec2(
+                (index % columns) as f32 * (width + gap),
+                (index / columns) as f32 * (row_height + gap),
+            );
+            let row = egui::Rect::from_min_size(grid.min + offset, egui::vec2(width, row_height));
             if !ui.is_rect_visible(row) {
                 continue;
             }
@@ -1396,10 +1416,12 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
                 .galley(egui::pos2(x, bottom), line, egui::Color32::WHITE);
             bottom -= 10.0;
         };
-        if let Some(bio) = bio {
-            paint(bio, theme::regular(15.5), 3);
-        } else if !artist.genres.is_empty() {
-            paint(&genres(), theme::regular(15.5), 2);
+        if !*expanded {
+            if let Some(bio) = bio {
+                paint(bio, theme::regular(15.5), 3);
+            } else if !artist.genres.is_empty() {
+                paint(&genres(), theme::regular(15.5), 2);
+            }
         }
         if let Some(line) = &audience {
             paint(line, theme::bold(16.0), 1);

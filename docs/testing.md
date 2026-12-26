@@ -708,7 +708,8 @@ Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build 
 
 - On the same demo artist, select Artist’s pick. The album should open without starting playback. A pinned item with conflicting identifiers should stay hidden. Open the `artist-audience` preset to check the listening cities and follower count.
 - Check that upcoming events are ordered by start time and retain their advertised calendar dates. Now Playing only shows the first two events for the primary artist. Switch songs and make sure no previous dates remain.
-- Keep the monthly count and preview inside the photo. Open the full biography with the mouse and keyboard, select text and collapse it again.
+- Keep the monthly count and preview inside the photo. Open the full biography with the mouse and keyboard. Only one copy of the text should be visible. Select it, then collapse it again.
+- Compare event rows at 372, 880 and 1910 points. Check one, two and three columns respectively. In both themes, scroll a link under the sticky title and click the covered part. Only the visible controls should respond.
 - At 1,060 points of available content width, the shop moves alongside the photo. A narrower view stacks its rows below the biography. Product names must leave room for their prices.
 - The [signed-in check](#signed-in-catalog-check) reports gallery, rank and shop availability separately. Missing fields are normal. Confirm there is no rank badge or store heading when data is absent. Switching artists must never reuse the previous artist’s details.
 
