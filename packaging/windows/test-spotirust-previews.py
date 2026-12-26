@@ -1,0 +1,82 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["mcp==1.30.0", "pywin32==312", "pillow==13.0.0"]
+# ///
+"""Exercise the local preview tool without switching desktops or sending input."""
+import argparse
+import asyncio
+import base64
+from io import BytesIO
+from pathlib import Path
+import sys
+import tempfile
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from PIL import Image
+
+
+SERVER = Path(__file__).with_name("qa_mcp.py").resolve()
+# screen, language, size, light theme, zoom
+CASES = (
+    ("profile", "en", "1280x800", False, 100),
+    ("profile-empty", "ru", "1024x700", True, 100),
+    ("profile-following", "ru", "1280x800", False, 100),
+    ("profile-following", "en", "3840x2160", True, 200),
+    ("now-credits", "ru", "1380x1730", False, 100),
+    ("now-credits-local", "en", "1380x1730", True, 100),
+    ("now-credits-narrow", "ru", "1380x1730", False, 100),
+    ("artist-limited", "ru", "1024x700", False, 100),
+    ("artist-error", "en", "1280x800", True, 100),
+    ("artist-upcoming", "ru", "1920x1080", False, 125),
+)
+
+
+def validate(data, size):
+    expected = tuple(map(int, size.split("x")))
+    with Image.open(BytesIO(data), formats=["PNG"]) as image:
+        if image.size != expected:
+            raise ValueError(f"Expected {expected}, received {image.size}")
+        image.load()
+        low, high = image.convert("L").getextrema()
+        if low == high:
+            raise ValueError("Blank preview")
+
+
+async def check(folder):
+    params = StdioServerParameters(command=sys.executable, args=[str(SERVER)])
+    async with stdio_client(params) as streams, ClientSession(*streams) as client:
+        await client.initialize()
+        tools = await client.list_tools()
+        preview = next(tool for tool in tools.tools if tool.name == "preview")
+        presets = preview.inputSchema["properties"]["screen"]["enum"]
+        missing = {case[0] for case in CASES}.difference(presets)
+        if missing:
+            raise ValueError(f"Missing preview presets: {sorted(missing)}")
+        for screen, language, size, light, zoom in CASES:
+            name = f"{screen}-{language}-{size}-{zoom}"
+            result = await client.call_tool("preview", {
+                "screen": screen, "language": language, "size": size,
+                "light": light, "zoom_percent": zoom, "delay_ms": 5000,
+            })
+            if result.isError:
+                raise RuntimeError(f"{name}: {result.content[0].text}")
+            if len(result.content) != 1 or result.content[0].type != "image":
+                raise ValueError(f"{name}: expected one image")
+            data = base64.b64decode(result.content[0].data, validate=True)
+            validate(data, size)
+            with (folder / f"{name}.png").open("xb") as output:
+                output.write(data)
+            print(f"PASS {name}", flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="New directory for screenshots")
+    destination = parser.parse_args().output
+    if destination:
+        destination.mkdir(parents=True, exist_ok=False)
+        asyncio.run(check(destination))
+    else:
+        with tempfile.TemporaryDirectory(prefix="SpotirustPreviews-") as temp:
+            asyncio.run(check(Path(temp)))
