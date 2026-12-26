@@ -5462,3 +5462,15 @@ msgstr "Direttore d’orchestra"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "Orchestra"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "Follower"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "Seguiti"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "Impossibile caricare questo elenco."

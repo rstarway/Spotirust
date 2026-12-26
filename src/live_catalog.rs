@@ -15,7 +15,35 @@ async fn live_catalog() {
         .await
         .expect("catalog check timed out");
 }
-async fn compare() {
+#[tokio::test]
+#[ignore = "requires a signed-in session and permission to read the listener's profile lists"]
+async fn live_profile_connections() {
+    assert_eq!(
+        std::env::var("SPOTIRUST_LIVE_CONNECTIONS").as_deref(),
+        Ok("1")
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(40), async {
+        let session = playback_session().await;
+        for kind in [ConnectionKind::Followers, ConnectionKind::Following] {
+            let rows = profile_connections(&session, &session.username(), kind)
+                .await
+                .expect("profile list unavailable");
+            let mut seen = std::collections::HashSet::new();
+            for row in rows {
+                assert!(matches!(
+                    crate::model::Page::from_uri(&row.uri),
+                    Some(crate::model::Page::User(_) | crate::model::Page::Artist(_))
+                ));
+                assert!(!row.name.is_empty() && seen.insert(row.uri));
+            }
+        }
+        session.shutdown();
+    })
+    .await
+    .expect("profile check timed out");
+}
+
+async fn playback_session() -> Session {
     let store = Store::new(AppDirs::installed());
     let Ok(data) = store.lease(Slot::Playback).load().await else {
         panic!("could not open installed playback session")
@@ -27,6 +55,11 @@ async fn compare() {
     if session.connect(grant, false).await.is_err() {
         panic!("session connection failed")
     }
+    session
+}
+
+async fn compare() {
+    let session = playback_session().await;
     let client = ApiClient::new(
         crate::http::plain_client(),
         Default::default(),

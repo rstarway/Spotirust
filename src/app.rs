@@ -3519,6 +3519,19 @@ impl App {
                 Event::FriendActivity { generation, result } => {
                     self.receive_friends(generation, result)
                 }
+                Event::ProfileConnections { generation, id, rows } => {
+                    if let Some(profile) = &mut self.profile_page
+                        && profile.owner == id
+                        && let Some(view) = &mut profile.connections
+                        && view.generation == generation
+                        && matches!(view.rows, Loadable::Loading)
+                    {
+                        view.rows = match rows {
+                            Some(rows) => Loadable::Loaded(rows),
+                            None => Loadable::Failed(gettext(self.locale,"Could not load this list.").into_owned()),
+                        };
+                    }
+                }
                 Event::UserName {
                     generation,
                     id,
@@ -12275,8 +12288,12 @@ impl App {
         }
     }
 
+    fn showing_profile_connections(&self) -> bool {
+        matches!(self.page(),Page::User(id) if self.profile_page.as_ref().is_some_and(|p|p.owner==*id && p.connections.is_some()))
+    }
+
     pub fn can_go_back(&self) -> bool {
-        self.history_index > 0
+        self.history_index > 0 || self.showing_profile_connections()
     }
 
     pub fn can_go_forward(&self) -> bool {
@@ -14977,7 +14994,11 @@ impl App {
                 }
             }
             Action::Back => {
-                if self.can_go_back() {
+                if self.showing_profile_connections() {
+                    if let Some(profile) = &mut self.profile_page {
+                        profile.connections = None;
+                    }
+                } else if self.can_go_back() {
                     self.search.focus_requested = false;
                     self.cancel_pending_link();
                     self.linked_song = None;
@@ -15759,6 +15780,39 @@ impl App {
                 if !matches!(self.page(), Page::Search) {
                     self.open(Page::Search);
                 }
+            }
+            Action::ProfileConnections(kind) => {
+                let Page::User(id) = self.page() else { return };
+                let id = id.clone();
+                let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == id) else {
+                    return;
+                };
+                let Some(kind) = kind else {
+                    profile.connections = None;
+                    return;
+                };
+                if !self.network_reachable
+                    || self.offline
+                    || !crate::link::user_id(&id)
+                    || profile.connections.as_ref().is_some_and(|v| {
+                        v.kind == kind && matches!(v.rows, Loadable::Loading | Loadable::Loaded(_))
+                    })
+                {
+                    return;
+                }
+                self.load_generation = self.load_generation.wrapping_add(1);
+                let generation = self.load_generation;
+                profile.connections = Some(crate::model::ProfileConnections {
+                    kind,
+                    generation,
+                    rows: Loadable::Loading,
+                    filter: Default::default(),
+                });
+                self.backend.send(Command::ProfileConnections {
+                    generation,
+                    id,
+                    kind,
+                });
             }
             Action::LoadMore(page) => self.load_more(page),
             Action::LoadWindow { page, position } => self.load_window(page, position),
@@ -33909,6 +33963,71 @@ pub(crate) mod tests {
             app.profile_page.as_ref().unwrap().generation,
             other_generation
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_connections_ignore_stale_answers_and_leave_the_shelf_alone() {
+        use crate::session_reads::ConnectionKind::{Followers, Following};
+        let mut app = connected_listener();
+        let ctx = egui::Context::default();
+        app.network_reachable = true;
+        app.offline = false;
+        app.open(Page::User("alice".into()));
+        let shelf = app.profile_page.as_ref().unwrap().generation;
+        let generation = |app: &App| {
+            app.profile_page
+                .as_ref()
+                .unwrap()
+                .connections
+                .as_ref()
+                .unwrap()
+                .generation
+        };
+        let reply = |generation, rows| Event::ProfileConnections {
+            id: "alice".into(),
+            generation,
+            rows,
+        };
+        app.apply(Action::ProfileConnections(Some(Followers)), &ctx);
+        let old = generation(&app);
+        app.apply(Action::ProfileConnections(Some(Followers)), &ctx);
+        assert_eq!(old, generation(&app));
+        app.apply(Action::ProfileConnections(Some(Following)), &ctx);
+        let second = generation(&app);
+        assert_ne!(old, second);
+        app.handle_backend_events(vec![reply(old, Some(vec![])), reply(second, None)]);
+        assert!(matches!(
+            app.profile_page
+                .as_ref()
+                .unwrap()
+                .connections
+                .as_ref()
+                .unwrap()
+                .rows,
+            Loadable::Failed(_)
+        ));
+        app.apply(Action::ProfileConnections(Some(Following)), &ctx);
+        let fresh = generation(&app);
+        assert_ne!(fresh, second);
+        app.handle_backend_events(vec![reply(fresh, Some(vec![]))]);
+        assert!(matches!(
+            app.profile_page
+                .as_ref()
+                .unwrap()
+                .connections
+                .as_ref()
+                .unwrap()
+                .rows,
+            Loadable::Loaded(_)
+        ));
+        let index = app.history_index;
+        app.apply(Action::Back, &ctx);
+        assert_eq!(app.history_index, index);
+        app.handle_backend_events(vec![reply(fresh, None)]);
+        let profile = app.profile_page.as_ref().unwrap();
+        assert!(profile.connections.is_none());
+        assert_eq!(profile.generation, shelf);
         app.backend.shutdown();
     }
 

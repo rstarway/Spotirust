@@ -5338,3 +5338,15 @@ msgstr "지휘자"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "오케스트라"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "팔로워"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "팔로잉"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "목록을 불러올 수 없습니다."

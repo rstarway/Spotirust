@@ -58,7 +58,10 @@ pub fn radio(app: &mut App, ui: &mut egui::Ui, seed: &str) {
 
     let mut byline = Vec::new();
     if let Some(seed_page) = seed_page {
-        byline.push((based_on(locale, seed).into_owned(), Some(seed_page)));
+        byline.push((
+            based_on(locale, seed).into_owned(),
+            Some(super::collection::BylineTarget::Page(seed_page)),
+        ));
     }
     let mut description = None;
     if let Ok(Some((count, duration, artists))) = &state {

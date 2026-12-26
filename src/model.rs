@@ -1076,8 +1076,16 @@ impl From<Vec<Track>> for ArtistTopTracks {
     }
 }
 
+pub struct ProfileConnections {
+    pub kind: crate::session_reads::ConnectionKind,
+    pub generation: u64,
+    pub rows: Loadable<Vec<crate::session_reads::ProfileConnection>>,
+    pub filter: ProfileFilter,
+}
+
 #[derive(Default)]
 pub struct ProfilePage {
+    pub connections: Option<ProfileConnections>,
     pub owner: String,
     pub generation: u64,
     pub playlists: PagedList<Playlist>,
@@ -1176,25 +1184,31 @@ pub struct ProfileFilter {
 
 impl ProfileFilter {
     pub fn matches(&mut self, list: &PagedList<Playlist>) -> Option<Arc<[usize]>> {
+        self.match_names(list.revision, list.items.iter().map(|p| p.name.as_str()))
+    }
+
+    pub fn match_names<'a>(
+        &mut self,
+        version: u64,
+        names: impl Iterator<Item = &'a str>,
+    ) -> Option<Arc<[usize]>> {
         let query = self.query.trim();
         if query.is_empty() {
             self.cached = None;
             return None;
         }
         if let Some((revision, previous, rows)) = &self.cached
-            && *revision == list.revision
+            && *revision == version
             && query == previous
         {
             return Some(Arc::clone(rows));
         }
         let needle = query.to_lowercase();
-        let rows: Arc<[usize]> = list
-            .items
-            .iter()
+        let rows: Arc<[usize]> = names
             .enumerate()
-            .filter_map(|(i, p)| p.name.to_lowercase().contains(&needle).then_some(i))
+            .filter_map(|(i, p)| p.to_lowercase().contains(&needle).then_some(i))
             .collect();
-        self.cached = Some((list.revision, query.to_owned(), Arc::clone(&rows)));
+        self.cached = Some((version, query.to_owned(), Arc::clone(&rows)));
         Some(rows)
     }
 }
@@ -1420,6 +1434,7 @@ impl Toast {
 #[derive(Clone, Debug)]
 pub enum Action {
     Open(Page),
+    ProfileConnections(Option<crate::session_reads::ConnectionKind>),
     /// Opens the radio of a song shown in a list, after caching the row's
     /// song so the page has its name and cover (#644).
     OpenSongRadio {

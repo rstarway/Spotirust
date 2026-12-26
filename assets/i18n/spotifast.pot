@@ -4752,3 +4752,15 @@ msgstr ""
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr ""
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr ""
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr ""
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr ""

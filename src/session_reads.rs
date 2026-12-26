@@ -1688,6 +1688,80 @@ pub(crate) const PUBLIC_SHELF_LIMIT: u32 = 100;
 /// and how many prefixes a visitor can request before using the catalog.
 pub(crate) const MAX_PUBLIC_SHELF: u32 = 2000;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConnectionKind {
+    Followers,
+    Following,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProfileConnection {
+    pub uri: String,
+    pub name: String,
+    pub image_url: Option<String>,
+    pub followers: Option<u64>,
+}
+
+pub(crate) async fn profile_connections(
+    session: &Session,
+    id: &str,
+    kind: ConnectionKind,
+) -> Option<Vec<ProfileConnection>> {
+    if !crate::link::user_id(id) {
+        return None;
+    }
+    let id = crate::link::encoded_user_id(id);
+    let response = match kind {
+        ConnectionKind::Followers => session.spclient().get_user_followers(&id).await,
+        ConnectionKind::Following => session.spclient().get_user_following(&id).await,
+    }
+    .ok()?;
+    parse_connections(&serde_json::from_slice(&response).ok()?)
+}
+
+fn parse_connections(body: &serde_json::Value) -> Option<Vec<ProfileConnection>> {
+    let profiles = body["profiles"].as_array()?;
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    // The session has no pagination for these lists. Bound retained names
+    // and avatars and never derive the header's count from this preview.
+    for row in profiles.iter().take(1000) {
+        let Some(raw) = row["uri"].as_str() else {
+            continue;
+        };
+        let uri = if let Some(id) = crate::link::profile_id(raw) {
+            format!("spotify:user:{id}")
+        } else if raw
+            .strip_prefix("spotify:artist:")
+            .is_some_and(crate::link::is_id)
+        {
+            raw.to_owned()
+        } else {
+            continue;
+        };
+        let Some(name) = row["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        if !seen.insert(uri.clone()) {
+            continue;
+        }
+        result.push(ProfileConnection {
+            uri,
+            name: name.to_owned(),
+            image_url: spotify_https(
+                &row["image_url"],
+                &["i.scdn.co", "image-cdn-ak.spotifycdn.com"],
+            ),
+            followers: row["followers_count"].as_u64(),
+        });
+    }
+    (profiles.is_empty() || !result.is_empty()).then_some(result)
+}
+
 pub struct PublicShelf {
     pub capped: bool,
     pub profile: UserProfile,
@@ -3472,6 +3546,33 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn profile_connections_validate_targets_and_preserve_distinct_people() {
+        let body = serde_json::json!({"profiles":[
+          {"uri":"spotify:user:Zo%C3%A9","name":" Visitor ","followers_count":0,"image_url":"https://i.scdn.co/image/a"},
+          {"uri":"spotify:user:Zoé","name":"Duplicate"},
+          {"uri":"spotify:artist:a","name":"Visitor","image_url":"https://example.com/image/a"},
+          {"uri":"spotify:playlist:b","name":"Playlist"},
+          {"uri":"spotify:user:%2F","name":"Invalid"},
+          {"uri":"spotify:artist:a:b","name":"Invalid"}
+        ]});
+        let rows = super::parse_connections(&body).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].name, "Visitor");
+        assert_eq!(rows[0].uri, "spotify:user:Zoé");
+        assert_eq!(rows[0].followers, Some(0));
+        assert!(rows[0].image_url.is_some());
+        assert_eq!(rows[1].uri, "spotify:artist:a");
+        assert!(rows[1].image_url.is_none() && rows[1].followers.is_none());
+        assert!(
+            super::parse_connections(&serde_json::json!({"profiles":[]}))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(super::parse_connections(&serde_json::json!({"profiles":[null]})).is_none());
+        assert!(super::parse_connections(&serde_json::json!({})).is_none());
     }
 
     #[test]

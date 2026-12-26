@@ -5451,3 +5451,15 @@ msgstr "Dirigent"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "Orkest"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "Volgers"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "Volgend"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "Deze lijst kan niet worden geladen."

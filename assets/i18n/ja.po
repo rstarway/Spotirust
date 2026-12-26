@@ -5421,3 +5421,15 @@ msgstr "指揮者"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "オーケストラ"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "フォロワー"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "フォロー中"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "リストを読み込めませんでした。"

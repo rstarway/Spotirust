@@ -1009,6 +1009,11 @@ pub enum Command {
         total: u32,
         next_offset: Option<u32>,
     },
+    ProfileConnections {
+        generation: u64,
+        id: String,
+        kind: session_reads::ConnectionKind,
+    },
     /// Resolve user ids to display names through the streaming session.
     UserNames {
         generation: u64,
@@ -1243,6 +1248,11 @@ pub enum Event {
     FriendActivity {
         generation: u64,
         result: Result<Vec<session_reads::FriendActivity>, String>,
+    },
+    ProfileConnections {
+        generation: u64,
+        id: String,
+        rows: Option<Vec<session_reads::ProfileConnection>>,
     },
     /// A user id resolved to a display name and avatar (each `None` when
     /// nothing answers).
@@ -3127,6 +3137,35 @@ impl Worker {
                             success: false,
                         });
                     }
+                }
+                Command::ProfileConnections {
+                    generation,
+                    id,
+                    kind,
+                } => {
+                    let engine = self.engine.clone().filter(|e| {
+                        same_account(&e.session().username(), self.api.account().as_ref())
+                    });
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    tokio::spawn(async move {
+                        let rows = match engine {
+                            Some(engine) => tokio::time::timeout(
+                                Duration::from_secs(10),
+                                session_reads::profile_connections(engine.session(), &id, kind),
+                            )
+                            .await
+                            .ok()
+                            .flatten(),
+                            None => None,
+                        };
+                        let _ = events.send(Event::ProfileConnections {
+                            generation,
+                            id,
+                            rows,
+                        });
+                        waker.wake();
+                    });
                 }
                 Command::UserNames { generation, ids } => self.fetch_user_names(generation, ids),
                 Command::PlayCounts { uri, generation } => self.fetch_play_counts(uri, generation),

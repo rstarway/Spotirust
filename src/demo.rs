@@ -1285,6 +1285,38 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 }
             }
             "profile-preview" => profile_preview(app),
+            "profile-following" => {
+                profile_preview(app);
+                if let Some(profile) = &mut app.profile_page {
+                    let rows = (0..8)
+                        .map(|i| {
+                            let artist = artist(i);
+                            let person = i % 3 == 0;
+                            crate::session_reads::ProfileConnection {
+                                uri: if person {
+                                    format!("spotify:user:demo{i}")
+                                } else {
+                                    artist.uri
+                                },
+                                name: if person {
+                                    format!("Listener {i}")
+                                } else {
+                                    artist.name
+                                },
+                                image_url: artist.images.first().map(|img| img.url.clone()),
+                                followers: (i % 2 == 0).then_some(1234),
+                            }
+                        })
+                        .collect();
+                    profile.following = Some(8);
+                    profile.connections = Some(crate::model::ProfileConnections {
+                        kind: crate::session_reads::ConnectionKind::Following,
+                        generation: 1,
+                        filter: Default::default(),
+                        rows: Loadable::Loaded(rows),
+                    });
+                }
+            }
             "profile-empty" => empty_profile_preview(app),
             "playlist-banner" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1")
@@ -3672,6 +3704,73 @@ mod tests {
                     .all(|(text, _)| text != fans && text != follows)
             );
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_counts_open_connections_and_filter_by_identity() {
+        use crate::session_reads::{ConnectionKind, ProfileConnection};
+        let (ctx, mut app) = accessible_app("profile-connections");
+        app.locale = crate::i18n::Locale::English;
+        profile_preview(&mut app);
+        app.network_reachable = true;
+        app.offline = false;
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                app,
+                events,
+                |app, ui| crate::ui::collection::profile(app, ui, "demo"),
+                egui::vec2(830.0, 1100.0),
+            )
+        };
+        draw(&mut app, vec![]);
+        let painted = draw(&mut app, vec![]);
+        let label = sidebar_text(&painted, "Following 21");
+        let click = |rect: egui::Rect| pointer_click(rect.center(), egui::PointerButton::Primary);
+        draw(&mut app, click(label));
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::ProfileConnections(Some(ConnectionKind::Following))]
+        ));
+        app.profile_page.as_mut().unwrap().connections = Some(crate::model::ProfileConnections {
+            kind: ConnectionKind::Following,
+            generation: 1,
+            filter: Default::default(),
+            rows: Loadable::Loaded(vec![
+                ProfileConnection {
+                    uri: "spotify:artist:a".into(),
+                    name: "Other".into(),
+                    image_url: None,
+                    followers: None,
+                },
+                ProfileConnection {
+                    uri: "spotify:user:zoe".into(),
+                    name: "Zoé".into(),
+                    image_url: None,
+                    followers: Some(0),
+                },
+            ]),
+        });
+        app.profile_page
+            .as_mut()
+            .unwrap()
+            .connections
+            .as_mut()
+            .unwrap()
+            .filter
+            .query = "zoÉ".into();
+        draw(&mut app, vec![]);
+        let painted = draw(&mut app, vec![]);
+        assert!(!painted.iter().any(|(s, _)| s == "Other"));
+        draw(&mut app, click(sidebar_text(&painted, "Zoé")));
+        assert!(matches!(app.actions.as_slice(),[Action::OpenUri(uri)] if uri=="spotify:user:zoe"));
+        draw(&mut app, click(sidebar_text(&painted, "Back")));
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::ProfileConnections(None)]
+        ));
         app.backend.shutdown();
     }
 

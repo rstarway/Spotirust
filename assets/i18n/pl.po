@@ -5475,3 +5475,15 @@ msgstr "Dyrygent"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "Orkiestra"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "Obserwujący"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "Obserwowani"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "Nie udało się wczytać listy."

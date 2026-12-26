@@ -5505,3 +5505,15 @@ msgstr "Chef d’orchestre"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "Orchestre"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "Abonnés"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "Abonnements"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "Impossible de charger cette liste."

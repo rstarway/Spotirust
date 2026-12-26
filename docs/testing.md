@@ -737,6 +737,23 @@ Open your own profile from the avatar menu and from a playlist you own. Repeat w
 - Deny a continuation, then retry. The loaded cards and search must survive. Check the message in English and Russian. Switch accounts while a page is loading and confirm the old reply is ignored.
 - Repeat once before the playback session connects and once after it connects. Record route, counts and outcome only.
 
+### Followers and following
+
+Start with `--demo-show profile-following`. Search for a listener and an artist by name. Open an artist, go back, then use **Back** above the grid to see the profile’s playlists again. Check both the narrow light layout and the wide dark layout.
+
+On a signed-in profile, select a nonzero count. Check that the selected list replaces the playlists and the other count switches lists. The header uses the reported total. The grid filters up to the first 1,000 returned entries. If fewer names are visible than the reported total, the grid shows its coverage. Check that selecting **Back** or using the navigation arrow restores the playlist search. Switch lists before a response arrives and verify the first response cannot replace the new list.
+
+The optional check below reads the signed-in listener’s followers and following via the playback session. It checks that returned destinations are unique profiles or artists. It prints no names or IDs and does not change subscriptions.
+
+```powershell
+$env:SPOTIRUST_LIVE_CONNECTIONS = '1'
+try {
+    cargo test --locked --no-default-features --lib session_reads::live_catalog::live_profile_connections -- --ignored --exact
+} finally {
+    Remove-Item Env:SPOTIRUST_LIVE_CONNECTIONS
+}
+```
+
 ### Signed-in catalog check
 
 The live test uses the installed playback session and a direct HTTP client. Run it only on a machine where that account and a direct connection may be used. It reads public catalog data without starting a player, advertising a device or modifying a library. The regular test suite skips it.

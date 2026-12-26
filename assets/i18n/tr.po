@@ -5429,3 +5429,15 @@ msgstr "Orkestra şefi"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "Orkestra"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "Takipçiler"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "Takip edilenler"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "Liste yüklenemedi."

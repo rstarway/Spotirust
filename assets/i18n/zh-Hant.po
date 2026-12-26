@@ -5245,3 +5245,15 @@ msgstr "指揮"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "管弦樂團"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "粉絲"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "正在追蹤"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "無法載入此清單。"

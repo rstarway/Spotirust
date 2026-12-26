@@ -5235,3 +5235,15 @@ msgstr "指挥"
 #: src/ui/now_playing.rs
 msgid "Orchestra"
 msgstr "管弦乐团"
+
+#: src/ui/collection.rs
+msgid "Followers"
+msgstr "粉丝"
+
+#: src/ui/collection.rs
+msgid "Following"
+msgstr "正在关注"
+
+#: src/app.rs
+msgid "Could not load this list."
+msgstr "无法加载此列表。"

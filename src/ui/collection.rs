@@ -29,6 +29,20 @@ pub(super) enum Avatar {
     Url(String),
 }
 
+pub(super) enum BylineTarget {
+    Page(Page),
+    Connections(crate::session_reads::ConnectionKind),
+}
+
+impl BylineTarget {
+    fn action(&self) -> Action {
+        match self {
+            Self::Page(page) => Action::Open(page.clone()),
+            Self::Connections(kind) => Action::ProfileConnections(Some(*kind)),
+        }
+    }
+}
+
 pub(super) struct Hero<'a> {
     pub images: HeroImages<'a>,
     pub liked: bool,
@@ -36,7 +50,7 @@ pub(super) struct Hero<'a> {
     pub title: &'a str,
     /// Spotify's description, HTML whose links stay clickable.
     pub description: Option<&'a str>,
-    pub byline: Vec<(String, Option<Page>)>,
+    pub byline: Vec<(String, Option<BylineTarget>)>,
     /// A tooltip for the byline entry at an index
     pub byline_tooltip: Option<(usize, String)>,
     /// The owner's picture, drawn before the byline's first entry. A hero
@@ -207,7 +221,7 @@ fn hero_byline(
                     .on_hover_cursor(egui::CursorIcon::PointingHand)
                     .clicked()
             {
-                app.actions.push(Action::Open(page.clone()));
+                app.actions.push(page.action());
             }
             let url = match avatar {
                 Avatar::Placeholder => None,
@@ -232,7 +246,7 @@ fn hero_byline(
                 Some(page) => {
                     let response = theme::link(ui, text, theme::semibold(13.5), palette.text);
                     if response.clicked() {
-                        app.actions.push(Action::Open(page.clone()));
+                        app.actions.push(page.action());
                     }
                     response
                 }
@@ -3589,7 +3603,7 @@ fn playlist_hero<'a>(
     ui: &mut egui::Ui,
     playlist: &'a Playlist,
     images: HeroImages<'a>,
-    byline: Vec<(String, Option<Page>)>,
+    byline: Vec<(String, Option<BylineTarget>)>,
     collaborative: bool,
     wash: Option<super::Wash>,
 ) -> Option<(HeroImages<'a>, &'a str)> {
@@ -3605,7 +3619,7 @@ fn playlist_hero<'a>(
     if let Some((_, target)) = byline.first_mut()
         && let Some(id) = owner
     {
-        *target = Some(Page::User(id.to_owned()));
+        *target = Some(BylineTarget::Page(Page::User(id.to_owned())));
         // A library preview can supply a name before the profile lookup.
         // Leave the cache entry pending until the avatar arrives with the name.
         if !app.user_names.contains_key(id) {
@@ -3739,6 +3753,14 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let title = profile_name(app, id).to_owned();
     let image = profile_image(app, id).map(str::to_owned);
     let profile = app.profile_page.as_ref().filter(|p| p.owner == id);
+    use crate::session_reads::ConnectionKind;
+    let active = profile
+        .and_then(|p| p.connections.as_ref())
+        .map(|view| view.kind);
+    let link = |kind, count| {
+        (count > 0 && active != Some(kind) && app.network_reachable && !app.offline)
+            .then_some(BylineTarget::Connections(kind))
+    };
     let public_total = profile.and_then(|p| p.public_total);
     let mut byline = Vec::new();
     if let Some(total) = public_total {
@@ -3747,7 +3769,10 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         byline.push((text, None));
     }
     if let Some(count) = profile.and_then(|p| p.followers) {
-        byline.push((super::artist::followers_text(app.locale, count), None));
+        byline.push((
+            super::artist::followers_text(app.locale, count),
+            link(ConnectionKind::Followers, count),
+        ));
     }
     if let Some(count) = profile.and_then(|p| p.following) {
         // English has the same two forms here. Other languages inflect the noun.
@@ -3758,7 +3783,7 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
             u32::try_from(count).unwrap_or(u32::MAX),
         )
         .replace("{count}", &util::format_count_for(app.locale, count));
-        byline.push((text, None));
+        byline.push((text, link(ConnectionKind::Following, count)));
     }
     hero(
         app,
@@ -3779,6 +3804,10 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         },
     );
     ui.add_space(12.0);
+    if let Some(kind) = active {
+        profile_connections(app, ui, kind);
+        return;
+    }
     if crate::link::user_id(id) {
         let palette = app.palette;
         ui.push_id(("profile-actions", id), |ui| {
@@ -3808,6 +3837,119 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     public_playlists(app, ui, id, &title, public_total);
     ui.push_id(("profile-stats", id), |ui| {
         super::home::profile_stats(app, ui, id)
+    });
+}
+
+fn profile_connections(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    kind: crate::session_reads::ConnectionKind,
+) {
+    use crate::session_reads::ConnectionKind;
+    let title = match kind {
+        ConnectionKind::Followers => gettext(app.locale, "Followers"),
+        ConnectionKind::Following => gettext(app.locale, "Following"),
+    };
+    let palette = app.palette;
+    ui.horizontal_wrapped(|ui| {
+        if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Back"), false).clicked() {
+            app.actions.push(Action::ProfileConnections(None));
+        }
+        theme::text(ui, title, theme::semibold(22.0), palette.text);
+    });
+    ui.add_space(10.0);
+    let Some(profile) = app.profile_page.as_mut() else {
+        return;
+    };
+    let total = match kind {
+        ConnectionKind::Followers => profile.followers,
+        ConnectionKind::Following => profile.following,
+    };
+    let Some(view) = profile.connections.as_mut() else {
+        return;
+    };
+    let rows = match &view.rows {
+        Loadable::Loaded(rows) if rows.is_empty() => {
+            theme::subtle(ui, &palette, &gettext(app.locale, "Nothing here yet"));
+            return;
+        }
+        Loadable::Loaded(rows) => rows,
+        Loadable::Failed(message) => {
+            let message = message.clone();
+            let retry = (app.network_reachable && !app.offline)
+                .then_some(|| Action::ProfileConnections(Some(kind)));
+            widgets::error_with_retry(ui, app, &message, retry);
+            return;
+        }
+        _ => {
+            widgets::loading_row(ui, &palette, app.locale);
+            return;
+        }
+    };
+    if let Some(total) = total.filter(|&n| n > rows.len() as u64) {
+        let progress = gettext(app.locale, "Showing {loaded} of {total}")
+            .replace(
+                "{loaded}",
+                &util::format_count_for(app.locale, rows.len() as u64),
+            )
+            .replace("{total}", &util::format_count_for(app.locale, total));
+        theme::subtle(ui, &palette, &progress);
+    }
+    ui.add(
+        egui::TextEdit::singleline(&mut view.filter.query)
+            .id_salt(("connections-filter", view.generation))
+            .hint_text(gettext(app.locale, "Search").as_ref())
+            .desired_width(310.0_f32.min((ui.available_width() - 12.0).max(0.0))),
+    );
+    let matches = view
+        .filter
+        .match_names(view.generation, rows.iter().map(|row| row.name.as_str()));
+    let count = matches.as_ref().map_or(rows.len(), |indices| indices.len());
+    ui.add_space(10.0);
+    if count == 0 {
+        theme::subtle(ui, &palette, &gettext(app.locale, "No matches."));
+        return;
+    }
+    let height = widgets::card_row_height(ui);
+    widgets::virtual_wrapped_cards(ui, count, height, |ui, i| {
+        let index = matches.as_ref().map_or(i, |indices| indices[i]);
+        let Some(row) = app
+            .profile_page
+            .as_ref()
+            .and_then(|p| p.connections.as_ref())
+            .and_then(|v| v.rows.get())
+            .and_then(|rows| rows.get(index))
+        else {
+            return;
+        };
+        let kind = if row.uri.starts_with("spotify:artist:") {
+            gettext(app.locale, "Artist")
+        } else {
+            gettext(app.locale, "Profile")
+        };
+        let subtitle = row.followers.map_or_else(
+            || kind.to_string(),
+            |count| {
+                format!(
+                    "{kind} • {}",
+                    super::artist::followers_text(app.locale, count)
+                )
+            },
+        );
+        let mut cover = widgets::CardCover::default().for_item(&row.uri);
+        cover.circular = true;
+        if widgets::card(
+            ui,
+            app,
+            row.image_url.as_deref(),
+            &row.name,
+            &subtitle,
+            cover,
+        )
+        .clicked
+        {
+            app.actions.push(Action::OpenUri(row.uri.clone()));
+        }
     });
 }
 
@@ -4072,10 +4214,15 @@ fn album_hero(
     tracks: &PagedList<crate::api::models::Track>,
     preview: Option<&Album>,
 ) {
-    let mut byline: Vec<(String, Option<Page>)> = album
+    let mut byline: Vec<(String, Option<BylineTarget>)> = album
         .artists
         .iter()
-        .map(|artist| (artist.name.clone(), artist.id.clone().map(Page::Artist)))
+        .map(|artist| {
+            (
+                artist.name.clone(),
+                artist.id.clone().map(Page::Artist).map(BylineTarget::Page),
+            )
+        })
         .collect();
     let mut byline_tooltip = None;
     if let Some(year) = album.year() {
@@ -4241,7 +4388,13 @@ pub(crate) fn liked_page(app: &mut App, ui: &mut egui::Ui, page: Page) {
                     .map(|a| a.name.as_str())
             })
             .unwrap_or(id);
-        (loaded, (name.to_owned(), Some(Page::Artist(id.to_owned()))))
+        (
+            loaded,
+            (
+                name.to_owned(),
+                Some(BylineTarget::Page(Page::Artist(id.to_owned()))),
+            ),
+        )
     } else {
         let user = app
             .user
