@@ -240,6 +240,8 @@ async fn compare() {
                 })
                 .collect::<std::collections::HashSet<_>>();
             let cards = &shelf.rows;
+            let with_owner = cards.iter().filter(|row| row.owner_id.is_some()).count();
+            println!("{section} supplied {with_owner} usable owner links");
             assert!(cards.len() <= MAX_ARTIST_PLAYLISTS);
             if let Some(total) = shelf.total {
                 assert!(total as usize >= cards.len());

@@ -10565,6 +10565,15 @@ impl App {
                                     == Some(id.as_str())
                                 && let Some(owner) = playlist.owner.profile_id()
                             {
+                                // The artist overview often has a curator name but no URI.
+                                // Retain only the resolved ID for as long as this card lives.
+                                if let Page::Artist(artist) = self.page()
+                                    && let Some(read) = self
+                                        .artist_metadata_reads
+                                        .get_mut(&format!("spotify:artist:{artist}"))
+                                {
+                                    read.profile.remember_playlist_owner(&playlist.uri, &owner);
+                                }
                                 self.open(Page::User(owner.into_owned()));
                             } else {
                                 self.toast_error(gettext(self.locale, "Could not load this list."));
@@ -34585,6 +34594,54 @@ pub(crate) mod tests {
         assert_eq!(profile.playlists.items.len(), 1);
         assert_eq!(profile.playlists.items[0].id, "c");
         assert!(profile.playlists.error.is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn resolved_profile_owner_stays_only_with_matching_artist_cards() {
+        use crate::session_reads::{ArtistPlaylist, PageMetadata};
+        let mut app = connected_listener();
+        app.offline = false;
+        app.network_reachable = true;
+        let uri = "spotify:artist:sample";
+        app.open(Page::Artist("sample".into()));
+        let mut data = PageMetadata::default();
+        let card = |id| ArtistPlaylist {
+            uri: format!("spotify:playlist:{id}"),
+            name: "Mix".into(),
+            subtitle: "Creator".into(),
+            owner_id: None,
+            cover: None,
+        };
+        data.artist_profile.featured.rows = [card("other"), card("mix")].into();
+        data.artist_profile.curated.rows = [card("mix")].into();
+        app.demo_artist_metadata(uri.into(), data);
+        app.apply(
+            Action::OpenPlaylistOwner("mix".into()),
+            &egui::Context::default(),
+        );
+        let (id, generation) = app.pending_playlist_owner.clone().unwrap();
+        app.handle_api(ApiResponse::Playlist {
+            id: id.clone(),
+            generation,
+            result: Ok(Playlist {
+                id,
+                uri: "spotify:playlist:mix".into(),
+                owner: crate::api::models::Owner {
+                    uri: Some("spotify:user:zo%C3%A9".into()),
+                    ..Default::default()
+                },
+                ..Default::default()
+            }),
+        });
+        let artist = app.artist_profile(uri).unwrap();
+        assert_eq!(app.page(), &Page::User("zoé".into()));
+        assert!(artist.featured.rows[0].owner_id.is_none());
+        assert_eq!(artist.featured.rows[1].owner_id.as_deref(), Some("zoé"));
+        assert_eq!(artist.curated.rows[0].owner_id.as_deref(), Some("zoé"));
+        assert!(app.playlist_pages.is_empty());
+        app.reset_data();
+        assert!(app.artist_profile(uri).is_none());
         app.backend.shutdown();
     }
 

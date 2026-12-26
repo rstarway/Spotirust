@@ -425,11 +425,7 @@ fn artist_playlist_sections(
                     &card.response,
                     ("artist-playlist-menu", key, &row.uri),
                     |ui| {
-                        let actions = if let Some(full) = app.known_playlist(id) {
-                            widgets::profile_card_actions(ui, app, full)
-                        } else {
-                            widgets::context_menu_actions(ui, app, &row.uri, &row.name, None)
-                        };
+                        let actions = widgets::artist_playlist_actions(ui, app, id, row);
                         app.actions.extend(actions);
                     },
                 );

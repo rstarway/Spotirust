@@ -1584,7 +1584,7 @@ pub(super) fn context_menu_actions(
     name: &str,
     owned_playlist: Option<&Playlist>,
 ) -> Vec<Action> {
-    card_actions(ui, app, uri, name, owned_playlist, true)
+    card_actions(ui, app, uri, name, owned_playlist, true, None)
 }
 
 pub(super) fn profile_card_actions(
@@ -1608,7 +1608,38 @@ pub(super) fn profile_card_actions(
                 .unwrap_or(playlist)
         });
     let can_edit = owned.is_some_and(|p| p.description.is_some() && p.public.is_some());
-    card_actions(ui, app, &playlist.uri, &playlist.name, owned, can_edit)
+    card_actions(
+        ui,
+        app,
+        &playlist.uri,
+        &playlist.name,
+        owned,
+        can_edit,
+        None,
+    )
+}
+
+pub(super) fn artist_playlist_actions(
+    ui: &mut MenuUi<'_>,
+    app: &App,
+    id: &str,
+    card: &crate::session_reads::ArtistPlaylist,
+) -> Vec<Action> {
+    if let Some(full) = app.known_playlist(id)
+        && full.owner.profile_id().is_some()
+    {
+        return profile_card_actions(ui, app, full);
+    }
+    // A curator URI is enough for navigation, never for edit or delete permissions.
+    card_actions(
+        ui,
+        app,
+        &card.uri,
+        &card.name,
+        None,
+        false,
+        card.owner_id.as_deref(),
+    )
 }
 
 fn card_actions(
@@ -1618,6 +1649,7 @@ fn card_actions(
     name: &str,
     owned_playlist: Option<&Playlist>,
     can_edit: bool,
+    owner_hint: Option<&str>,
 ) -> Vec<Action> {
     let mut actions = Vec::new();
     let palette = app.palette;
@@ -1713,7 +1745,8 @@ fn card_actions(
                     .flat_map(|profile| &profile.playlists.items),
             )
             .filter(|playlist| playlist.id == id && playlist.uri == uri)
-            .find_map(|playlist| playlist.owner.profile_id());
+            .find_map(|playlist| playlist.owner.profile_id())
+            .or_else(|| owner_hint.map(std::borrow::Cow::Borrowed));
         let target = match owner {
             Some(owner) if matches!(app.page(), Page::User(current) if current == owner.as_ref()) => {
                 None

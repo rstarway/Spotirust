@@ -977,6 +977,7 @@ fn artist_overview_fixture(app: &mut App, with_playlists: bool) {
                 .map(|i| {
                     let p = playlist(i);
                     crate::session_reads::ArtistPlaylist {
+                        owner_id: (i == 2).then(|| "curator".into()),
                         subtitle: p.owner_name().to_owned(),
                         cover: p.images.first().map(|img| img.url.clone()),
                         name: p.name,
@@ -5193,45 +5194,60 @@ mod tests {
     }
 
     #[test]
-    fn artist_playlist_menu_resolves_unknown_profile_only_on_click() {
-        let (ctx, mut app) = accessible_app("artist-playlists");
-        app.locale = crate::i18n::Locale::English;
-        artist_overview_fixture(&mut app, true);
-        app.offline = false;
-        app.network_reachable = true;
-        app.library.playlists = Loadable::Loaded(Vec::new());
-        app.home.made_for_you = Loadable::Loaded(Vec::new());
-        app.home.top_mixes = Loadable::Loaded(Vec::new());
-        app.search.results = Loadable::Loaded(Arc::new(SearchResults::default()));
-        app.playlist_pages.clear();
-        let view =
-            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
-        let draw = |app: &mut App, events| {
-            view_frame_sized(&ctx, app, events, view, egui::vec2(1250., 6000.))
-        };
-        draw(&mut app, vec![]);
-        let labels = draw(&mut app, vec![]);
-        let card = sidebar_text(&labels, "Late night focus").center();
-        app.actions.clear();
-        draw(
-            &mut app,
-            pointer_click(card, egui::PointerButton::Secondary),
-        );
-        let menu = draw(&mut app, vec![]);
-        assert!(
-            !app.actions
-                .iter()
-                .any(|a| matches!(a, Action::OpenPlaylistOwner(_)))
-        );
-        let item = sidebar_text(&menu, "View owner’s profile").center();
-        draw(&mut app, pointer_click(item, egui::PointerButton::Primary));
-        assert!(
-            app.actions
-                .iter()
-                .any(|a| matches!(a,Action::OpenPlaylistOwner(id) if id=="pl1"))
-        );
-        assert!(played_contexts(&app).is_empty());
-        app.backend.shutdown();
+    fn artist_playlist_menu_uses_a_supplied_owner_or_resolves_on_click() {
+        for (title, known) in [("Late night focus", false), ("Sunday morning", true)] {
+            let (ctx, mut app) = accessible_app("artist-playlists");
+            app.locale = crate::i18n::Locale::English;
+            artist_overview_fixture(&mut app, true);
+            app.offline = false;
+            app.network_reachable = !known;
+            app.library.playlists = Loadable::Loaded(Vec::new());
+            app.home.made_for_you = Loadable::Loaded(Vec::new());
+            app.home.top_mixes = Loadable::Loaded(Vec::new());
+            app.search.results = Loadable::Loaded(Arc::new(SearchResults::default()));
+            app.playlist_pages.clear();
+            let view =
+                |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+            let draw = |app: &mut App, events| {
+                view_frame_sized(&ctx, app, events, view, egui::vec2(1250., 6000.))
+            };
+            draw(&mut app, vec![]);
+            let labels = draw(&mut app, vec![]);
+            let card = sidebar_text(&labels, title).center();
+            app.actions.clear();
+            draw(
+                &mut app,
+                pointer_click(card, egui::PointerButton::Secondary),
+            );
+            let menu = draw(&mut app, vec![]);
+            assert!(
+                !app.actions
+                    .iter()
+                    .any(|a| matches!(a, Action::OpenPlaylistOwner(_)))
+            );
+            let item = sidebar_text(&menu, "View owner’s profile").center();
+            draw(&mut app, pointer_click(item, egui::PointerButton::Primary));
+            if known {
+                assert!(
+                    app.actions
+                        .iter()
+                        .any(|a| matches!(a, Action::Open(Page::User(id)) if id == "curator"))
+                );
+                assert!(
+                    !app.actions
+                        .iter()
+                        .any(|a| matches!(a, Action::OpenPlaylistOwner(_)))
+                );
+            } else {
+                assert!(
+                    app.actions
+                        .iter()
+                        .any(|a| matches!(a,Action::OpenPlaylistOwner(id) if id=="pl1"))
+                );
+            }
+            assert!(played_contexts(&app).is_empty());
+            app.backend.shutdown();
+        }
     }
 
     #[test]

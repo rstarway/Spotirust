@@ -605,6 +605,16 @@ pub struct ArtistProfile {
     pub ranked_releases: std::sync::Arc<[Album]>,
 }
 
+impl ArtistProfile {
+    pub(crate) fn remember_playlist_owner(&mut self, uri: &str, owner: &str) {
+        for shelf in [&mut self.featured, &mut self.curated, &mut self.discovered] {
+            if let Some(index) = shelf.rows.iter().position(|row| row.uri == uri) {
+                std::sync::Arc::make_mut(&mut shelf.rows)[index].owner_id = Some(owner.to_owned());
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Concert {
     pub id: String,
@@ -820,6 +830,9 @@ fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]
 #[derive(Clone, Debug)]
 pub struct ArtistPlaylist {
     pub uri: String,
+    /// Only a validated Spotify user URI identifies the curator. A display name
+    /// or description is not sufficient to open a profile.
+    pub owner_id: Option<String>,
     pub name: String,
     pub subtitle: String,
     pub cover: Option<String>,
@@ -857,7 +870,12 @@ fn artist_playlists(section: &serde_json::Value) -> ArtistPlaylistShelf {
             if !seen.insert(uri) {
                 return None;
             }
-            let subtitle = artist_label(&item["ownerV2"]["data"]["name"], 256)
+            let owner = &item["ownerV2"]["data"];
+            let owner_id = owner["uri"]
+                .as_str()
+                .and_then(crate::link::profile_id)
+                .map(|id| id.into_owned());
+            let subtitle = artist_label(&owner["name"], 256)
                 .or_else(|| artist_label(&item["description"], 1024))
                 .unwrap_or_default();
             let cover = item["images"]["items"].as_array().and_then(|images| {
@@ -868,6 +886,7 @@ fn artist_playlists(section: &serde_json::Value) -> ArtistPlaylistShelf {
             });
             Some(ArtistPlaylist {
                 uri: uri.into(),
+                owner_id,
                 name,
                 subtitle,
                 cover,
@@ -3110,7 +3129,7 @@ mod tests {
     fn artist_playlist_sections_keep_valid_cards_in_order_and_skip_unavailable_rows() {
         let valid = serde_json::json!({"data":{
             "__typename":"Playlist", "name":" My <b>mix</b> ", "uri":"spotify:playlist:a1",
-            "ownerV2":{"data":{"name":"Curator"}},
+            "ownerV2":{"data":{"name":"Curator","uri":"spotify:user:zo%C3%A9"}},
             "images":{"items":[{"sources":[{"url":"https://other.invalid/image"}]},
                 {"sources":[{"url":"https://i.scdn.co/image/test","width":320}]}]}
         }});
@@ -3139,6 +3158,8 @@ mod tests {
         assert_eq!(info.featured.total, Some(100));
         assert_eq!(info.curated.total, None);
         assert_eq!(info.featured.rows[0].name, "My mix");
+        assert_eq!(info.featured.rows[0].owner_id.as_deref(), Some("zoé"));
+        assert!(info.featured.rows[1].owner_id.is_none());
         assert_eq!(info.featured.rows[0].subtitle, "Curator");
         assert_eq!(
             info.featured.rows[0].cover.as_deref(),
@@ -3147,6 +3168,23 @@ mod tests {
         assert_eq!(info.featured.rows[1].uri, "spotify:playlist:b2");
         assert_eq!(info.curated.rows.len(), 1);
         assert_eq!(info.curated.rows[0].subtitle, "A second mix");
+    }
+
+    #[test]
+    fn artist_playlist_owner_links_require_a_valid_user_uri() {
+        for uri in [
+            "spotify:artist:curator",
+            "spotify:user:%2F",
+            "spotify:user:",
+            "curator",
+        ] {
+            let shelf = super::artist_playlists(&serde_json::json!({"items":[{"data":{
+                "__typename":"Playlist", "name":"Mix", "uri":"spotify:playlist:one",
+                "ownerV2":{"data":{"name":"Curator","uri":uri}}
+            }}]}));
+            assert_eq!(shelf.rows[0].subtitle, "Curator");
+            assert!(shelf.rows[0].owner_id.is_none());
+        }
     }
 
     #[test]
