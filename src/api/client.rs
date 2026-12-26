@@ -1136,24 +1136,19 @@ impl ApiClient {
             return Err(ApiError::Decode("Invalid profile ID".into()));
         }
         let account = account.ok_or(ApiError::NotSignedIn)?;
-        let mut page: Page<Playlist> = if account.as_str() == id {
-            self.my_playlists(offset, 50).await?
+        let path = if account.as_str() == id {
+            "/me/playlists".to_owned()
         } else if self.source == ApiSource::Shared {
-            self.get(
-                &format!("/users/{}/playlists", crate::link::encoded_user_id(id)),
-                &[("limit", "50".to_string()), ("offset", offset.to_string())],
-            )
-            .await?
+            format!("/users/{}/playlists", crate::link::encoded_user_id(id))
         } else {
             return Err(ApiError::ProfileUnavailable);
         };
-        if page.offset != offset {
-            return Err(ApiError::Decode(
-                "Unexpected profile playlist offset".into(),
-            ));
-        }
-        retain_public_playlists(&mut page, id);
-        Ok(page)
+        self.get::<ProfileCatalog>(
+            &path,
+            &[("limit", "50".to_string()), ("offset", offset.to_string())],
+        )
+        .await?
+        .into_page(id, offset)
     }
 
     pub async fn my_playlists(&self, offset: u32, limit: u32) -> Result<Page<Playlist>> {
@@ -1592,6 +1587,52 @@ impl ApiClient {
     }
 }
 
+// Only a complete response may replace a previously visible profile. Generic
+// catalog pages default missing items and totals to empty, which would erase it.
+#[derive(serde::Deserialize)]
+struct ProfileCatalog {
+    items: Option<Vec<Option<Playlist>>>,
+    total: Option<u32>,
+    #[serde(default)]
+    offset: u32,
+    #[serde(default)]
+    limit: u32,
+    next: Option<String>,
+}
+
+impl ProfileCatalog {
+    fn into_page(self, id: &str, offset: u32) -> Result<Page<Playlist>> {
+        if self.offset != offset {
+            return Err(ApiError::Decode(
+                "Unexpected profile playlist offset".into(),
+            ));
+        }
+        let items = self.items.ok_or(ApiError::ProfileUnavailable)?;
+        let count = items.len() as u32;
+        // Check the raw response before discarding private and followed rows.
+        // An empty final page is valid after the library has shrunk.
+        if items.is_empty() {
+            if self.next.is_some() || self.total.is_none_or(|total| total > offset) {
+                return Err(ApiError::ProfileUnavailable);
+            }
+        } else if self.next.is_none() && items.iter().all(Option::is_none) {
+            return Err(ApiError::ProfileUnavailable);
+        }
+        let mut page = Page {
+            items: items.into_iter().flatten().collect(),
+            total: self.total.unwrap_or_default(),
+            offset,
+            limit: self.limit.max(count),
+            next: self.next,
+        };
+        if page.next.is_some() && page.next_offset().is_none() {
+            return Err(ApiError::ProfileUnavailable);
+        }
+        retain_public_playlists(&mut page, id);
+        Ok(page)
+    }
+}
+
 // This endpoint can also include followed and private playlists. Unlike
 // the dedicated public shelf, a missing visibility flag is ambiguous here.
 fn retain_public_playlists(page: &mut Page<Playlist>, id: &str) {
@@ -1647,6 +1688,39 @@ mod tests {
         assert_eq!(page.items[0].id, "visible");
         assert_eq!(page.items[0].uri, "spotify:playlist:visible");
         assert_eq!(page.next_offset(), Some(56));
+    }
+
+    #[test]
+    fn incomplete_profile_catalog_cannot_clear_a_previous_shelf() {
+        let read = |body, offset| {
+            serde_json::from_value::<ProfileCatalog>(body)
+                .map_err(|_| ApiError::ProfileUnavailable)?
+                .into_page("alice", offset)
+        };
+        for body in [
+            json!({}),
+            json!({"total":0}),
+            json!({"items":[]}),
+            json!({"items":[],"total":12}),
+            json!({"items":[],"total":0,"limit":50,"next":"more"}),
+            json!({"items":[null],"total":1}),
+        ] {
+            assert!(read(body, 0).is_err());
+        }
+        for offset in [0, 50] {
+            let empty = read(json!({"items":[],"total":0,"offset":offset}), offset).unwrap();
+            assert!(empty.items.is_empty() && empty.next_offset().is_none());
+        }
+        let hidden = read(
+            json!({"items":[null,
+            {"name":"Private","id":"a","owner":{"id":"alice"},"public":false},
+            {"name":"Followed","id":"b","owner":{"id":"bob"},"public":true}
+        ],"total":5,"next":"more"}),
+            0,
+        )
+        .unwrap();
+        assert!(hidden.items.is_empty());
+        assert_eq!(hidden.next_offset(), Some(3));
     }
 
     #[tokio::test]
