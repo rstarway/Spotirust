@@ -499,6 +499,14 @@ msgstr "Afgespeelde nummers verschijnen hier."
 msgid "Load more"
 msgstr "Meer laden"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Profielen"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Zoek in geladen profielen en makers van playlists of plak een profiellink."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Profiel"

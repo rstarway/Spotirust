@@ -502,6 +502,14 @@ msgstr ""
 msgid "Load more"
 msgstr ""
 
+#: src/model.rs
+msgid "Profiles"
+msgstr ""
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr ""
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr ""

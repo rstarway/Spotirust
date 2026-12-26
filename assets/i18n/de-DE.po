@@ -499,6 +499,14 @@ msgstr "Hier erscheinen gespielte Songs."
 msgid "Load more"
 msgstr "Weitere laden"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Profile"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Suche in geladenen Profilen und unter Playlist-Erstellern oder füge einen Profillink ein."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Profil"

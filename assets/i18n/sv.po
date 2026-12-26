@@ -499,6 +499,14 @@ msgstr "Spelade låtar visas här."
 msgid "Load more"
 msgstr "Läs in fler"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Profiler"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Sök bland inlästa profiler och spellisteskapare eller klistra in en profillänk."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Profil"

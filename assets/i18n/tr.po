@@ -499,6 +499,14 @@ msgstr "Çalınan şarkılar burada görünür."
 msgid "Load more"
 msgstr "Daha fazla yükle"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Profiller"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Yüklenen profillerde ve çalma listesi oluşturanlar arasında ara veya bir profil bağlantısı yapıştır."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Profil"

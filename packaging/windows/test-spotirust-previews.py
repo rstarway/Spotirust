@@ -20,6 +20,7 @@ SERVER = Path(__file__).with_name("qa_mcp.py").resolve()
 # screen, language, size, light theme, zoom
 CASES = (
     ("profile", "en", "1280x800", False, 100),
+    ("profile-search", "ru", "1280x800", False, 100),
     ("profile-empty", "ru", "1024x700", True, 100),
     ("profile-following", "ru", "1280x800", False, 100),
     ("profile-following", "en", "3840x2160", True, 200),

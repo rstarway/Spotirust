@@ -495,6 +495,14 @@ msgstr "재생한 곡이 여기에 표시됩니다."
 msgid "Load more"
 msgstr "더 불러오기"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "프로필"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "불러온 프로필과 플레이리스트 만든 사람을 검색하거나 프로필 링크를 붙여넣으세요."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "프로필"

@@ -503,6 +503,16 @@ pub struct Owner {
     pub uri: Option<String>,
 }
 
+impl Owner {
+    pub(crate) fn profile_id(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.id
+            .as_deref()
+            .filter(|id| crate::link::user_id(id))
+            .map(std::borrow::Cow::Borrowed)
+            .or_else(|| crate::link::profile_id(self.uri.as_deref()?))
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct TrackCount {
     #[serde(default)]

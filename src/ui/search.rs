@@ -72,6 +72,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     ui.add_space(12.0);
     let pending = app.search.catalogue_pending || app.search.playlists_pending;
+    if app.search.filter == SearchFilter::Profiles {
+        let matches = profile_matches(app);
+        profile_grid(app, ui, &matches, pending);
+        return;
+    }
     if pending {
         widgets::loading_row(ui, &palette, app.locale);
     }
@@ -99,6 +104,13 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         if pending || app.search.error.is_some() {
             return;
         }
+        if app.search.filter == SearchFilter::All {
+            let matches = profile_matches(app);
+            if !matches.is_empty() {
+                profile_grid(app, ui, &matches, false);
+                return;
+            }
+        }
         widgets::empty_state(
             ui,
             &palette,
@@ -112,6 +124,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
     match app.search.filter {
         SearchFilter::All => all(app, ui, &results),
+        SearchFilter::Profiles => return,
         SearchFilter::Songs => songs(app, ui, &results, usize::MAX),
         SearchFilter::Artists => artists_grid(app, ui, &results),
         SearchFilter::Albums => albums_grid(app, ui, &results),
@@ -129,9 +142,184 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     }
 }
 
+/// Find people in data already visible to this account. Spotify's catalog
+/// search does not return a user page. Never turn arbitrary text into a URI.
+fn profile_matches(app: &mut App) -> Arc<[crate::model::ProfileMatch]> {
+    use crate::model::ProfileMatch;
+    use std::hash::{Hash, Hasher};
+
+    let query = app.search.committed.trim();
+    if query.is_empty() {
+        return Arc::from([]);
+    }
+    let playlists = app.library.playlists.get().into_iter().flatten().chain(
+        app.search
+            .results
+            .get()
+            .and_then(|r| r.playlists.as_ref())
+            .into_iter()
+            .flat_map(|p| &p.items),
+    );
+    let friends = app.friends.get().into_iter().flatten();
+    let connections = app
+        .profile_page
+        .as_ref()
+        .and_then(|p| p.connections.as_ref())
+        .and_then(|v| Some((v.generation, v.rows.get()?)));
+    // A library reload can replace owners without changing the playlist count.
+    // Hash only identity fields. Case folding and sorting run on changes.
+    let mut stamp = std::collections::hash_map::DefaultHasher::new();
+    query.hash(&mut stamp);
+    app.user_names_revision.hash(&mut stamp);
+    app.user
+        .as_ref()
+        .map(|u| (&u.id, u.name()))
+        .hash(&mut stamp);
+    connections
+        .map(|(generation, _)| generation)
+        .hash(&mut stamp);
+    for p in playlists.clone() {
+        (&p.owner.id, &p.owner.uri, &p.owner.display_name).hash(&mut stamp);
+    }
+    for f in friends.clone() {
+        (&f.user_uri, &f.user_name, &f.image_url).hash(&mut stamp);
+    }
+    let stamp = stamp.finish();
+    if let Some((version, matches)) = &app.search.profiles
+        && stamp == *version
+    {
+        return Arc::clone(matches);
+    }
+
+    let needle = query.to_lowercase();
+    let mut found = std::collections::HashMap::new();
+    let mut consider = |id: &str, name: &str, image: Option<&String>| {
+        if !crate::link::user_id(id) {
+            return;
+        }
+        let name = name.trim();
+        let name = if name.is_empty() { id } else { name };
+        let folded = name.to_lowercase();
+        let rank = if folded == needle || id.to_lowercase() == needle {
+            0
+        } else if folded.starts_with(&needle) {
+            1
+        } else if folded.contains(&needle) {
+            2
+        } else {
+            return;
+        };
+        let entry = found.entry(id.to_owned()).or_insert_with(|| {
+            (
+                rank,
+                folded,
+                ProfileMatch {
+                    show_id: false,
+                    id: id.to_owned(),
+                    name: name.to_owned(),
+                    image: None,
+                },
+            )
+        });
+        if entry.2.image.is_none() {
+            entry.2.image = image.cloned();
+        }
+    };
+    if let Some(user) = &app.user {
+        consider(&user.id, user.name(), None);
+    }
+    for (id, name) in &app.user_names {
+        if let Some(name) = name {
+            consider(id, name, None);
+        }
+    }
+    for f in friends {
+        if let Some(id) = crate::link::profile_id(&f.user_uri) {
+            consider(&id, &f.user_name, f.image_url.as_ref());
+        }
+    }
+    if let Some((_, rows)) = connections {
+        for row in rows {
+            if let Some(id) = crate::link::profile_id(&row.uri) {
+                consider(&id, &row.name, row.image_url.as_ref());
+            }
+        }
+    }
+    for p in playlists {
+        if let Some(id) = p.owner.profile_id() {
+            consider(&id, p.owner.display_name.as_deref().unwrap_or(&id), None);
+        }
+    }
+    let mut rows: Vec<_> = found.into_values().collect();
+    rows.sort_unstable_by(|a, b| (&a.1, &a.2.id).cmp(&(&b.1, &b.2.id)));
+    // Two listeners can share a name. Flag both before promoting exact
+    // matches, which can separate them when the query matches one ID.
+    for i in 1..rows.len() {
+        if rows[i - 1].1 == rows[i].1 {
+            rows[i - 1].2.show_id = true;
+            rows[i].2.show_id = true;
+        }
+    }
+    rows.sort_by_key(|row| row.0);
+    let matches: Arc<[_]> = rows.into_iter().map(|(_, _, row)| row).collect();
+    app.search.profiles = Some((stamp, Arc::clone(&matches)));
+    matches
+}
+
+fn profile_grid(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    rows: &[crate::model::ProfileMatch],
+    pending: bool,
+) {
+    let palette = app.palette;
+    theme::subtle(
+        ui,
+        &palette,
+        &gettext(
+            app.locale,
+            "Search loaded profiles and playlist owners, or paste a profile link.",
+        ),
+    );
+    ui.add_space(10.0);
+    if rows.is_empty() {
+        if pending {
+            widgets::loading_row(ui, &palette, app.locale);
+        } else {
+            theme::subtle(ui, &palette, &gettext(app.locale, "No matches."));
+        }
+        return;
+    }
+    let height = widgets::card_row_height(ui);
+    widgets::virtual_wrapped_cards(ui, rows.len(), height, |ui, i| {
+        let row = &rows[i];
+        let image = super::collection::profile_image(app, &row.id).or(row.image.as_deref());
+        let profile = gettext(app.locale, "Profile");
+        let mut cover = widgets::CardCover::default().for_item(("profile", &row.id));
+        cover.circular = true;
+        if widgets::card(
+            ui,
+            app,
+            image,
+            &row.name,
+            if row.show_id && row.name != row.id {
+                &row.id
+            } else {
+                &profile
+            },
+            cover,
+        )
+        .clicked
+        {
+            app.actions.push(Action::Open(Page::User(row.id.clone())));
+        }
+    });
+}
+
 fn has_results(results: &SearchResults, filter: SearchFilter) -> bool {
     match filter {
         SearchFilter::All => !results.is_empty(),
+        SearchFilter::Profiles => false,
         SearchFilter::Songs => results.tracks.as_ref().is_some_and(|p| !p.items.is_empty()),
         SearchFilter::Artists => results
             .artists

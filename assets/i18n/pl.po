@@ -504,6 +504,14 @@ msgstr "Tutaj pojawią się odtworzone utwory."
 msgid "Load more"
 msgstr "Wczytaj więcej"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Profile"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Szukaj wśród wczytanych profili i twórców playlist lub wklej link do profilu."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Profil"

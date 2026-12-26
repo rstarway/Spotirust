@@ -504,6 +504,14 @@ msgstr "Тут з’являться прослухані пісні."
 msgid "Load more"
 msgstr "Завантажити ще"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Профілі"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Шукай серед завантажених профілів і авторів плейлістів або встав посилання на профіль."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Профіль"

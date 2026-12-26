@@ -499,6 +499,14 @@ msgstr "As músicas reproduzidas aparecem aqui."
 msgid "Load more"
 msgstr "Carregar mais"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Perfis"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Pesquisa nos perfis carregados e entre criadores de playlists ou cola uma ligação para um perfil."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Perfil"

@@ -9170,6 +9170,7 @@ impl App {
         }
         self.search.serial += 1;
         self.search.committed = query.clone();
+        self.search.profiles = None;
         self.search.committed_run = None;
         self.search.error = None;
         self.search.failed_pages.clear();
@@ -12384,6 +12385,7 @@ impl App {
         // The profile can hold thousands of cards plus its connection list.
         // On restore only the profile still on screen needs its search state.
         if compact {
+            self.search.profiles = None;
             self.profile_return = None;
         }
         if compact
@@ -34020,6 +34022,29 @@ pub(crate) mod tests {
             app.profile_page.as_ref().unwrap().generation,
             other_generation
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_search_drops_results_on_tray_and_account_reset() {
+        let mut app = connected_listener();
+        for tray in [true, false] {
+            app.search.profiles = Some((
+                1,
+                std::sync::Arc::from([ProfileMatch {
+                    show_id: false,
+                    id: "alice".into(),
+                    name: "Alice".into(),
+                    image: None,
+                }]),
+            ));
+            if tray {
+                app.window_gone();
+            } else {
+                app.reset_data();
+            }
+            assert!(app.search.profiles.is_none());
+        }
         app.backend.shutdown();
     }
 

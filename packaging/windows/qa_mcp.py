@@ -25,7 +25,7 @@ Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "arti
                  "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
                  "albums", "artists", "podcasts", "episodes", "profile-empty",
                  "artist-about", "artist-audience", "long-now-playing", "long-now-playing-wide",
-                 "profile-following", "now-credits", "now-credits-local", "now-credits-narrow",
+                 "profile-following", "profile-search", "now-credits", "now-credits-local", "now-credits-narrow",
                  "artist-upcoming", "artist-limited", "artist-error"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "playlist": "playlist:pl1", "playlist-banner": "playlist:pl1",
@@ -36,13 +36,13 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "liked-by-artist": "liked-artist:art0", "profile": "user:demo",
          "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0",
          "long-now-playing": "home", "long-now-playing-wide": "home",
-         "profile-following": "user:demo", "now-credits": "home",
+         "profile-search": "search", "profile-following": "user:demo", "now-credits": "home",
          "now-credits-local": "home", "now-credits-narrow": "home",
          "artist-upcoming": "artist:art0", "artist-limited": "artist:art0",
          "artist-error": "artist:art0"}
 SURFACES = {"login": "signed-out", "profile": "profile-preview"}
 for preset in ("playing-next", "personalized-home", "artist-banner", "playlist-banner",
-               "profile-empty", "profile-following", "artist-about", "artist-audience",
+               "profile-empty", "profile-following", "profile-search", "artist-about", "artist-audience",
                "artist-upcoming", "artist-limited", "artist-error", "long-now-playing",
                "long-now-playing-wide", "now-credits", "now-credits-local", "now-credits-narrow"):
     SURFACES[preset] = preset

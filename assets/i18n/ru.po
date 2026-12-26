@@ -525,6 +525,14 @@ msgstr "Здесь появятся прослушанные треки."
 msgid "Load more"
 msgstr "Загрузить ещё"
 
+#: src/model.rs
+msgid "Profiles"
+msgstr "Профили"
+
+#: src/ui/search.rs
+msgid "Search loaded profiles and playlist owners, or paste a profile link."
+msgstr "Поиск по загруженным профилям и авторам плейлистов. Можно вставить ссылку на профиль."
+
 #: src/ui/collection.rs src/ui/topbar.rs
 msgid "Profile"
 msgstr "Профиль"

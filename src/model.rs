@@ -865,15 +865,17 @@ pub enum SearchFilter {
     Playlists,
     Podcasts,
     Episodes,
+    Profiles,
 }
 
 impl SearchFilter {
-    pub const ALL: [SearchFilter; 7] = [
+    pub const ALL: [SearchFilter; 8] = [
         Self::All,
         Self::Songs,
         Self::Artists,
         Self::Albums,
         Self::Playlists,
+        Self::Profiles,
         Self::Podcasts,
         Self::Episodes,
     ];
@@ -888,6 +890,7 @@ impl SearchFilter {
             Self::Playlists => gettext(locale, "Playlists"),
             Self::Podcasts => gettext(locale, "Podcasts"),
             Self::Episodes => gettext(locale, "Episodes"),
+            Self::Profiles => gettext(locale, "Profiles"),
         }
     }
 
@@ -895,7 +898,7 @@ impl SearchFilter {
     /// names it. All shows a few of each, and loads no more.
     pub fn kind(self) -> Option<&'static str> {
         match self {
-            Self::All => None,
+            Self::All | Self::Profiles => None,
             Self::Songs => Some("track"),
             Self::Artists => Some("artist"),
             Self::Albums => Some("album"),
@@ -906,8 +909,16 @@ impl SearchFilter {
     }
 }
 
+pub(crate) struct ProfileMatch {
+    pub show_id: bool,
+    pub id: String,
+    pub name: String,
+    pub image: Option<String>,
+}
+
 #[derive(Default)]
 pub struct SearchState {
+    pub(crate) profiles: Option<(u64, Arc<[ProfileMatch]>)>,
     pub query: String,
     pub committed: String,
     pub serial: u64,

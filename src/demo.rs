@@ -1284,6 +1284,31 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     app.receive_recommendations(Err(error));
                 }
             }
+            "profile-search" => {
+                app.search.filter = SearchFilter::Profiles;
+                app.search.query = "Ana".into();
+                app.search.committed = app.search.query.clone();
+                app.search.results =
+                    Loadable::Loaded(std::sync::Arc::new(SearchResults::default()));
+                app.friends = Loadable::Loaded(demo_friends());
+                for (i, (id, name)) in [
+                    ("ana", "Ana"),
+                    ("ana-02", "Ana"),
+                    ("anabel", "Anabel"),
+                    ("dana", "Dana"),
+                    ("lana", "Lana"),
+                    ("ana-lu", "Ana Lu"),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    app.set_user_name(id.into(), Some(name.into()));
+                    app.set_user_image(
+                        id.into(),
+                        image(i as u32 + 42).first().map(|img| img.url.clone()),
+                    );
+                }
+            }
             "profile-preview" => profile_preview(app),
             "profile-following" => {
                 profile_preview(app);
@@ -3771,6 +3796,118 @@ mod tests {
             app.actions.as_slice(),
             [Action::ProfileConnections(None)]
         ));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_search_keeps_distinct_owners_and_opens_only_the_clicked_user() {
+        let (ctx, mut app) = accessible_app("profile-search");
+        app.locale = crate::i18n::Locale::English;
+        app.search.committed = "zoÉ".into();
+        app.search.query = app.search.committed.clone();
+        app.search.results = Loadable::Failed("offline".into());
+        app.set_user_name("one".into(), Some("Zoé".into()));
+        let by = |uri: &str, name: &str| Playlist {
+            owner: Owner {
+                uri: Some(uri.into()),
+                display_name: Some(name.into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        app.library.playlists = Loadable::Loaded(vec![
+            by("spotify:user:one", "Zoé"),
+            by("spotify:user:Zo%C3%A9", "Zoé"),
+            by("spotify:user:bad%2Fid", "Zoé"),
+            by("spotify:artist:art0", "Zoé"),
+            by("spotify:user:three", "More Zoé"),
+        ]);
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(
+                &ctx,
+                app,
+                events,
+                crate::ui::search::show,
+                egui::vec2(920.0, 720.0),
+            )
+        };
+        let click = |rect: egui::Rect| pointer_click(rect.center(), egui::PointerButton::Primary);
+        draw(&mut app, vec![]);
+        let painted = draw(&mut app, vec![]);
+        draw(&mut app, click(sidebar_text(&painted, "Profiles")));
+        assert!(matches!(
+            app.actions.as_slice(),
+            [Action::SetSearchFilter(SearchFilter::Profiles)]
+        ));
+        app.search.filter = SearchFilter::Profiles;
+        draw(&mut app, vec![]);
+        let before = app.search.profiles.as_ref().unwrap().1.clone();
+        let painted = draw(&mut app, vec![]);
+        assert!(Arc::ptr_eq(
+            &before,
+            &app.search.profiles.as_ref().unwrap().1
+        ));
+        assert_eq!(
+            before.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            ["Zoé", "one", "three"]
+        );
+        assert_eq!(
+            painted.iter().filter(|(label, _)| label == "Zoé").count(),
+            2
+        );
+        assert!(painted.iter().any(|(s, _)| s == "one"));
+        draw(&mut app, click(sidebar_text(&painted, "More Zoé")));
+        assert!(matches!(app.actions.as_slice(), [Action::Open(Page::User(id))] if id=="three"));
+        app.library.playlists.get_mut().unwrap()[4] = by("spotify:user:four", "More Zoé");
+        draw(&mut app, vec![]);
+        assert_eq!(app.search.profiles.as_ref().unwrap().1[2].id, "four");
+        app.search.query = "FOUR".into();
+        app.search.committed = "FOUR".into();
+        draw(&mut app, vec![]);
+        assert_eq!(app.search.profiles.as_ref().unwrap().1.len(), 1);
+        assert!(app.can_load_more_search().is_none());
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_search_finds_loaded_connections_when_the_catalog_is_empty() {
+        let (ctx, mut app) = accessible_app("profile-search-connection");
+        app.search.query = "cypress".into();
+        app.search.committed = app.search.query.clone();
+        app.search.results = Loadable::Loaded(Arc::new(SearchResults::default()));
+        app.profile_page = Some(ProfilePage {
+            connections: Some(ProfileConnections {
+                kind: crate::session_reads::ConnectionKind::Following,
+                generation: 321,
+                filter: Default::default(),
+                rows: Loadable::Loaded(vec![crate::session_reads::ProfileConnection {
+                    uri: "spotify:user:tree".into(),
+                    name: "Cypress".into(),
+                    image_url: Some("https://i.scdn.co/image/test".into()),
+                    followers: None,
+                }]),
+            }),
+            ..Default::default()
+        });
+        let draw = |app: &mut App| {
+            view_frame_sized(
+                &ctx,
+                app,
+                vec![],
+                crate::ui::search::show,
+                egui::vec2(830.0, 550.0),
+            )
+        };
+        draw(&mut app);
+        let painted = draw(&mut app);
+        assert!(painted.iter().any(|(s, _)| s == "Cypress"));
+        assert_eq!(
+            app.search.profiles.as_ref().unwrap().1[0].image.as_deref(),
+            Some("https://i.scdn.co/image/test")
+        );
+        app.profile_page = None;
+        assert!(!draw(&mut app).iter().any(|(s, _)| s == "Cypress"));
         app.backend.shutdown();
     }
 

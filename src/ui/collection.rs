@@ -3608,13 +3608,7 @@ fn playlist_hero<'a>(
     wash: Option<super::Wash>,
 ) -> Option<(HeroImages<'a>, &'a str)> {
     let mut byline = byline;
-    let owner = playlist
-        .owner
-        .id
-        .as_deref()
-        .filter(|id| crate::link::user_id(id))
-        .map(std::borrow::Cow::Borrowed)
-        .or_else(|| crate::link::profile_id(playlist.owner.uri.as_deref()?));
+    let owner = playlist.owner.profile_id();
     let owner = owner.as_deref();
     if let Some((_, target)) = byline.first_mut()
         && let Some(id) = owner
