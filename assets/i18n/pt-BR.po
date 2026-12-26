@@ -503,6 +503,18 @@ msgstr "Carregar mais"
 msgid "View owner’s profile"
 msgstr "Ver perfil do criador"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "Aparece em"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "Playlists do artista"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "Onde foi descoberto"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Perfis"

@@ -294,8 +294,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
             app.actions.push(Action::OpenUrl(url));
         }
         if !artist.name.is_empty() {
-            artist_about_section(app, ui, artist, &mut page.view.expanded_biography);
+            artist_about_section(app, ui, artist, &mut page.view);
         }
+        artist_playlist_sections(app, ui, artist, playing_context.as_deref(), &mut page.view);
     }
     app.artist_pages.insert(id.to_string(), page);
 }
@@ -303,6 +304,136 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
 fn section_error(ui: &mut egui::Ui, app: &mut App, error: &str, retry: impl FnOnce() -> Action) {
     let online = app.network_reachable && !app.offline;
     widgets::error_with_retry(ui, app, error, online.then_some(retry));
+}
+
+fn artist_playlist_sections(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    artist: &Artist,
+    playing_context: Option<&str>,
+    view: &mut crate::artist_view::ArtistView,
+) {
+    let Some(profile) = app.artist_profile(&artist.uri) else {
+        return;
+    };
+    let palette = app.palette;
+    let locale = app.locale;
+    let sections = [
+        (
+            "artist-featured",
+            gettext(locale, "Featured on"),
+            profile.featured.clone(),
+        ),
+        (
+            "artist-curated",
+            gettext(locale, "Artist playlists"),
+            profile.curated.clone(),
+        ),
+        (
+            "artist-discovered",
+            gettext(locale, "Discovered on"),
+            profile.discovered.clone(),
+        ),
+    ];
+    for ((key, title, rows), expanded) in sections.into_iter().zip(&mut view.expanded_playlists) {
+        if rows.is_empty() {
+            continue;
+        }
+        ui.add_space(24.);
+        let width = ui.available_width();
+        let overflow = rows.len() as f32 * widgets::CardLayout::home(width).width() > width + 24.;
+        if overflow || *expanded {
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| widgets::shelf_heading(ui, &palette, &title),
+                |ui| {
+                    let toggle = if *expanded {
+                        gettext(locale, "Show less")
+                    } else {
+                        gettext(locale, "Show all")
+                    };
+                    let button = theme::link(
+                        ui,
+                        toggle.as_ref(),
+                        theme::semibold(13.0),
+                        palette.secondary,
+                    );
+                    button.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Link,
+                            true,
+                            format!("{toggle} — {title}"),
+                        )
+                    });
+                    if button.clicked() {
+                        *expanded = !*expanded;
+                    }
+                },
+            );
+        } else {
+            widgets::shelf_heading(ui, &palette, &title);
+        }
+        ui.add_space(6.);
+        let cards = |ui: &mut egui::Ui, layout: widgets::CardLayout| {
+            for row in rows.iter() {
+                let Some(id) = row.uri.strip_prefix("spotify:playlist:") else {
+                    continue;
+                };
+                let here = playing_context == Some(row.uri.as_str());
+                let cover = widgets::CardCover::square(here && app.believed_playing())
+                    .for_item((&row.uri, here));
+                let card = widgets::sized_card(
+                    ui,
+                    app,
+                    row.cover.as_deref(),
+                    &row.name,
+                    &row.subtitle,
+                    cover,
+                    layout,
+                );
+                if card.play {
+                    app.actions.push(if here {
+                        Action::TogglePlay
+                    } else {
+                        Action::PlayContext {
+                            uri: row.uri.clone(),
+                            offset_uri: None,
+                            offset_index: None,
+                        }
+                    });
+                } else if card.clicked {
+                    app.actions.push(Action::Open(Page::Playlist(id.into())));
+                }
+                super::card_menu::show(
+                    ui,
+                    &card.response,
+                    ("artist-playlist-menu", key, &row.uri),
+                    |ui| {
+                        let actions = if let Some(full) = app.known_playlist(id) {
+                            widgets::profile_card_actions(ui, app, full)
+                        } else {
+                            widgets::context_menu_actions(ui, app, &row.uri, &row.name, None)
+                        };
+                        app.actions.extend(actions);
+                    },
+                );
+            }
+        };
+        if *expanded {
+            ui.push_id((key, &artist.uri), |ui| {
+                widgets::CardLayout::section_grid(ui, cards)
+            });
+        } else {
+            widgets::paged_cards(
+                ui,
+                &palette,
+                locale,
+                key,
+                Some(egui::Id::unique((key, &artist.uri))),
+                cards,
+            );
+        }
+    }
 }
 
 fn release_card(
@@ -1269,13 +1400,18 @@ fn artist_liked_card(
     }
 }
 
-fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bool) {
+fn artist_about_section(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    artist: &Artist,
+    view: &mut crate::artist_view::ArtistView,
+) {
     let details = app.artist_profile(&artist.uri);
     let products = details.map(|p| p.merch.clone()).unwrap_or_default();
     let has_about = details.is_some_and(|p| {
         p.biography.is_some()
             || p.world_rank.is_some()
-            || p.about_image.is_some()
+            || !p.gallery.is_empty()
             || !p.top_cities.is_empty()
             || p.followers.is_some_and(|n| n > 0)
     }) || app.play_counts.contains_key(&artist.uri)
@@ -1288,7 +1424,7 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expan
             ui.spacing_mut().item_spacing.x = 24.0;
             ui.vertical(|ui| {
                 ui.set_width(photo_width);
-                artist_photo(app, ui, artist, expanded);
+                artist_photo(app, ui, artist, view);
             });
             ui.vertical(|ui| {
                 ui.set_width(width - photo_width - 24.0);
@@ -1297,7 +1433,7 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expan
         });
     } else {
         if has_about {
-            artist_photo(app, ui, artist, expanded);
+            artist_photo(app, ui, artist, view);
         }
         if !products.is_empty() {
             if has_about {
@@ -1308,12 +1444,49 @@ fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expan
     }
 }
 
-fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bool) {
+fn artist_photo(
+    app: &App,
+    ui: &mut egui::Ui,
+    artist: &Artist,
+    view: &mut crate::artist_view::ArtistView,
+) {
+    let expanded = &mut view.expanded_biography;
     let palette = app.palette;
     let heading = gettext(app.locale, "About the artist");
-    widgets::shelf_heading(ui, &palette, &heading);
-    ui.add_space(12.0);
     let profile = app.artist_profile(&artist.uri);
+    let photos = profile.map(|p| p.gallery.as_ref()).unwrap_or_default();
+    if view.photo_index >= photos.len() {
+        view.photo_index = 0;
+    }
+    if photos.len() > 1 {
+        ui.push_id(("artist-gallery", &artist.uri), |ui| {
+            egui::Sides::new().shrink_left().show(
+                ui,
+                |ui| widgets::shelf_heading(ui, &palette, &heading),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let step = |ui: &mut egui::Ui, icon, label: &str| {
+                        theme::icon_button(ui, icon, 20.0, palette.secondary, palette.text, label)
+                            .clicked()
+                    };
+                    if step(ui, Icon::ChevronRight, &gettext(app.locale, "Next")) {
+                        view.photo_index = (view.photo_index + 1) % photos.len();
+                    }
+                    theme::subtle(
+                        ui,
+                        &palette,
+                        &format!("{} / {}", view.photo_index + 1, photos.len()),
+                    );
+                    if step(ui, Icon::ChevronLeft, &gettext(app.locale, "Previous")) {
+                        view.photo_index = (view.photo_index + photos.len() - 1) % photos.len();
+                    }
+                },
+            );
+        });
+    } else {
+        widgets::shelf_heading(ui, &palette, &heading);
+    }
+    ui.add_space(12.0);
     let bio = profile.and_then(|p| p.biography.as_deref());
     let rank = profile.and_then(|p| p.world_rank);
     let cities = profile.map(|p| p.top_cities.as_ref()).unwrap_or_default();
@@ -1338,8 +1511,9 @@ fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bo
             .get(&artist.uri)
             .map(|&n| monthly_listeners_text(app.locale, n))
             .or_else(|| followers.map(|n| followers_text(app.locale, n)));
-        let picture = profile
-            .and_then(|p| p.about_image.as_deref())
+        let picture = photos
+            .get(view.photo_index)
+            .map(String::as_str)
             .or_else(|| app.artist_headers.get(&artist.uri).map(String::as_str))
             .or_else(|| pick_image(&artist.images, app.art_px(width)));
         widgets::paint_cover(

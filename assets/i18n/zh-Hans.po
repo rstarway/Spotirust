@@ -499,6 +499,18 @@ msgstr "加载更多"
 msgid "View owner’s profile"
 msgstr "查看创建者的个人资料"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "精选歌单"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "艺人的歌单"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "发现艺人的歌单"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "个人资料"

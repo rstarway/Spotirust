@@ -503,6 +503,18 @@ msgstr "Meer laden"
 msgid "View owner’s profile"
 msgstr "Profiel van de maker bekijken"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "Te horen op"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "Playlists van de artiest"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "Ontdekt op"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profielen"

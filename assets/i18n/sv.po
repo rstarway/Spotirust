@@ -503,6 +503,18 @@ msgstr "Läs in fler"
 msgid "View owner’s profile"
 msgstr "Visa skaparens profil"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "Medverkar i"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "Artistens spellistor"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "Upptäckt på"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Profiler"

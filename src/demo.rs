@@ -967,7 +967,24 @@ fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
     ]
 }
 
-fn artist_overview_fixture(app: &mut App) {
+fn artist_overview_fixture(app: &mut App, with_playlists: bool) {
+    let shelf =
+        |start: usize, len: usize| -> std::sync::Arc<[crate::session_reads::ArtistPlaylist]> {
+            if !with_playlists {
+                return Default::default();
+            }
+            (start..start + len)
+                .map(|i| {
+                    let p = playlist(i);
+                    crate::session_reads::ArtistPlaylist {
+                        subtitle: p.owner_name().to_owned(),
+                        cover: p.images.first().map(|img| img.url.clone()),
+                        name: p.name,
+                        uri: p.uri,
+                    }
+                })
+                .collect()
+        };
     let uri = artist(0).uri;
     let mut play_counts = app.play_counts.clone();
     play_counts.insert(uri.clone(), 46_773_588);
@@ -977,7 +994,10 @@ fn artist_overview_fixture(app: &mut App) {
         artist_profile: crate::session_reads::ArtistProfile {
             verified: true,
             ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
-            about_image: Some(image(101)[0].url.clone()),
+            gallery: [101,102,103].map(|i| image(i)[0].url.clone()).into(),
+            featured:shelf(1,8),
+            curated:shelf(0,1),
+            discovered:Default::default(),
             world_rank: Some(484),
             followers: Some(1_234_567),
             concerts: ["Tokyo", "Osaka","Kyoto"].into_iter().enumerate().map(|(index,city)|{
@@ -1380,8 +1400,8 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                         .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
                 }
             }
-            "artist-banner" | "artist-about" | "artist-audience" => {
-                artist_overview_fixture(app);
+            "artist-banner" | "artist-about" | "artist-audience" | "artist-playlists" => {
+                artist_overview_fixture(app, surface == "artist-playlists");
                 if surface != "artist-banner" {
                     let page = Page::Artist(artist(0).id);
                     if let Some(page) = app.artist_pages.get_mut("art0") {
@@ -5004,9 +5024,58 @@ mod tests {
     }
 
     #[test]
+    fn artist_playlists_open_the_right_context_and_hide_missing_sections() {
+        let (ctx, mut app) = accessible_app("artist-playlists");
+        app.locale = crate::i18n::Locale::English;
+        artist_overview_fixture(&mut app, true);
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        let frame = |app: &mut App, events| {
+            view_frame_sized(&ctx, app, events, view, egui::vec2(1250., 6000.))
+        };
+        frame(&mut app, vec![]);
+        let paint = frame(&mut app, vec![]);
+        let featured = sidebar_text(&paint, "Featured on");
+        let curated = sidebar_text(&paint, "Artist playlists");
+        assert!(featured.top() < curated.top());
+        assert!(!paint.iter().any(|(s, _)| s == "Discovered on"));
+        for (name, target) in [("Late night focus", "pl1"), ("Discover Weekly", "pl0")] {
+            let at = sidebar_text(&paint, name).center();
+            app.actions.clear();
+            frame(&mut app, pointer_click(at, egui::PointerButton::Primary));
+            assert!(
+                app.actions
+                    .iter()
+                    .any(|a| matches!(a,Action::Open(Page::Playlist(id)) if id==target))
+            );
+            assert!(played_contexts(&app).is_empty());
+        }
+        let toggle = paint
+            .iter()
+            .find(|(s, r)| s == "Show all" && (r.center().y - featured.center().y).abs() < 15.)
+            .unwrap()
+            .1
+            .center();
+        frame(
+            &mut app,
+            pointer_click(toggle, egui::PointerButton::Primary),
+        );
+        assert_eq!(
+            app.artist_pages["art0"].view.expanded_playlists,
+            [true, false, false]
+        );
+        let grid = frame(&mut app, vec![]);
+        assert!(
+            sidebar_text(&grid, "Road trip").top()
+                > sidebar_text(&grid, "Late night focus").bottom()
+        );
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn artist_about_expands_and_stacks_the_store_without_losing_its_links() {
         let (ctx, mut app) = accessible_app("artist-banner");
-        artist_overview_fixture(&mut app);
+        artist_overview_fixture(&mut app, false);
         app.locale = crate::i18n::Locale::Russian;
         let view =
             |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
@@ -5016,6 +5085,20 @@ mod tests {
             };
             frame(&mut app, vec![]);
             let data = frame(&mut app, vec![]);
+            let counter = sidebar_text(&data, "1 / 3");
+            let previous = counter.left_center() - egui::vec2(16.0, 0.0);
+            let next = counter.right_center() + egui::vec2(16.0, 0.0);
+            assert!(next.x <= width);
+            frame(&mut app, pointer_click(next, egui::PointerButton::Primary));
+            assert_eq!(app.artist_pages["art0"].view.photo_index, 1);
+            let changed = frame(&mut app, vec![]);
+            assert!(changed.iter().any(|(s, _)| s == "2 / 3"));
+            frame(
+                &mut app,
+                pointer_click(previous, egui::PointerButton::Primary),
+            );
+            assert_eq!(app.artist_pages["art0"].view.photo_index, 0);
+            assert!(!app.artist_pages["art0"].view.expanded_biography);
             let rank = sidebar_text(&data, "#484");
             let label = sidebar_text(&data, "в мире");
             let product = sidebar_text(&data, "Live sessions on vinyl");
@@ -6119,7 +6202,7 @@ mod tests {
     fn now_playing_tour_dates_follow_the_primary_artist_only() {
         use crate::ui::now_playing::side_panel;
         let (ctx, mut app) = accessible_app("artist-banner");
-        artist_overview_fixture(&mut app);
+        artist_overview_fixture(&mut app, false);
         let draw = |app: &mut App, events| {
             view_frame_sized(&ctx, app, events, side_panel, egui::vec2(1280.0, 2300.0))
         };

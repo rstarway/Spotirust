@@ -592,7 +592,10 @@ const MAX_PLAY_COUNT_ROWS: usize = 1000;
 pub struct ArtistProfile {
     pub verified: bool,
     pub biography: Option<String>,
-    pub about_image: Option<String>,
+    pub gallery: std::sync::Arc<[String]>,
+    pub featured: std::sync::Arc<[ArtistPlaylist]>,
+    pub curated: std::sync::Arc<[ArtistPlaylist]>,
+    pub discovered: std::sync::Arc<[ArtistPlaylist]>,
     pub world_rank: Option<u32>,
     pub followers: Option<u64>,
     pub pick: Option<std::sync::Arc<ArtistPick>>,
@@ -812,6 +815,56 @@ fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]
     products.into()
 }
 
+/// Overview rows have no reliable owner ID or edit permissions. Keep only
+/// the display fields and the validated navigation target.
+#[derive(Clone, Debug)]
+pub struct ArtistPlaylist {
+    pub uri: String,
+    pub name: String,
+    pub subtitle: String,
+    pub cover: Option<String>,
+}
+
+fn artist_playlists(section: &serde_json::Value) -> std::sync::Arc<[ArtistPlaylist]> {
+    let Some(rows) = section["items"].as_array() else {
+        return Default::default();
+    };
+    let mut seen = std::collections::HashSet::new();
+    rows.iter()
+        .take(20)
+        .filter_map(|row| {
+            let item = &row["data"];
+            if item["__typename"] != "Playlist" {
+                return None;
+            }
+            let uri = item["uri"].as_str()?;
+            let id = uri.strip_prefix("spotify:playlist:")?;
+            if !crate::link::is_id(id) || item.get("id").is_some_and(|v| v.as_str() != Some(id)) {
+                return None;
+            }
+            let name = artist_label(&item["name"], 512)?;
+            if !seen.insert(uri) {
+                return None;
+            }
+            let subtitle = artist_label(&item["ownerV2"]["data"]["name"], 256)
+                .or_else(|| artist_label(&item["description"], 1024))
+                .unwrap_or_default();
+            let cover = item["images"]["items"].as_array().and_then(|images| {
+                images
+                    .iter()
+                    .take(4)
+                    .find_map(|image| profile_art(image, 320))
+            });
+            Some(ArtistPlaylist {
+                uri: uri.into(),
+                name,
+                subtitle,
+                cover,
+            })
+        })
+        .collect()
+}
+
 fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
     // Registration and the legacy profile checkmark do not certify an artist.
     let verified = artist
@@ -833,15 +886,20 @@ fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
             }
             text
         });
-    let about_image = artist
+    // Keep only URLs. The visible photograph shares the normal artwork cache.
+    let mut gallery = Vec::new();
+    if let Some(items) = artist
         .pointer("/visuals/gallery/items")
-        .and_then(|items| items.as_array())
-        .and_then(|items| {
-            items
-                .iter()
-                .take(12)
-                .find_map(|image| profile_art(image, 1280))
-        });
+        .and_then(|v| v.as_array())
+    {
+        for image in items.iter().take(32) {
+            if let Some(url) = profile_art(image, 1280)
+                && !gallery.contains(&url)
+            {
+                gallery.push(url);
+            }
+        }
+    }
     let world_rank = artist
         .pointer("/stats/worldRank")
         .and_then(pathfinder_count)
@@ -850,7 +908,10 @@ fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
     ArtistProfile {
         verified,
         biography,
-        about_image,
+        gallery: gallery.into(),
+        featured: artist_playlists(&artist["relatedContent"]["featuringV2"]),
+        curated: artist_playlists(&artist["profile"]["playlistsV2"]),
+        discovered: artist_playlists(&artist["relatedContent"]["discoveredOnV2"]),
         world_rank,
         followers: pathfinder_count(&artist["stats"]["followers"]),
         top_cities: listener_cities(artist),
@@ -3019,6 +3080,47 @@ mod tests {
     }
 
     #[test]
+    fn artist_playlist_sections_keep_valid_cards_in_order_and_skip_unavailable_rows() {
+        let valid = serde_json::json!({"data":{
+            "__typename":"Playlist", "name":" My <b>mix</b> ", "uri":"spotify:playlist:a1",
+            "ownerV2":{"data":{"name":"Curator"}},
+            "images":{"items":[{"sources":[{"url":"https://other.invalid/image"}]},
+                {"sources":[{"url":"https://i.scdn.co/image/test","width":320}]}]}
+        }});
+        let mut second = valid.clone();
+        second["data"]["uri"] = serde_json::json!("spotify:playlist:b2");
+        second["data"]["ownerV2"] = serde_json::Value::Null;
+        second["data"]["description"] = serde_json::json!("A <b>second</b> mix");
+        let body = serde_json::json!({
+            "profile":{"playlistsV2":{"items":[second]}},
+            "relatedContent":{
+                "featuringV2":{"totalCount":100,"items":[
+                    {"data":{"__typename":"GenericError"}},
+                    {"data":{"__typename":"Playlist","uri":"spotify:playlist:a1","name":" "}},
+                    valid,valid,
+                    {"data":{"__typename":"Playlist","uri":"spotify:playlist:c3","id":"d4","name":"bad"}},
+                    {"data":{"__typename":"Playlist","uri":"spotify:playlist:bad/path","name":"bad"}},
+                    {"data":{"__typename":"Album","uri":"spotify:album:one","name":"bad"}},
+                    second
+                ]},
+                "discoveredOnV2":{"items":[{"data":{"__typename":"GenericError"}}]}
+            }
+        });
+        let info = super::artist_profile(&body);
+        assert!(info.discovered.is_empty());
+        assert_eq!(info.featured.len(), 2);
+        assert_eq!(info.featured[0].name, "My mix");
+        assert_eq!(info.featured[0].subtitle, "Curator");
+        assert_eq!(
+            info.featured[0].cover.as_deref(),
+            Some("https://i.scdn.co/image/test")
+        );
+        assert_eq!(info.featured[1].uri, "spotify:playlist:b2");
+        assert_eq!(info.curated.len(), 1);
+        assert_eq!(info.curated[0].subtitle, "A second mix");
+    }
+
+    #[test]
     fn about_uses_a_gallery_photo_and_only_a_positive_world_rank() {
         let mut artist = serde_json::json!({
             "stats":{"worldRank":"484"},
@@ -3033,7 +3135,21 @@ mod tests {
         });
         let info = super::artist_profile(&artist);
         assert_eq!(info.world_rank, Some(484));
-        assert_eq!(info.about_image.as_deref(), Some("https://i.scdn.co/large"));
+        assert_eq!(info.gallery.as_ref(), ["https://i.scdn.co/large"]);
+        let items = artist["visuals"]["gallery"]["items"]
+            .as_array_mut()
+            .unwrap();
+        items.push(items[1].clone());
+        items.push(serde_json::json!({"sources":[{"url":"https://example.org/foreign"}]}));
+        for n in 0..35 {
+            items.push(
+                serde_json::json!({"sources":[{"url":format!("https://i.scdn.co/gallery{n}")}]}),
+            );
+        }
+        let info = super::artist_profile(&artist);
+        assert_eq!(info.gallery.len(), 29);
+        assert_eq!(info.gallery[1], "https://i.scdn.co/gallery0");
+        assert_eq!(info.gallery[28], "https://i.scdn.co/gallery27");
         for value in [
             serde_json::json!(0),
             serde_json::json!(-1),

@@ -27,6 +27,8 @@ CASES = (
     ("now-credits", "ru", "1380x1730", False, 100),
     ("now-credits-local", "en", "1380x1730", True, 100),
     ("now-credits-narrow", "ru", "1380x1730", False, 100),
+    ("artist-playlists", "ru", "1380x1730", False, 100),
+    ("artist-about", "en", "1920x1080", False, 100),
     ("artist-limited", "ru", "1024x700", False, 100),
     ("artist-error", "en", "1280x800", True, 100),
     ("artist-upcoming", "ru", "1920x1080", False, 125),

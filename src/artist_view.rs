@@ -10,6 +10,8 @@ pub struct ArtistView {
     album_indices: Vec<usize>,
     pub(crate) expanded_releases: bool,
     pub(crate) expanded_biography: bool,
+    pub(crate) photo_index: usize,
+    pub(crate) expanded_playlists: [bool; 3],
     pub(crate) discography_size: Option<(f32, usize)>,
 }
 

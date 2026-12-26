@@ -127,8 +127,8 @@ async fn compare() {
             meta.artist_profile.biography.is_some()
         );
         println!(
-            "gallery_photo={} world_rank={} shop_items={}",
-            meta.artist_profile.about_image.is_some(),
+            "gallery_photos={} world_rank={} shop_items={}",
+            meta.artist_profile.gallery.len(),
             meta.artist_profile.world_rank.is_some(),
             meta.artist_profile.merch.len(),
         );
@@ -138,6 +138,39 @@ async fn compare() {
             meta.artist_profile.pick.is_some(),
             meta.artist_profile.followers.is_some()
         );
+        let profile = &meta.artist_profile;
+        println!(
+            "featured={} curated={} discovered={}",
+            profile.featured.len(),
+            profile.curated.len(),
+            profile.discovered.len()
+        );
+        for (section, cards) in [
+            ("/profile/playlistsV2/items", &profile.curated),
+            ("/relatedContent/featuringV2/items", &profile.featured),
+            ("/relatedContent/discoveredOnV2/items", &profile.discovered),
+        ] {
+            let rows = artist
+                .pointer(section)
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten();
+            let available = rows
+                .filter_map(|row| {
+                    let item = &row["data"];
+                    (item["__typename"] == "Playlist").then_some(item["uri"].as_str()?)
+                })
+                .collect::<std::collections::HashSet<_>>();
+            assert!(cards.len() <= 20);
+            assert!(
+                cards
+                    .iter()
+                    .all(|card| available.contains(card.uri.as_str()))
+            );
+            if !available.is_empty() {
+                assert!(!cards.is_empty(), "missing cards in {section}");
+            }
+        }
         let concerts = &meta.artist_profile.concerts;
         println!("upcoming_concerts={}", concerts.len());
         assert!(

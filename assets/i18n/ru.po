@@ -529,6 +529,18 @@ msgstr "Загрузить ещё"
 msgid "View owner’s profile"
 msgstr "Открыть профиль автора"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "В плейлистах"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "Плейлисты исполнителя"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "Где слушают"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "Профили"

@@ -499,6 +499,18 @@ msgstr "載入更多"
 msgid "View owner’s profile"
 msgstr "查看建立者的個人檔案"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "精選歌單"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "藝人的歌單"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "發掘藝人的歌單"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "個人檔案"

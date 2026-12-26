@@ -24,7 +24,7 @@ Screen = Literal["home", "settings", "menu", "liked", "playlist", "album", "arti
                  "made-for-you", "top-mixes", "recent", "top-artists", "top-songs",
                  "new-releases", "artist-banner", "playlist-banner", "liked-by-artist", "profile",
                  "albums", "artists", "podcasts", "episodes", "profile-empty",
-                 "artist-about", "artist-audience", "long-now-playing", "long-now-playing-wide",
+                 "artist-about", "artist-audience", "artist-playlists", "long-now-playing", "long-now-playing-wide",
                  "profile-following", "profile-search", "now-credits", "now-credits-local", "now-credits-narrow",
                  "artist-upcoming", "artist-limited", "artist-error"]
 PAGES = {"menu": "home", "login": "home", "playing-next": "home",
@@ -34,7 +34,7 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "top-mixes": "home:top-mixes", "recent": "home:recent",
          "top-artists": "home:top-artists", "artist-banner": "artist:art0",
          "liked-by-artist": "liked-artist:art0", "profile": "user:demo",
-         "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0",
+         "profile-empty": "user:demo", "artist-about": "artist:art0", "artist-audience": "artist:art0", "artist-playlists": "artist:art0",
          "long-now-playing": "home", "long-now-playing-wide": "home",
          "profile-search": "search", "profile-following": "user:demo", "now-credits": "home",
          "now-credits-local": "home", "now-credits-narrow": "home",
@@ -42,7 +42,7 @@ PAGES = {"menu": "home", "login": "home", "playing-next": "home",
          "artist-error": "artist:art0"}
 SURFACES = {"login": "signed-out", "profile": "profile-preview"}
 for preset in ("playing-next", "personalized-home", "artist-banner", "playlist-banner",
-               "profile-empty", "profile-following", "profile-search", "artist-about", "artist-audience",
+               "profile-empty", "profile-following", "profile-search", "artist-about", "artist-audience", "artist-playlists",
                "artist-upcoming", "artist-limited", "artist-error", "long-now-playing",
                "long-now-playing-wide", "now-credits", "now-credits-local", "now-credits-narrow"):
     SURFACES[preset] = preset

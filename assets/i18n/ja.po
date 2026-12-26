@@ -499,6 +499,18 @@ msgstr "さらに読み込む"
 msgid "View owner’s profile"
 msgstr "作成者のプロフィールを表示"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "関連プレイリスト"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "アーティストのプレイリスト"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "見つけた場所"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "プロフィール"

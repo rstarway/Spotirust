@@ -506,6 +506,18 @@ msgstr ""
 msgid "View owner’s profile"
 msgstr ""
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr ""
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr ""
+
 #: src/model.rs
 msgid "Profiles"
 msgstr ""

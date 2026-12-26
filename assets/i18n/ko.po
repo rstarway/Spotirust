@@ -499,6 +499,18 @@ msgstr "더 불러오기"
 msgid "View owner’s profile"
 msgstr "만든 사람의 프로필 보기"
 
+#: src/ui/artist.rs
+msgid "Featured on"
+msgstr "추천 플레이리스트"
+
+#: src/ui/artist.rs
+msgid "Artist playlists"
+msgstr "아티스트 플레이리스트"
+
+#: src/ui/artist.rs
+msgid "Discovered on"
+msgstr "발견한 곳"
+
 #: src/model.rs
 msgid "Profiles"
 msgstr "프로필"
