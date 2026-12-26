@@ -595,6 +595,8 @@ The `opening` phase starts with a request for the next window. Separating this i
 
 ### Check resize behavior
 
+For a fixed 4K run, use `python $probe $exe target/fixed-4k 3840x2160 --require-size --cycles 3 --rest-seconds 3 --require-dx12 --require-gpu-release`. The last three idle samples of each window must all match the requested client dimensions reported by Windows. The check rejects an absent or unstable window and requires an explicit integer size. Use this separately from interactive resizing or headless tests.
+
 Omit the size argument when using `--resize`. A fixed capture pins both window limits. During each pause, the resize test requests the minimum size, tries 1920×1080 and 3840×2160 within the Windows tracking limits, then returns to the observed minimum and the original size. The sidebar and right panel can raise the minimum width. Check the actual dimensions in `process.csv`.
 
 The runner confirms each step before sending the next one. These samples appear as `resize` in `cycles.csv`. The app still logs this period as `idle` in the raw timeline. Exclude resize sessions from idle usage comparisons. A successful sequence verifies size changes and window recreation. Check visual continuity and pointer response separately.

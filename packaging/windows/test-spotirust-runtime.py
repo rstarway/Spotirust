@@ -335,6 +335,19 @@ def check_gl_teardown(log, renderers, required=False):
     print("OpenGL teardown samples", len(matches), "with WGL", sum(m[0] == "true" for m in matches))
 
 
+def check_client_size(records, cycles, size):
+    """Require the requested client area to persist after each window settles."""
+    target = tuple(map(int, size.lower().split("x")))
+    samples = defaultdict(list)
+    for row in records:
+        if row["phase"] == "idle":
+            samples[int(row["cycle"])].append((int(row["width"]), int(row["height"])))
+    for cycle in range(1, cycles + 1):
+        tail = samples[cycle][-3:]
+        if tail != [target] * 3:
+            raise AssertionError(f"cycle {cycle}: expected stable client size {target}, saw {tail}")
+
+
 def summarize(output, options):
     cycles, headless, resize = options.cycles, options.headless, options.resize
     expect_renderer = ("Direct3D 12" if options.require_dx12 or options.default_pools
@@ -368,6 +381,8 @@ def summarize(output, options):
         renderer_samples(log, output, renderers, options.rest_seconds)
     with (output / "process.csv").open() as stream:
         records = list(csv.DictReader(stream))
+    if options.require_size:
+        check_client_size(records, cycles, options.size)
     if options.require_gpu_release:
         check_gpu_release(records, cycles)
     if headless and any(int(r["width"]) >= 760 for r in records):
@@ -532,6 +547,8 @@ if __name__ == "__main__":
                         help="require measurable GPU usage and zero dedicated and shared bytes after each close")
     parser.add_argument("--default-pools", action="store_true",
                         help="use the previous automatic allocation sizes in the demo-memory build")
+    parser.add_argument("--require-size", action="store_true",
+                        help="require the explicit WIDTHxHEIGHT in the last three idle samples of every window")
     parser.add_argument("--resize", action="store_true",
                         help="exercise native window sizes up to 4K instead of measuring idle CPU")
     parser.add_argument("--warm-from", type=Path, help="copy only artwork from a prior demo run")
@@ -550,6 +567,8 @@ if __name__ == "__main__":
         parser.error("--rest-seconds must be between 2 and 60")
     if args.default_pools and (args.no_dx12 or args.headless):
         parser.error("--default-pools needs a native Direct3D 12 window")
+    if args.require_size and (args.headless or not re.fullmatch("[1-9][0-9]*[xX][1-9][0-9]*", args.size or "")):
+        parser.error("--require-size needs a native window and a fixed integer WIDTHxHEIGHT")
     if args.resize and (args.headless or args.size):
         parser.error("--resize needs a native window without a fixed size")
     if args.require_wgl_release and not args.no_dx12:
