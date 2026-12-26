@@ -4172,7 +4172,12 @@ impl App {
                     {
                         self.load_generation = self.load_generation.wrapping_add(1);
                         profile.generation = self.load_generation;
-                        profile.playlists.reset();
+                        // Invalidate the pending request, not the last good rows.
+                        // A refresh can still be waiting for its first session.
+                        profile.playlists.loading = false;
+                        profile.playlists.loaded_once = false;
+                        profile.playlists.next_offset = Some(0);
+                        profile.playlists.error = None;
                         profile.awaiting_session = false;
                     }
                     if let Page::User(id) = self.page() {
@@ -4460,9 +4465,12 @@ impl App {
                         && profile.playlists.error.is_some()
                         && !profile.is_continuation()
                 }) {
-                    self.profile_page = None;
+                    // Refresh in place so the current search, connections and
+                    // last good cards survive a failed reconnect.
+                    self.reload(Page::User(id));
+                } else {
+                    self.ensure_loaded(Page::User(id));
                 }
-                self.ensure_loaded(Page::User(id));
             }
             Page::Settings => {}
         }
@@ -12337,6 +12345,16 @@ impl App {
         let max_tracks = if compact { 128 } else { 800 };
 
         let current = self.page().clone();
+        // The profile can hold thousands of cards plus its connection list.
+        // On restore only the profile still on screen needs its search state.
+        if compact
+            && self
+                .profile_page
+                .as_ref()
+                .is_some_and(|p| !matches!(&current, Page::User(id) if *id == p.owner))
+        {
+            self.profile_page = None;
+        }
         if self.playlist_pages.len() > limit(MAX_PLAYLIST_PAGES)
             || self.album_pages.len() > limit(MAX_ALBUM_PAGES)
             || self.artist_pages.len() > limit(MAX_ARTIST_PAGES)
@@ -34028,6 +34046,53 @@ pub(crate) mod tests {
         let profile = app.profile_page.as_ref().unwrap();
         assert!(profile.connections.is_none());
         assert_eq!(profile.generation, shelf);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn reconnect_and_tray_keep_only_the_visible_profile() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        app.offline = false;
+        app.local_ready = false;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        let reply = |generation, result| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            shelf: None,
+            result,
+        };
+        let current = |app: &App| app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(current(&app), Ok(playlist_page(&["a", "b"], 0, 2))));
+        app.profile_page.as_mut().unwrap().filter.query = "a".into();
+        app.reload(page);
+        let failed = current(&app);
+        app.handle_api(reply(failed, Err(crate::api::ApiError::ProfileUnavailable)));
+        app.handle_backend_events(vec![
+            Event::NetworkStatus(false),
+            Event::NetworkStatus(true),
+        ]);
+        let retry = current(&app);
+        assert_ne!(retry, failed);
+        app.handle_playback(LocalPlayback::Ready {
+            device_id: "here".into(),
+        });
+        let ready = current(&app);
+        assert_ne!(ready, retry);
+        app.handle_api(reply(retry, Ok(playlist_page(&[], 0, 0))));
+        app.window_gone();
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.filter.query, "a");
+        assert_eq!(profile.playlists.items.len(), 2);
+        assert!(profile.playlists.loading);
+        app.open(Page::Home);
+        app.trim_memory_caches(false);
+        assert!(app.profile_page.is_none());
+        app.handle_api(reply(ready, Ok(playlist_page(&["stale"], 0, 1))));
+        assert!(app.profile_page.is_none());
         app.backend.shutdown();
     }
 

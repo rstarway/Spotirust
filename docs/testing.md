@@ -735,6 +735,7 @@ Open your own profile from the avatar menu and from a playlist you own. Repeat w
 - Copy a profile link and reopen it. Include a name with non-ASCII characters. Check the sticky header while scrolling. With a connection, refresh a filtered list and check that a failed refresh preserves the cards and query.
 - Open a playlist menu by right-click or Shift+F10. Check that the editor only appears for a playlist you own with a known description and visibility. Compare the play button on the current playlist with another one.
 - Deny a continuation, then retry. The loaded cards and search must survive. Check the message in English and Russian. Switch accounts while a page is loading and confirm the old reply is ignored.
+- Filter a populated profile and interrupt a refresh. Reconnect and verify that the cards and query survive until a new list arrives. Hide the window while viewing that profile, then restore it. Repeat after navigating away. An inactive profile should release its cards, searches and connections in the tray.
 - Repeat once before the playback session connects and once after it connects. Record route, counts and outcome only.
 
 ### Followers and following
