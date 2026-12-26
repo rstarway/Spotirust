@@ -637,7 +637,9 @@ Compare Search, Artist, Settings, Home, Playlist and Album at 1024×700, 1920×1
 
 Run `pwsh -File packaging/windows/prepare-qa.ps1` after changing the Rust UI. Use Python 3.11 or newer with uv. Start the optional local MCP server with `uv run --script packaging/windows/qa_mcp.py` over standard input and output. It does not listen on a network port or ship with the player.
 
-Run `uv run --script packaging/windows/test-spotirust-previews.py` to exercise sixteen preset combinations without opening the player on the active desktop. Pass `--output <new-folder>` to retain the PNG files for visual review. Otherwise the screenshots are discarded. The checks cover tool discovery, PNG decoding, dimensions and blank frames. Two 1380 × 1730 Russian presets also check the rendered content.
+Run `uv run --script packaging/windows/test-spotirust-previews.py` to exercise sixteen preset combinations without opening the player on the active desktop. Pass `--output <new-folder>` to retain the PNG files for visual review. Otherwise the screenshots are discarded. Use `--desktop` for eight additional comparisons covering the personalized Home view, playlist and artist banners, the expanded artist biography, a compact album, Liked Songs, Podcasts and a wide Now Playing panel. Use a separate output directory for each run.
+
+The checks cover tool discovery, PNG decoding, dimensions and blank frames. Two 1380 × 1730 Russian presets also check the rendered content.
 
 - The artist playlist preview checks both photos for single bright lines caused by fractional pixel alignment.
 - The library fallback preview checks that three covers are visible and the fourth slot stays empty. Rust tests check ownership and visibility.
@@ -737,7 +739,7 @@ Compare `--demo-show now-credits-narrow` with `--demo-show now-credits`. Check t
 
 With the demo build, compare `--demo-show profile-empty` with `--demo-show profile-preview`. Both represent the signed-in user. Top artists and top songs use the data already loaded for Home. Open another profile and verify that neither chart is visible. The create action requires a connection. Opening its dialog must not publish a playlist.
 
-Use `--demo-show profile-library` to simulate a failed profile request. **From your library** can show up to twelve distinct playlists owned by the signed-in listener and explicitly marked public. Open one and retry the profile. A failed refresh with existing cards keeps those cards instead. An explicit empty response must clear the preview. Switch to another user and confirm that the first listener’s library never appears.
+Use `--demo-show profile-library` to simulate a failed profile request. **From your library** can show up to twelve distinct playlists owned by the signed-in listener and explicitly marked public. Open one and retry the profile. Keep the preview visible until the response arrives. On a partially loaded profile, refresh while filtering. Preserve the query, visible cards and last reported count through a failed refresh. Retry from the first page even if the previous list could expand. An explicit empty response must clear the preview. Switch to another user and confirm that the first listener’s library never appears.
 
 Open your own profile from the avatar menu and from a playlist you own. Repeat with a different owner. A successful read of Spotify’s editorial profile alone does not cover this test.
 
@@ -756,7 +758,11 @@ Start with `--demo-show profile-following`. Search for a listener and an artist 
 
 In **Search → Profiles**, look up a loaded listener by name or exact ID. Check duplicate names with the `profile-search` preset. The grid includes the current user, loaded profile names, friend activity, the current connections list and playlist owners from the library and search results. The regular catalog search still runs. This tab does not query a global directory. Paste a profile link for a listener outside the loaded set. Verify that opening a card only navigates and that signing out removes the search results.
 
-Right-click a playlist card with a known owner in Search and choose **View owner’s profile**. Verify that only the profile opens. On a partially loaded profile, disconnect the network. Existing cards should stay visible without unreachable paging or retry buttons. Reconnect and verify that paging resumes on request.
+Right-click a playlist card with a known owner in Search and choose **View owner’s profile**. Verify that only the profile opens. Repeat on an artist playlist missing from the library. Opening its menu must not fetch metadata. Choose the owner action to resolve the playlist header. Change pages before it arrives and confirm the late response leaves the new page in place. Check that offline menus omit the lookup for unknown owners.
+
+In the artist playlist demo, the first section contains all eight cards. The second has one of five. Check that only the second shows a count. An incomplete section can expand into a grid of available cards, but expansion cannot fetch missing rows. The client keeps up to 100 valid cards per section and ignores unusable totals.
+
+On a partially loaded profile, disconnect the network. Existing cards should stay visible without unreachable paging or retry buttons. Reconnect and verify that paging resumes on request.
 
 On a signed-in profile, select a nonzero count. Check that the selected list replaces the playlists and the other count switches lists. The header uses the reported total. The grid filters up to the first 1,000 returned entries. If fewer names are visible than the reported total, the grid shows its coverage. Check that selecting **Back** or using the navigation arrow restores the playlist search. Switch lists before a response arrives and verify the first response cannot replace the new list. Filter the list, open another listener, then navigate back and forward twice. The original filter and grid should return. Only the most recent grid is retained. The tray and account reset discard it.
 

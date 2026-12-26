@@ -38,6 +38,19 @@ CASES = (
 )
 
 
+# Keep slower comparisons separate so the normal profile smoke test stays short.
+DESKTOP_CASES = (
+    ("personalized-home", "ru", "2560x1440", False, 100),
+    ("playlist-banner", "ru", "2560x1440", False, 100),
+    ("album", "en", "1024x700", True, 100),
+    ("artist-banner", "ru", "3840x2160", False, 150),
+    ("artist-audience", "en", "1380x1730", False, 100),
+    ("liked", "ru", "1280x800", False, 100),
+    ("podcasts", "en", "1920x1080", True, 125),
+    ("long-now-playing-wide", "ru", "1920x1080", False, 100),
+)
+
+
 def check_photo_edges(gray):
     # Fixed 1380x1730 fixture. Sample across the photos, away from rounded
     # corners. Fractional scrolling can move a bright seam by several rows.
@@ -78,7 +91,7 @@ def validate(data, size, name):
             check_library_preview(gray)
 
 
-async def check(folder):
+async def check(folder, cases):
     params = StdioServerParameters(command=sys.executable, args=[str(SERVER)])
     async with stdio_client(params) as streams, ClientSession(*streams) as client:
         await client.initialize()
@@ -87,12 +100,12 @@ async def check(folder):
         properties = preview.inputSchema["properties"]
         for index, field in enumerate(("screen", "language", "size")):
             supported = properties[field]["enum"]
-            missing = {case[index] for case in CASES}.difference(supported)
+            missing = {case[index] for case in cases}.difference(supported)
             if missing:
                 raise ValueError(f"Unsupported preview {field}: {sorted(missing)}")
-        if any(case[4] not in properties["zoom_percent"]["enum"] for case in CASES):
+        if any(case[4] not in properties["zoom_percent"]["enum"] for case in cases):
             raise ValueError("Unsupported preview zoom")
-        for screen, language, size, light, zoom in CASES:
+        for screen, language, size, light, zoom in cases:
             name = f"{screen}-{language}-{size}-{zoom}"
             result = await client.call_tool("preview", {
                 "screen": screen, "language": language, "size": size,
@@ -112,10 +125,13 @@ async def check(folder):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="New directory for screenshots")
-    destination = parser.parse_args().output
+    parser.add_argument("--desktop", action="store_true", help="Run the additional desktop comparisons only")
+    options = parser.parse_args()
+    cases = DESKTOP_CASES if options.desktop else CASES
+    destination = options.output
     if destination:
         destination.mkdir(parents=True, exist_ok=False)
-        asyncio.run(check(destination))
+        asyncio.run(check(destination, cases))
     else:
         with tempfile.TemporaryDirectory(prefix="SpotirustPreviews-") as temp:
-            asyncio.run(check(Path(temp)))
+            asyncio.run(check(Path(temp), cases))
