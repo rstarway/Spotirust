@@ -3582,6 +3582,85 @@ mod tests {
     }
 
     #[test]
+    fn profile_link_round_trips_and_refresh_targets_the_visible_owner() {
+        use egui::accesskit::{Action as Access, Role};
+        let (ctx, mut app) = accessible_app("profile-links");
+        app.locale = crate::i18n::Locale::English;
+        app.network_reachable = true;
+        app.offline = false;
+        empty_profile_preview(&mut app);
+        let id = "Zoé~3";
+        app.profile_page.as_mut().unwrap().owner = id.into();
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(356.0, 760.0),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| crate::ui::collection::profile(app, ui, id),
+            );
+            output.textures_delta.clear();
+            output.platform_output.accesskit_update.unwrap()
+        };
+        draw(&mut app, vec![]);
+        let tree = draw(&mut app, vec![]);
+        let share = accessible_node(&tree, "Copy link", Role::Button);
+        let refresh = accessible_node(&tree, "Refresh", Role::Button);
+        draw(
+            &mut app,
+            vec![accessible_action(share, Access::Click, None)],
+        );
+        let [Action::CopyLink(uri)] = app.actions.as_slice() else {
+            panic!("expected a profile link")
+        };
+        let link = crate::util::open_spotify_url(uri).unwrap();
+        assert_eq!(link, "https://open.spotify.com/user/Zo%C3%A9~3");
+        assert_eq!(
+            crate::link::navigation_target(&link).as_deref(),
+            Some("spotify:user:Zoé~3")
+        );
+        draw(
+            &mut app,
+            vec![accessible_action(refresh, Access::Click, None)],
+        );
+        assert!(matches!(app.actions.as_slice(),[Action::Reload(Page::User(owner))] if owner==id));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn public_profile_cards_keep_their_own_menu() {
+        for own in [true, false] {
+            let (ctx, mut app) = accessible_app("profile-cards");
+            app.locale = crate::i18n::Locale::English;
+            profile_preview(&mut app);
+            if !own {
+                app.user.as_mut().unwrap().id = "someone-else".into();
+            }
+            let card = app.profile_page.as_ref().unwrap().playlists.items[1].clone();
+            let labels = if own {
+                vec!["Edit details", "Delete"]
+            } else {
+                vec!["Remove from Your Library"]
+            };
+            check_card_menu(
+                &mut app,
+                &ctx,
+                |app, ui| crate::ui::collection::profile(app, ui, "demo"),
+                "Public playlists",
+                &card.name,
+                &card.uri,
+                &labels,
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
     fn public_profile_expansion_button_works_with_a_filter_and_unknown_total() {
         use crate::i18n::{Locale, gettext};
         let (ctx, mut app) = accessible_app("profile-expand");

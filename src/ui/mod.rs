@@ -446,6 +446,18 @@ fn page_tint(app: &mut App, ctx: &Context) -> Option<Color32> {
     let page = app.page().clone();
     let image = match &page {
         Page::Home => home::tile_art_url(ctx),
+        Page::User(id) => {
+            if !app.settings.accent_from_art {
+                return None;
+            }
+            // The profile does not inherit the currently playing album’s tint.
+            let image = collection::profile_image(app, id).map(str::to_owned);
+            return app.tint_for(image.as_deref()).or(Some(if app.palette.dark {
+                Color32::from_gray(72)
+            } else {
+                Color32::from_gray(204)
+            }));
+        }
         Page::Playlist(id) => app
             .playlist_pages
             .get(id)
@@ -718,6 +730,7 @@ fn sticky_page_header(
     }
     let page = app.page().clone();
     let (title, context_uri): (String, Option<String>) = match &page {
+        Page::User(id) => (collection::profile_name(app, id).to_owned(), None),
         Page::Artist(id) => {
             let Some(artist) = app
                 .artist_pages

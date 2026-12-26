@@ -1567,6 +1567,41 @@ pub(super) fn context_menu_actions(
     name: &str,
     owned_playlist: Option<&Playlist>,
 ) -> Vec<Action> {
+    card_actions(ui, app, uri, name, owned_playlist, true)
+}
+
+pub(super) fn profile_card_actions(
+    ui: &mut MenuUi<'_>,
+    app: &App,
+    playlist: &Playlist,
+) -> Vec<Action> {
+    // The profile shelf can omit the description and privacy settings.
+    // Never open the editor with empty defaults for an incomplete card.
+    let owned = app
+        .user_id()
+        .filter(|owner| playlist.owned_by(owner))
+        .map(|owner| {
+            app.playlist_pages
+                .get(&playlist.id)
+                .and_then(|page| page.playlist.get())
+                .or_else(|| app.known_playlist(&playlist.id))
+                .filter(|full| {
+                    full.owned_by(owner) && full.description.is_some() && full.public.is_some()
+                })
+                .unwrap_or(playlist)
+        });
+    let can_edit = owned.is_some_and(|p| p.description.is_some() && p.public.is_some());
+    card_actions(ui, app, &playlist.uri, &playlist.name, owned, can_edit)
+}
+
+fn card_actions(
+    ui: &mut MenuUi<'_>,
+    app: &App,
+    uri: &str,
+    name: &str,
+    owned_playlist: Option<&Playlist>,
+    can_edit: bool,
+) -> Vec<Action> {
     let mut actions = Vec::new();
     let palette = app.palette;
     let locale = app.locale;
@@ -1614,20 +1649,22 @@ pub(super) fn context_menu_actions(
         actions.push(Action::ToggleSaved(uri.to_string()));
     }
     if let Some(playlist) = owned_playlist {
-        if menu_item(
-            ui,
-            &palette,
-            Some(Icon::Pencil),
-            &gettext(locale, "Edit details"),
-        ) {
+        if can_edit
+            && menu_item(
+                ui,
+                &palette,
+                Some(Icon::Pencil),
+                &gettext(locale, "Edit details"),
+            )
+        {
             actions.push(Action::ShowDialog(Dialog::EditPlaylist {
                 cover: Default::default(),
                 id: playlist.id.clone(),
                 name: playlist.name.clone(),
                 description: playlist
                     .description
-                    .clone()
-                    .map(|d| util::strip_html(&d))
+                    .as_deref()
+                    .map(util::strip_html)
                     .unwrap_or_default(),
                 public: playlist.public,
             }));

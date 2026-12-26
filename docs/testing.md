@@ -718,6 +718,8 @@ Open your own profile from the avatar menu and from a playlist you own. Repeat w
 
 - Compare the first cards with the playlists you made public. A private playlist, a followed playlist and a playlist with unknown visibility must stay out of the library fallback. Do not use the library total as the public count.
 - Test an empty public list separately from missing profile data. A missing list without an explicit zero should trigger a fallback. With no visible rows, at most three library pages load per action. Continue with **Load more**.
+- Copy a profile link and reopen it. Include a name with non-ASCII characters. Check the sticky header while scrolling. With a connection, refresh a filtered list and check that a failed refresh preserves the cards and query.
+- Open a playlist menu by right-click or Shift+F10. Check that the editor only appears for a playlist you own with a known description and visibility. Compare the play button on the current playlist with another one.
 - Deny a continuation, then retry. The loaded cards and search must survive. Check the message in English and Russian. Switch accounts while a page is loading and confirm the old reply is ignored.
 - Repeat once before the playback session connects and once after it connects. Record route, counts and outcome only.
 

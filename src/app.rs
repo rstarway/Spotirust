@@ -8557,7 +8557,24 @@ impl App {
                     self.play_count_reads.remove(&uri);
                 }
             }
-            Page::User(_) => self.profile_page = None,
+            Page::User(id) => {
+                if let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == *id) {
+                    if !self.network_reachable || self.offline || profile.playlists.loading {
+                        return;
+                    }
+                    // Keep the visible cards and filter until the new first page
+                    // arrives. A late reply cannot overwrite the refreshed list.
+                    self.load_generation = self.load_generation.wrapping_add(1);
+                    profile.generation = self.load_generation;
+                    profile.catalog_started = false;
+                    profile.next_shelf_limit = None;
+                    profile.shelf_capped = false;
+                    profile.public_total = None;
+                    profile.playlists.next_offset = Some(0);
+                    self.load_more(page);
+                    return;
+                }
+            }
             Page::Show(id) => {
                 // Refresh keeps the podcast and its episodes on screen; the
                 // new episode list replaces them when it arrives.
@@ -10944,6 +10961,13 @@ impl App {
                         gettext(self.locale, "Removed from Your Library")
                     });
                     self.load_playlists();
+                    if !followed
+                        && self.profile_page.as_ref().is_some_and(|profile| {
+                            profile.playlists.items.iter().any(|item| item.id == id)
+                        })
+                    {
+                        self.invalidate_own_profile();
+                    }
                     if !followed && matches!(self.page(), Page::Playlist(current) if *current == id)
                     {
                         self.open(Page::Home);
@@ -33882,6 +33906,44 @@ pub(crate) mod tests {
             app.profile_page.as_ref().unwrap().generation,
             other_generation
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn refreshing_a_profile_keeps_the_cards_and_query_on_failure() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        let reply = |generation, result| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            public_total: None,
+            shelf_capped: false,
+            result,
+        };
+        let old = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(old, Ok(playlist_page(&["a", "b"], 0, 4))));
+        app.profile_page.as_mut().unwrap().filter.query = "A".into();
+        app.reload(page.clone());
+        let active = app.profile_page.as_ref().unwrap().generation;
+        assert_ne!(old, active);
+        app.reload(page.clone());
+        app.handle_api(reply(old, Ok(playlist_page(&[], 0, 0))));
+        app.handle_api(reply(active, Err(crate::api::ApiError::ProfileUnavailable)));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.playlists.items.len(), 2);
+        assert!(profile.playlists.error.is_some());
+        assert_eq!(profile.filter.query, "A");
+        app.reload(page);
+        let fresh = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(fresh, Ok(playlist_page(&["c"], 0, 1))));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.playlists.items.len(), 1);
+        assert_eq!(profile.playlists.items[0].id, "c");
+        assert!(profile.playlists.error.is_none());
         app.backend.shutdown();
     }
 

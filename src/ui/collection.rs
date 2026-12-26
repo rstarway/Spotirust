@@ -3711,21 +3711,33 @@ fn playlist_banner(
     ui.add_space(18.0);
 }
 
-pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
-    let me = app.user.as_ref().filter(|user| user.id == id);
-    let title = app
-        .user_names
+pub(super) fn profile_name<'a>(app: &'a App, id: &'a str) -> &'a str {
+    app.user_names
         .get(id)
         .and_then(|n| n.as_deref())
-        .or_else(|| me.map(|user| user.name()))
+        .filter(|name| !name.trim().is_empty())
+        .or_else(|| {
+            app.user
+                .as_ref()
+                .filter(|user| user.id == id)
+                .map(|user| user.name())
+        })
         .unwrap_or(id)
-        .to_owned();
-    let image = app
-        .user_images
+}
+
+pub(super) fn profile_image<'a>(app: &'a App, id: &str) -> Option<&'a str> {
+    app.user_images
         .get(id)
-        .cloned()
-        .flatten()
-        .or_else(|| pick_image(&me?.images, app.art_px(200.0)).map(str::to_owned));
+        .and_then(|image| image.as_deref())
+        .or_else(|| {
+            let me = app.user.as_ref().filter(|user| user.id == id)?;
+            pick_image(&me.images, app.art_px(200.0))
+        })
+}
+
+pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
+    let title = profile_name(app, id).to_owned();
+    let image = profile_image(app, id).map(str::to_owned);
     let public_total = app
         .profile_page
         .as_ref()
@@ -3756,7 +3768,33 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
             description: None,
         },
     );
-    ui.add_space(16.0);
+    ui.add_space(12.0);
+    if crate::link::user_id(id) {
+        let palette = app.palette;
+        ui.push_id(("profile-actions", id), |ui| {
+            ui.horizontal(|ui| {
+                let button = |ui: &mut egui::Ui, icon, tip: &str| {
+                    theme::icon_button(ui, icon, 22.0, palette.secondary, palette.text, tip)
+                        .clicked()
+                };
+                if button(ui, Icon::Share, &gettext(app.locale, "Copy link")) {
+                    let owner = crate::link::encoded_user_id(id);
+                    app.actions
+                        .push(Action::CopyLink(format!("spotify:user:{owner}")));
+                }
+                if app.network_reachable
+                    && !app.offline
+                    && app.profile_page.as_ref().is_some_and(|p| {
+                        p.owner == id && p.playlists.loaded_once && !p.playlists.loading
+                    })
+                    && button(ui, Icon::Refresh, &gettext(app.locale, "Refresh"))
+                {
+                    app.actions.push(Action::Reload(Page::User(id.into())));
+                }
+            });
+        });
+        ui.add_space(12.0);
+    }
     public_playlists(app, ui, id, &title, public_total);
     ui.push_id(("profile-stats", id), |ui| {
         super::home::profile_stats(app, ui, id)
@@ -3844,6 +3882,8 @@ fn public_playlists(
         theme::subtle(ui, &palette, &gettext(app.locale, "No matches."));
     }
     let height = widgets::card_row_height(ui);
+    let current = app.playing_context_uri();
+    let mut actions = Vec::new();
     widgets::virtual_wrapped_cards(
         ui,
         matches.as_ref().map_or(count, |rows| rows.len()),
@@ -3854,29 +3894,43 @@ fn public_playlists(
                 .profile_page
                 .as_ref()
                 .and_then(|profile| profile.playlists.items.get(index))
-                .cloned()
             else {
                 return;
             };
+            let uri = &playlist.uri;
+            let here = current.as_ref() == Some(uri);
             let card = widgets::card(
                 ui,
                 app,
                 playlist.cover_image(app.art_px(widgets::CARD_ART)),
                 &playlist.name,
                 title,
-                widgets::CardCover::square(false).for_item(&playlist.uri),
+                widgets::CardCover::square(here && app.believed_playing()).for_item((uri, here)),
             );
             if card.play {
-                app.actions.push(Action::PlayContext {
-                    uri: playlist.uri,
-                    offset_uri: None,
-                    offset_index: None,
+                actions.push(if here {
+                    Action::TogglePlay
+                } else {
+                    Action::PlayContext {
+                        uri: uri.clone(),
+                        offset_uri: None,
+                        offset_index: None,
+                    }
                 });
             } else if card.clicked {
-                app.actions.push(Action::Open(Page::Playlist(playlist.id)));
+                actions.push(Action::Open(Page::Playlist(playlist.id.clone())));
             }
+            super::card_menu::show(
+                ui,
+                &card.response,
+                ("profile-playlist-menu", id, uri),
+                |menu| {
+                    actions.extend(widgets::profile_card_actions(menu, app, playlist));
+                },
+            );
         },
     );
+    app.actions.extend(actions);
     if (catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12 {
         return;
     }
