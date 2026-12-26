@@ -5459,3 +5459,7 @@ msgstr "au monde"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "Boutique"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "Vous seul pouvez voir ces statistiques"

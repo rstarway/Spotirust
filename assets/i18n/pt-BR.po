@@ -5399,3 +5399,7 @@ msgstr "no mundo"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "Loja"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "Só você pode ver estas estatísticas"

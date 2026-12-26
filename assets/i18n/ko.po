@@ -5293,3 +5293,7 @@ msgstr "전 세계"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "굿즈"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "나만 볼 수 있는 통계입니다"

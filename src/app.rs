@@ -8116,6 +8116,33 @@ impl App {
         self.load_recents(true);
     }
 
+    /// Creation, renames and visibility edits change the public list.
+    /// Drop the old generation, even if a continuation is still in flight.
+    fn invalidate_own_profile(&mut self) {
+        let Some(profile) = &mut self.profile_page else {
+            return;
+        };
+        if self
+            .user
+            .as_ref()
+            .is_none_or(|user| user.id != profile.owner)
+        {
+            return;
+        }
+        let owner = profile.owner.clone();
+        let query = std::mem::take(&mut profile.filter.query);
+        self.load_generation = self.load_generation.wrapping_add(1);
+        *profile = ProfilePage {
+            owner: owner.clone(),
+            generation: self.load_generation,
+            ..Default::default()
+        };
+        profile.filter.query = query;
+        if matches!(self.page(), Page::User(open) if *open == owner) {
+            self.ensure_loaded(Page::User(owner));
+        }
+    }
+
     fn request_profile_page(&mut self) {
         let Some(profile) = &mut self.profile_page else {
             return;
@@ -9516,15 +9543,26 @@ impl App {
     }
 
     fn set_playlist_cover(&mut self, id: &str, cover: &crate::playlist_cover::Cover) {
-        if let Some(page) = self.playlist_pages.get_mut(id)
-            && let Some(playlist) = page.playlist.get_mut()
+        self.set_playlist_images(id, &cover_images(cover));
+    }
+
+    fn set_playlist_images(&mut self, id: &str, images: &[crate::api::models::Image]) {
+        let page = self
+            .playlist_pages
+            .get_mut(id)
+            .and_then(|page| page.playlist.get_mut());
+        let library = self.library.playlists.get_mut().into_iter().flatten();
+        let public = self
+            .profile_page
+            .iter_mut()
+            .flat_map(|profile| &mut profile.playlists.items);
+        for playlist in page
+            .into_iter()
+            .chain(library)
+            .chain(public)
+            .filter(|p| p.id == id)
         {
-            playlist.images = cover_images(cover);
-        }
-        if let Some(playlists) = self.library.playlists.get_mut() {
-            for playlist in playlists.iter_mut().filter(|playlist| playlist.id == id) {
-                playlist.images = cover_images(cover);
-            }
+            playlist.images = images.to_vec();
         }
     }
 
@@ -9589,16 +9627,7 @@ impl App {
         match result {
             Ok(true) => {
                 self.uploaded_covers.remove(id);
-                if let Some(page) = self.playlist_pages.get_mut(id)
-                    && let Some(playlist) = page.playlist.get_mut()
-                {
-                    playlist.images = images.clone();
-                }
-                if let Some(playlists) = self.library.playlists.get_mut() {
-                    for playlist in playlists.iter_mut().filter(|playlist| playlist.id == id) {
-                        playlist.images = images.clone();
-                    }
-                }
+                self.set_playlist_images(id, &images);
             }
             Ok(false) => {
                 pending
@@ -10651,6 +10680,9 @@ impl App {
                         if showing_submission {
                             self.open(Page::Playlist(playlist.id));
                         }
+                        if playlist.public != Some(false) {
+                            self.invalidate_own_profile();
+                        }
                     }
                     Err(error) => {
                         self.toast_error(
@@ -10719,6 +10751,7 @@ impl App {
                 match result {
                     Ok(()) => {
                         self.toast(gettext(self.locale, "Playlist updated"));
+                        self.invalidate_own_profile();
                         self.playlist_pages.remove(&id);
                         self.load_playlists();
                         if matches!(self.page(), Page::Playlist(current) if *current == id) {
@@ -33806,6 +33839,50 @@ pub(crate) mod tests {
             album_group: album_group.map(str::to_string),
             ..Album::default()
         }
+    }
+
+    #[test]
+    fn playlist_edits_invalidate_only_our_profile_and_ignore_the_old_page() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        app.open(Page::User("alice".into()));
+        let before = app.profile_page.as_ref().unwrap().generation;
+        let reply = |generation| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            public_total: None,
+            shelf_capped: false,
+            result: Ok(playlist_page(&["a", "b"], 0, 2)),
+        };
+        app.handle_api(reply(before));
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.filter.query = "rock".into();
+        let cover = test_cover();
+        app.set_playlist_cover("a", &cover);
+        assert_eq!(
+            app.profile_page.as_ref().unwrap().playlists.items[0].images,
+            cover_images(&cover)
+        );
+        let updated = || ApiResponse::PlaylistUpdated {
+            id: "a".into(),
+            result: Ok(()),
+        };
+        app.handle_api(updated());
+        app.handle_api(reply(before));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_ne!(profile.generation, before);
+        assert_eq!(profile.filter.query, "rock");
+        assert!(profile.playlists.loading && profile.playlists.items.is_empty());
+        app.open(Page::User("another".into()));
+        let other_generation = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(updated());
+        assert_eq!(
+            app.profile_page.as_ref().unwrap().generation,
+            other_generation
+        );
+        app.backend.shutdown();
     }
 
     #[test]

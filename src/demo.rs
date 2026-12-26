@@ -1131,6 +1131,17 @@ fn place_skin(source: &std::path::Path, folder: &std::path::Path) -> std::io::Re
     written.map(|()| name)
 }
 
+fn empty_profile_preview(app: &mut App) {
+    let owner = "demo".to_owned();
+    app.open(Page::User(owner.clone()));
+    let mut profile = ProfilePage {
+        owner,
+        ..Default::default()
+    };
+    profile.playlists.absorb(0, crate::demo::page(Vec::new()));
+    app.profile_page = Some(profile);
+}
+
 fn profile_preview(app: &mut App) {
     let owner = "demo".to_owned();
     app.open(Page::User(owner.clone()));
@@ -1258,6 +1269,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 }
             }
             "profile-preview" => profile_preview(app),
+            "profile-empty" => empty_profile_preview(app),
             "playlist-banner" => {
                 if let Some(page) = app.playlist_pages.get_mut("pl1")
                     && let Some(playlist) = page.playlist.get_mut()
@@ -3480,6 +3492,92 @@ mod tests {
         );
         assert_eq!(app.page(), &Page::User("demo".into()));
         assert_eq!(app.playing_context_uri(), before);
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn private_charts_and_creation_are_exclusive_to_the_current_account() {
+        use crate::i18n::{Locale, gettext};
+        let (ctx, mut app) = accessible_app("profile-empty");
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "demo");
+        app.network_reachable = true;
+        app.offline = false;
+        empty_profile_preview(&mut app);
+        for (locale, width) in [(Locale::English, 380.0), (Locale::Russian, 1100.0)] {
+            app.locale = locale;
+            let size = egui::vec2(width, 1800.0);
+            let draw = |app: &mut App, events| view_frame_sized(&ctx, app, events, view, size);
+            let create = gettext(locale, "Create a playlist");
+            let private = gettext(locale, "Only you can see these stats");
+            let artists = gettext(locale, "Your top artists");
+            let songs = gettext(locale, "Your top songs");
+            let empty = gettext(locale, "No public playlists");
+            let filter = gettext(locale, "Search loaded playlists");
+            let account = app.user.clone().unwrap();
+            draw(&mut app, vec![]);
+            let data = draw(&mut app, vec![]);
+            for label in [&create, &private, &artists, &songs, &empty] {
+                let rect = sidebar_text(&data, label);
+                assert!(
+                    rect.left() >= 0.0 && rect.right() <= width + 0.5,
+                    "{label}: {rect:?}"
+                );
+            }
+            assert!(data.iter().all(|(text, _)| text != filter.as_ref()));
+            let click = |app: &mut App, label: &str| {
+                app.actions.clear();
+                draw(
+                    app,
+                    pointer_click(
+                        sidebar_text(&data, label).center(),
+                        egui::PointerButton::Primary,
+                    ),
+                );
+            };
+            click(&mut app, &create);
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::ShowDialog(crate::model::Dialog::CreatePlaylist {
+                    public: false,
+                    ..
+                })]
+            ));
+            click(&mut app, &songs);
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::Open(Page::TopSongs)]
+            ));
+            click(&mut app, &artists);
+            assert!(matches!(
+                app.actions.as_slice(),
+                [Action::Open(Page::HomeSection(
+                    crate::model::HomeSection::TopArtists
+                ))]
+            ));
+            for visitor in [
+                Some(User {
+                    id: "other".into(),
+                    ..Default::default()
+                }),
+                None,
+            ] {
+                app.user = visitor;
+                let data = draw(&mut app, vec![]);
+                assert!(data.iter().any(|(s, _)| s == empty.as_ref()));
+                for label in [&create, &private, &artists, &songs] {
+                    assert!(data.iter().all(|(s, _)| s != label.as_ref()), "{label}");
+                }
+            }
+            app.user = Some(account);
+        }
+        app.home.top_artists = Loadable::Loaded(vec![]);
+        app.home.top_tracks = Loadable::Failed("Forbidden".into());
+        let data = view_frame(&ctx, &mut app, vec![], view);
+        assert!(
+            data.iter()
+                .all(|(s, _)| s != "Forbidden" && s != "Эта статистика видна только тебе")
+        );
         app.backend.shutdown();
     }
 

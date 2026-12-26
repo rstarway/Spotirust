@@ -5376,3 +5376,7 @@ msgstr "世界順位"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "グッズ"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "この統計はあなただけが閲覧できます"

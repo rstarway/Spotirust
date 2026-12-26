@@ -5367,3 +5367,7 @@ msgstr "i världen"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "Merch"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "Bara du kan se den här statistiken"

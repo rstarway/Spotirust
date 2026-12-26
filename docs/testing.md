@@ -712,6 +712,8 @@ Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build 
 
 ### Profile checks
 
+With the demo build, compare `--demo-show profile-empty` with `--demo-show profile-preview`. Both represent the signed-in user. Top artists and top songs use the data already loaded for Home. Open another profile and verify that neither chart is visible. The create action requires a connection. Opening its dialog must not publish a playlist.
+
 Open your own profile from the avatar menu and from a playlist you own. Repeat with a different owner. A successful read of Spotify’s editorial profile alone does not cover this test.
 
 - Compare the first cards with the playlists you made public. A private playlist, a followed playlist and a playlist with unknown visibility must stay out of the library fallback. Do not use the library total as the public count.

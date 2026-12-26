@@ -3,6 +3,7 @@
 ## 0.3.0
 
 - [x] Handle missing profile shelves without requesting the retired user-playlists endpoint with a personal registration. Keep private and followed rows out of the fallback.
+- [x] Reuse the listener’s charts on their own profile and refresh playlist details after edits. Keep the charts out of other profiles.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [ ] Compare Featured On, artist-owned playlists and tour dates. Only show sections backed by the current artist’s data.

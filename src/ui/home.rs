@@ -1087,6 +1087,47 @@ fn track_rows(app: &mut App, ui: &mut egui::Ui, rows: HomeRows) {
     }
 }
 
+/// Reuse the signed-in listener’s existing Home data. Do not fetch history
+/// when opening a profile or attribute the visitor’s charts to another user.
+pub(super) fn profile_stats(app: &mut App, ui: &mut egui::Ui, owner: &str) {
+    if owner.is_empty() || app.user_id() != Some(owner) {
+        return;
+    }
+    let artists = app
+        .home
+        .top_artists
+        .get()
+        .is_some_and(|items| !items.is_empty());
+    let songs = app
+        .home
+        .top_tracks
+        .get()
+        .is_some_and(|items| !items.is_empty());
+    if !artists && !songs {
+        return;
+    }
+    let palette = app.palette;
+    ui.add_space(24.0);
+    theme::subtle(
+        ui,
+        &palette,
+        &gettext(app.locale, "Only you can see these stats"),
+    );
+    if artists {
+        shelf(app, ui, HomeSection::TopArtists);
+    }
+    if let Some(tracks) = app.home.top_tracks.get().filter(|items| !items.is_empty()) {
+        ui.add_space(12.0);
+        let title = gettext(app.locale, "Your top songs");
+        if theme::link(ui, &*title, theme::bold(21.0), palette.text).clicked() {
+            app.actions.push(Action::Open(Page::TopSongs));
+        }
+        theme::subtle(ui, &palette, &app.home.top_period.label(app.locale));
+        ui.add_space(6.0);
+        track_rows(app, ui, HomeRows::new(tracks, 4));
+    }
+}
+
 fn top_tracks(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let title = gettext(app.locale, "Your top songs");

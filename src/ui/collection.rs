@@ -3712,8 +3712,6 @@ fn playlist_banner(
 }
 
 pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
-    let page = Page::User(id.into());
-    let palette = app.palette;
     let me = app.user.as_ref().filter(|user| user.id == id);
     let title = app
         .user_names
@@ -3728,7 +3726,6 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         .cloned()
         .flatten()
         .or_else(|| pick_image(&me?.images, app.art_px(200.0)).map(str::to_owned));
-    let heading = gettext(app.locale, "Public playlists");
     let public_total = app
         .profile_page
         .as_ref()
@@ -3760,7 +3757,27 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         },
     );
     ui.add_space(16.0);
-    theme::text(ui, heading, theme::semibold(22.0), palette.text);
+    public_playlists(app, ui, id, &title, public_total);
+    ui.push_id(("profile-stats", id), |ui| {
+        super::home::profile_stats(app, ui, id)
+    });
+}
+
+fn public_playlists(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    id: &str,
+    title: &str,
+    public_total: Option<u32>,
+) {
+    let palette = app.palette;
+    let page = Page::User(id.into());
+    theme::text(
+        ui,
+        gettext(app.locale, "Public playlists"),
+        theme::semibold(22.0),
+        palette.text,
+    );
     ui.add_space(10.0);
     let Some(profile) = app
         .profile_page
@@ -3846,7 +3863,7 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
                 app,
                 playlist.cover_image(app.art_px(widgets::CARD_ART)),
                 &playlist.name,
-                &title,
+                title,
                 widgets::CardCover::square(false).for_item(&playlist.uri),
             );
             if card.play {
@@ -3880,6 +3897,25 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         );
     } else if count == 0 && !more && !expand {
         theme::subtle(ui, &palette, &gettext(app.locale, "No public playlists"));
+        if app.user_id() == Some(id)
+            && !id.is_empty()
+            && app.network_reachable
+            && !app.offline
+            && theme::soft_button(
+                ui,
+                &palette,
+                Some(Icon::Plus),
+                &gettext(app.locale, "Create a playlist"),
+                false,
+            )
+            .clicked()
+        {
+            app.actions.push(Action::ShowDialog(Dialog::CreatePlaylist {
+                name: String::new(),
+                public: false,
+                add_uris: Default::default(),
+            }));
+        }
     } else if (more || expand) && theme::soft_button(ui, &palette, None, &label, false).clicked() {
         app.actions.push(Action::LoadMore(page));
     }

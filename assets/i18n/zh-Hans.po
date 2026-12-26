@@ -5190,3 +5190,7 @@ msgstr "全球排名"
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr "周边商品"
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr "只有你能看到这些统计数据"

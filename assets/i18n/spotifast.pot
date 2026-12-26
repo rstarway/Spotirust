@@ -4706,3 +4706,7 @@ msgstr ""
 #: src/ui/artist.rs
 msgid "Merch"
 msgstr ""
+
+#: src/ui/home.rs
+msgid "Only you can see these stats"
+msgstr ""
