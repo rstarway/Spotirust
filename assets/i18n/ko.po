@@ -5281,3 +5281,7 @@ msgstr "링크 무시"
 
 #~ msgid "PulseAudio also covers PipeWire. Rodio talks to ALSA directly."
 #~ msgstr "PulseAudio는 PipeWire도 지원합니다. Rodio는 ALSA와 직접 통신합니다."
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "이 프로필의 공개 플레이리스트를 불러올 수 없습니다."

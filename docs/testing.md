@@ -702,6 +702,15 @@ Run `python packaging/windows/test-spotirust-update.py --dist <build-directory> 
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
 
+### Profile checks
+
+Open your own profile from the avatar menu and from a playlist you own. Repeat with a different owner. A successful read of Spotify’s editorial profile alone does not cover this test.
+
+- Compare the first cards with the playlists you made public. A private playlist, a followed playlist and a playlist with unknown visibility must stay out of the library fallback. Do not use the library total as the public count.
+- Test an empty public list separately from missing profile data. A missing list without an explicit zero should trigger a fallback. With no visible rows, at most three library pages load per action. Continue with **Load more**.
+- Deny a continuation, then retry. The loaded cards and search must survive. Check the message in English and Russian. Switch accounts while a page is loading and confirm the old reply is ignored.
+- Repeat once before the playback session connects and once after it connects. Record route, counts and outcome only.
+
 ### Signed-in catalog check
 
 The live test uses the installed playback session and a direct HTTP client. Run it only on a machine where that account and a direct connection may be used. It reads public catalog data without starting a player, advertising a device or modifying a library. The regular test suite skips it.

@@ -3810,12 +3810,14 @@ pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
         });
         ui.add_space(6.0);
     }
-    ui.add(
-        egui::TextEdit::singleline(&mut profile.filter.query)
-            .id_salt(("public-playlist-filter", id, profile.generation))
-            .hint_text(gettext(app.locale, "Search loaded playlists").as_ref())
-            .desired_width(310.0_f32.min((ui.available_width() - 12.0).max(0.0))),
-    );
+    if count > 0 {
+        ui.add(
+            egui::TextEdit::singleline(&mut profile.filter.query)
+                .id_salt(("public-playlist-filter", id, profile.generation))
+                .hint_text(gettext(app.locale, "Search loaded playlists").as_ref())
+                .desired_width(310.0_f32.min((ui.available_width() - 12.0).max(0.0))),
+        );
+    }
     let matches = profile.filter.matches(list);
     if catalog && let Some(message) = &error {
         widgets::error_with_retry(ui, app, message, Some(|| Action::LoadMore(page.clone())));

@@ -8259,7 +8259,15 @@ impl App {
                     profile.playlists.next_offset = Some(0);
                 }
                 if profile.playlists.can_load_more() {
-                    profile.empty_pages_left = if profile.catalog_started { 2 } else { 0 };
+                    // A library page may contain only private or followed playlists.
+                    // Bound automatic continuation even for an entirely hidden library.
+                    profile.empty_pages_left = if profile.catalog_started
+                        || self.user.as_ref().is_some_and(|user| user.id == id)
+                    {
+                        2
+                    } else {
+                        0
+                    };
                     self.request_profile_page();
                 }
             }
@@ -11470,6 +11478,7 @@ impl App {
                 owner,
                 result,
             } => {
+                let visible = matches!(self.page(), Page::User(open) if *open == id);
                 if let Some(profile) = &mut self.profile_page
                     && profile.owner == id
                     && profile.generation == generation
@@ -11487,9 +11496,7 @@ impl App {
                         }
                         Ok(page) if catalog || offset > 0 => {
                             profile.next_shelf_limit = None;
-                            if profile.append_catalog(page)
-                                && matches!(self.page(), Page::User(open) if *open == id)
-                            {
+                            if profile.append_catalog(page) && visible {
                                 self.request_profile_page();
                             }
                             return;
@@ -11504,10 +11511,28 @@ impl App {
                                 && page.items.is_empty()
                                 && page.next_offset().is_none();
                             profile.playlists.absorb(offset, page);
+                            if owner.is_none() {
+                                // A library total counts private and followed rows as well.
+                                profile.playlists.total = None;
+                                if visible
+                                    && profile.playlists.items.is_empty()
+                                    && profile.advance_past_hidden()
+                                {
+                                    self.request_profile_page();
+                                }
+                            }
                         }
-                        Err(error) => profile
-                            .playlists
-                            .fail(friendly_api_error(self.locale, &error)),
+                        Err(error) => profile.playlists.fail(match error {
+                            crate::api::ApiError::ProfileUnavailable
+                            | crate::api::ApiError::Status {
+                                status: 403 | 404, ..
+                            } => gettext(
+                                self.locale,
+                                "Public playlists are unavailable for this profile.",
+                            )
+                            .into_owned(),
+                            _ => friendly_api_error(self.locale, &error),
+                        }),
                     }
                     // The session includes the owner even for an empty shelf.
                     // Only the Web API fallback needs a separate profile read.
@@ -33781,6 +33806,60 @@ pub(crate) mod tests {
             album_group: album_group.map(str::to_string),
             ..Album::default()
         }
+    }
+
+    #[test]
+    fn own_profile_skips_hidden_pages_and_keeps_cards_after_denial() {
+        let mut app = connected_listener();
+        app.locale = Locale::Russian;
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        let generation = app.profile_page.as_ref().unwrap().generation;
+        let reply = |offset, result| ApiResponse::ProfilePlaylists {
+            id: "alice".into(),
+            generation,
+            offset,
+            owner: None,
+            public_total: None,
+            shelf_capped: false,
+            result,
+        };
+        for offset in [0, 2, 4] {
+            assert!(app.profile_page.as_ref().unwrap().playlists.loading);
+            app.handle_api(reply(offset, Ok(playlist_page(&[], offset, 90))));
+        }
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.playlists.next_offset, Some(6));
+        assert!(!profile.playlists.loading);
+        assert_eq!(profile.playlists.total, None);
+        app.load_more(page.clone());
+        app.handle_api(reply(6, Ok(playlist_page(&["public"], 6, 90))));
+        app.handle_api(reply(8, Err(crate::api::ApiError::ProfileUnavailable)));
+        assert!(app.profile_page.as_ref().unwrap().playlists.error.is_none());
+        for error in [
+            crate::api::ApiError::ProfileUnavailable,
+            crate::api::ApiError::Status {
+                status: 403,
+                message: "Forbidden".into(),
+            },
+        ] {
+            app.load_more(page.clone());
+            app.handle_api(reply(8, Err(error)));
+            let list = &app.profile_page.as_ref().unwrap().playlists;
+            assert_eq!(list.items.len(), 1);
+            assert_eq!(list.next_offset, Some(8));
+            assert_eq!(
+                list.error.as_deref(),
+                Some("Открытые плейлисты этого профиля недоступны.")
+            );
+        }
+        app.load_more(page);
+        app.handle_api(reply(8, Ok(playlist_page(&["public", "another"], 8, 10))));
+        let list = &app.profile_page.as_ref().unwrap().playlists;
+        assert_eq!(list.items.len(), 2);
+        assert!(list.error.is_none() && list.next_offset.is_none());
+        app.backend.shutdown();
     }
 
     #[test]

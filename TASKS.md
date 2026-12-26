@@ -1,5 +1,12 @@
 # Spotirust tasks
 
+## 0.3.0
+
+- [x] Handle missing profile shelves without requesting the retired user-playlists endpoint with a personal registration. Keep private and followed rows out of the fallback.
+- [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
+- [ ] Match the artist About card at compact and widescreen sizes. Use gallery photos, listener counts, world rank and merchandise when available.
+- [ ] Compare the Now Playing header, long track titles, credits and lyrics preview at both widths.
+
 ## Windows release roadmap
 
 | Stage | Goal | Status |

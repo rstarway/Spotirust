@@ -5416,3 +5416,7 @@ msgstr "Ігнорувати посилання"
 
 #~ msgid "Spotify does not let apps remove one queued song."
 #~ msgstr "Spotify не дозволяє застосункам видаляти з черги окрему пісню."
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "Відкриті плейлісти цього профілю недоступні."

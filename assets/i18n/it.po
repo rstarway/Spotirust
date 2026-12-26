@@ -5404,3 +5404,7 @@ msgstr "Ignora link"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "Riduci animazioni del testo"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "Le playlist pubbliche di questo profilo non sono disponibili."

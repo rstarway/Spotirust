@@ -5675,7 +5675,10 @@ fn operation_for(api: &ApiGateway, request: &ApiRequest) -> Operation {
             Operation::PlaylistMutation(api.playlist_access(playlist_id))
         }
         ApiRequest::ArtistTopTracks { .. } => Operation::ArtistTopTracks,
-        ApiRequest::ProfilePlaylists { .. } => Operation::Catalog,
+        ApiRequest::ProfilePlaylists { id, .. } if same_account(id, api.account().as_ref()) => {
+            Operation::UserData
+        }
+        ApiRequest::ProfilePlaylists { .. } => Operation::UnsupportedDevelopmentMode,
         ApiRequest::RelatedArtists { .. } => Operation::RelatedArtists,
         ApiRequest::Recommendations { .. } => Operation::UnsupportedDevelopmentMode,
         ApiRequest::Artist { .. }
@@ -6548,7 +6551,7 @@ async fn handle(
             shelf_capped: false,
             owner: None,
             generation,
-            result: routed!(profile_playlists(&id, offset)),
+            result: routed!(profile_playlists(&id, api.account().as_ref(), offset)),
             id,
             offset,
         },
@@ -10900,6 +10903,36 @@ fn playback_account_matches(credentials: &Credentials, account: Option<AccountId
 mod session_tests {
     use super::*;
     use crate::session_reads::Failure;
+
+    #[test]
+    fn only_a_verified_owner_can_request_their_own_profile_library() {
+        let api = ApiGateway::new(
+            crate::http::plain_client(),
+            Arc::new(NetActivity::default()),
+        );
+        let request = ApiRequest::ProfilePlaylists {
+            id: "alice".into(),
+            generation: 1,
+            offset: 0,
+            shelf_limit: Some(100),
+        };
+        assert_eq!(
+            operation_for(&api, &request),
+            Operation::UnsupportedDevelopmentMode
+        );
+        for (name, expected) in [
+            ("alice", Operation::UserData),
+            ("bob", Operation::UnsupportedDevelopmentMode),
+        ] {
+            api.set_state(
+                ApiSource::Personal,
+                SessionState::Ready {
+                    account: AccountId::new(name),
+                },
+            );
+            assert_eq!(operation_for(&api, &request), expected);
+        }
+    }
 
     /// Queued Shared and session work must not delay a Personal background read.
     #[tokio::test]

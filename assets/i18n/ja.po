@@ -5364,3 +5364,7 @@ msgstr "リンクを無視"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "歌詞の動きを減らす"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "このプロフィールの公開プレイリストは利用できません。"

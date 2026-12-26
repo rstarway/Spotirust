@@ -27,6 +27,8 @@ const MAX_RETRY_AFTER: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug, Error)]
 pub enum ApiError {
+    #[error("Public playlists are unavailable for this profile.")]
+    ProfileUnavailable,
     #[error("not signed in")]
     NotSignedIn,
     #[error("Soloist cannot perform this command in local-only mode")]
@@ -1122,16 +1124,29 @@ impl ApiClient {
 
     // ---- playlists ---------------------------------------------------------
 
-    pub async fn profile_playlists(&self, id: &str, offset: u32) -> Result<Page<Playlist>> {
+    /// Only a verified owner may use the library endpoint. The older user
+    /// endpoint is unavailable to personal registrations, even for oneself.
+    pub async fn profile_playlists(
+        &self,
+        id: &str,
+        account: Option<&super::AccountId>,
+        offset: u32,
+    ) -> Result<Page<Playlist>> {
         if !crate::link::user_id(id) {
             return Err(ApiError::Decode("Invalid profile ID".into()));
         }
-        let mut page: Page<Playlist> = self
-            .get(
+        let account = account.ok_or(ApiError::NotSignedIn)?;
+        let mut page: Page<Playlist> = if account.as_str() == id {
+            self.my_playlists(offset, 50).await?
+        } else if self.source == ApiSource::Shared {
+            self.get(
                 &format!("/users/{}/playlists", crate::link::encoded_user_id(id)),
                 &[("limit", "50".to_string()), ("offset", offset.to_string())],
             )
-            .await?;
+            .await?
+        } else {
+            return Err(ApiError::ProfileUnavailable);
+        };
         if page.offset != offset {
             return Err(ApiError::Decode(
                 "Unexpected profile playlist offset".into(),
@@ -1638,20 +1653,26 @@ mod tests {
     async fn profile_catalog_checks_offsets_owner_and_visibility_before_playing() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client = client_with_token(
+        let mut client = client_with_token(
             Some(format!("http://{}", listener.local_addr().unwrap())),
             "test-only",
         );
+        let visitor = crate::api::AccountId::new("visitor");
+        let owner = crate::api::AccountId::new("zoé");
         let server = tokio::spawn(async move {
-            for offset in [0, 50, 100] {
+            for (path, offset) in [
+                ("users/zo%C3%A9", 0),
+                ("users/zo%C3%A9", 50),
+                ("users/zo%C3%A9", 100),
+                ("me", 0),
+                ("me", 50),
+            ] {
                 let (socket, _) = listener.accept().await.unwrap();
                 let mut stream = BufReader::new(socket);
                 let mut line = String::new();
                 stream.read_line(&mut line).await.unwrap();
                 assert!(
-                    line.starts_with(&format!(
-                        "GET /users/zo%C3%A9/playlists?limit=50&offset={offset} "
-                    )),
+                    line.starts_with(&format!("GET /{path}/playlists?limit=50&offset={offset} ")),
                     "{line}"
                 );
                 loop {
@@ -1674,17 +1695,44 @@ mod tests {
                 stream.get_mut().write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
             }
         });
-        let first = client.profile_playlists("zoé", 0).await.unwrap();
+        let first = client
+            .profile_playlists("zoé", Some(&visitor), 0)
+            .await
+            .unwrap();
         assert!(first.items.is_empty());
         assert_eq!(first.next_offset(), Some(50));
-        let next = client.profile_playlists("zoé", 50).await.unwrap();
+        let next = client
+            .profile_playlists("zoé", Some(&visitor), 50)
+            .await
+            .unwrap();
         assert_eq!(next.items.len(), 1);
         assert_eq!(next.items[0].uri, "spotify:playlist:visible");
         assert_eq!(next.next_offset(), Some(100));
         assert!(matches!(
-            client.profile_playlists("zoé", 100).await,
+            client.profile_playlists("zoé", Some(&visitor), 100).await,
             Err(ApiError::Decode(_))
         ));
+        client.source = ApiSource::Personal;
+        assert!(matches!(
+            client.profile_playlists("zoé", None, 0).await,
+            Err(ApiError::NotSignedIn)
+        ));
+        assert!(matches!(
+            client.profile_playlists("zoé", Some(&visitor), 0).await,
+            Err(ApiError::ProfileUnavailable)
+        ));
+        let first = client
+            .profile_playlists("zoé", Some(&owner), 0)
+            .await
+            .unwrap();
+        assert!(first.items.is_empty());
+        assert_eq!(first.next_offset(), Some(50));
+        let next = client
+            .profile_playlists("zoé", Some(&owner), 50)
+            .await
+            .unwrap();
+        assert_eq!(next.items.len(), 1);
+        assert_eq!(next.items[0].uri, "spotify:playlist:visible");
         server.await.unwrap();
     }
 

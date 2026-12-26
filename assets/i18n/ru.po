@@ -5405,3 +5405,7 @@ msgstr "Не открывать ссылку"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "Уменьшить анимацию текста"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "Открытые плейлисты этого профиля недоступны."

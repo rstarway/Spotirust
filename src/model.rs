@@ -1151,7 +1151,13 @@ impl ProfilePage {
         list.total = self.public_total;
         // An older public total must not cut off a newer continuation.
         list.next_offset = next;
-        if before == list.items.len() && list.next_offset.is_some() && self.empty_pages_left > 0 {
+        before == list.items.len() && self.advance_past_hidden()
+    }
+
+    /// The server may page through private, followed or duplicate rows.
+    /// Share a single automatic request budget from the first page onward.
+    pub fn advance_past_hidden(&mut self) -> bool {
+        if self.playlists.next_offset.is_some() && self.empty_pages_left > 0 {
             self.empty_pages_left -= 1;
             return true;
         }

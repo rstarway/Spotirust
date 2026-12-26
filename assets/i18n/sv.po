@@ -5355,3 +5355,7 @@ msgstr "Ignorera länken"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "Minska låttextrörelse"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "Det här kontots offentliga spellistor är inte tillgängliga."

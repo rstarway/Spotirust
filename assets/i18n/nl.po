@@ -5393,3 +5393,7 @@ msgstr "Link negeren"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "Songtekstbeweging verminderen"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "De openbare playlists van dit profiel zijn niet beschikbaar."

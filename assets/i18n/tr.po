@@ -5371,3 +5371,7 @@ msgstr "Bağlantıyı yok say"
 #~ msgid "Spotify does not let apps remove one queued song."
 #~ msgstr ""
 #~ "Spotify uygulamaların sıradan tek bir şarkıyı kaldırmasına izin vermiyor."
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "Bu profilin herkese açık çalma listelerine erişilemiyor."

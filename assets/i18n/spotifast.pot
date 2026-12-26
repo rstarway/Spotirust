@@ -4694,3 +4694,7 @@ msgstr ""
 #: src/ui/login.rs
 msgid "Ignore link"
 msgstr ""
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr ""

@@ -1486,7 +1486,11 @@ fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicSh
 
 fn parse_public_prefix(body: &serde_json::Value, id: &str, limit: u32) -> Option<PublicShelf> {
     let profile = matching_profile(body, id)?;
-    let rows = body.get("public_playlists")?.as_array()?;
+    let rows = match body.get("public_playlists") {
+        Some(serde_json::Value::Array(rows)) => rows.as_slice(),
+        None if body["total_public_playlists_count"].as_u64() == Some(0) => &[],
+        _ => return None,
+    };
     let mut seen = std::collections::HashSet::new();
     let mut items = Vec::new();
     for row in rows.iter().take(limit as usize) {
@@ -3055,6 +3059,19 @@ mod tests {
                 None
             );
         }
+    }
+
+    #[test]
+    fn profile_metadata_without_a_shelf_needs_an_explicit_zero() {
+        let mut body = serde_json::json!({"uri":"spotify:user:alice", "name":"Alice"});
+        assert!(super::parse_public_playlists(&body, "alice").is_none());
+        body["total_public_playlists_count"] = serde_json::json!(0);
+        let empty = super::parse_public_playlists(&body, "alice").unwrap();
+        assert!(empty.items.is_empty());
+        assert_eq!(empty.total, Some(0));
+        assert!(super::parse_public_playlists(&body, "other").is_none());
+        body["total_public_playlists_count"] = serde_json::json!(2);
+        assert!(super::parse_public_playlists(&body, "alice").is_none());
     }
 
     #[test]

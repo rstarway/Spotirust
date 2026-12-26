@@ -5188,3 +5188,7 @@ msgstr "忽略連結"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "減少歌詞動畫"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "無法查看此用戶的公開播放清單。"

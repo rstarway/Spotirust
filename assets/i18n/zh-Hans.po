@@ -5178,3 +5178,7 @@ msgstr "忽略链接"
 
 #~ msgid "Reduce lyrics motion"
 #~ msgstr "减少歌词动画"
+
+#: src/app.rs
+msgid "Public playlists are unavailable for this profile."
+msgstr "无法查看此用户的公开歌单。"
