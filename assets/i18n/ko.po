@@ -5314,3 +5314,27 @@ msgstr "투어 중"
 msgid "Following {count}"
 msgid_plural "Following {count}"
 msgstr[0] "팔로우 {count}명"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "피처링 아티스트"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "리믹서"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "배우"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "작곡가"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "지휘자"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "오케스트라"

@@ -5421,3 +5421,27 @@ msgid "Following {count}"
 msgid_plural "Following {count}"
 msgstr[0] "Seguindo {count}"
 msgstr[1] "Seguindo {count}"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "Artista convidado"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "Remixer"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "Ator"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "Compositor"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "Maestro"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "Orquestra"

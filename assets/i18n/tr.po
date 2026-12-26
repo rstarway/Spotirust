@@ -5405,3 +5405,27 @@ msgid "Following {count}"
 msgid_plural "Following {count}"
 msgstr[0] "{count} takip"
 msgstr[1] "{count} takip"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "Konuk sanatçı"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "Remiks sanatçısı"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "Oyuncu"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "Besteci"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "Orkestra şefi"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "Orkestra"

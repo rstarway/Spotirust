@@ -152,6 +152,8 @@ pub struct LocalTrack {
     pub uri: String,
     pub title: String,
     pub artists: Vec<ArtistRef>,
+    /// Spotify's role for each artist in playback order, empty when unavailable.
+    pub artist_roles: Vec<librespot_metadata::artist::ArtistRole>,
     pub album: String,
     pub art_url: Option<String>,
     pub art_small_url: Option<String>,
@@ -1688,30 +1690,33 @@ fn apply_event(state: &mut LocalState, event: PlayerEvent) -> bool {
 }
 
 fn local_track(item: &AudioItem) -> LocalTrack {
-    let (artists, album, is_episode) = match &item.unique_fields {
-        UniqueFields::Track { artists, album, .. } => (
-            artists
+    let (artists, artist_roles, album, is_episode) = match &item.unique_fields {
+        UniqueFields::Track { artists, album, .. } => {
+            let (refs, roles) = artists
                 .iter()
                 .map(|artist| {
                     let uri = Some(artist.id.to_uri());
-                    ArtistRef {
-                        id: uri
-                            .as_deref()
-                            .and_then(crate::util::uri_id)
-                            .map(str::to_string),
-                        name: artist.name.clone(),
-                        uri,
-                    }
+                    (
+                        ArtistRef {
+                            id: uri
+                                .as_deref()
+                                .and_then(crate::util::uri_id)
+                                .map(str::to_string),
+                            name: artist.name.clone(),
+                            uri,
+                        },
+                        artist.role,
+                    )
                 })
-                .collect(),
-            album.clone(),
-            false,
-        ),
+                .unzip();
+            (refs, roles, album.clone(), false)
+        }
         UniqueFields::Episode { show_name, .. } => (
             vec![ArtistRef {
                 name: show_name.clone(),
                 ..ArtistRef::default()
             }],
+            vec![],
             show_name.clone(),
             true,
         ),
@@ -1723,6 +1728,7 @@ fn local_track(item: &AudioItem) -> LocalTrack {
                     ..ArtistRef::default()
                 })
                 .collect(),
+            vec![],
             album.clone().unwrap_or_default(),
             false,
         ),
@@ -1740,6 +1746,7 @@ fn local_track(item: &AudioItem) -> LocalTrack {
         uri: item.uri.clone(),
         title: item.name.clone(),
         artists,
+        artist_roles,
         album,
         art_url,
         art_small_url,
@@ -1925,7 +1932,11 @@ mod tests {
 
     #[test]
     fn playback_metadata_preserves_each_artist_id_and_name() {
-        use librespot_metadata::artist::{ArtistWithRole, ArtistsWithRole};
+        use librespot_metadata::artist::{ArtistRole, ArtistWithRole, ArtistsWithRole};
+        let roles = [
+            ArtistRole::ARTIST_ROLE_MAIN_ARTIST,
+            ArtistRole::ARTIST_ROLE_FEATURED_ARTIST,
+        ];
 
         let credits = [
             (
@@ -1949,10 +1960,11 @@ mod tests {
                 artists: ArtistsWithRole(
                     credits
                         .iter()
-                        .map(|(uri, name)| ArtistWithRole {
+                        .zip(roles)
+                        .map(|((uri, name), role)| ArtistWithRole {
                             id: librespot_core::SpotifyUri::from_uri(uri).unwrap(),
                             name: (*name).into(),
-                            role: Default::default(),
+                            role,
                         })
                         .collect(),
                 ),
@@ -1967,6 +1979,7 @@ mod tests {
         let track = local_track(&item);
         assert_eq!(track.artist_names(), "Tyler, the Creator, Guest");
         assert_eq!(track.artists.len(), 2);
+        assert_eq!(track.artist_roles, roles);
         for (artist, (uri, name)) in track.artists.iter().zip(credits) {
             assert_eq!(artist.id.as_deref(), crate::util::uri_id(uri));
             assert_eq!(artist.uri.as_deref(), Some(uri));

@@ -5440,3 +5440,27 @@ msgid_plural "Following {count}"
 msgstr[0] "{count} подписка"
 msgstr[1] "{count} подписки"
 msgstr[2] "{count} подписок"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "Приглашённый исполнитель"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "Автор ремикса"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "Актёр"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "Композитор"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "Дирижёр"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "Оркестр"

@@ -1021,6 +1021,7 @@ fn play_here(app: &mut App) {
             .as_ref()
             .map(|now| now.artists.clone())
             .unwrap_or_default(),
+        artist_roles: vec![],
         album: now
             .as_ref()
             .map(|now| now.album_name.clone())
@@ -1519,7 +1520,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
             }
-            "now-credits" | "now-credits-narrow" => {
+            "now-credits" | "now-credits-narrow" | "now-credits-local" => {
                 app.now_playing_open = Some(true);
                 app.settings.queue_width = if surface.ends_with("-narrow") {
                     crate::theme::SIDE_PANEL_MIN_WIDTH
@@ -1538,6 +1539,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
                 app.saved.insert(artist(1).uri, false);
+                if surface == "now-credits-local" {
+                    use librespot_metadata::artist::ArtistRole::*;
+                    play_here(app);
+                    app.local.playback = crate::player::Playback::Paused;
+                    if let Some(track) = &mut app.local.track {
+                        track.artist_roles = vec![
+                            ARTIST_ROLE_MAIN_ARTIST,
+                            ARTIST_ROLE_MAIN_ARTIST,
+                            ARTIST_ROLE_COMPOSER,
+                            ARTIST_ROLE_REMIXER,
+                            ARTIST_ROLE_FEATURED_ARTIST,
+                        ];
+                    }
+                }
             }
             "queue" => app.show_queue_panel = true,
             "friends" => {
@@ -6197,6 +6212,41 @@ mod tests {
                 [Action::SeekTrack { at: 90_000, .. }]
             ));
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn now_playing_credits_follow_the_active_playback_source() {
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("local-credits");
+        app.locale = crate::i18n::Locale::Russian;
+        use librespot_metadata::artist::ArtistRole::*;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        app.local_ready = true;
+        app.local.track = Some(crate::player::LocalTrack {
+            uri: app.now_playing().unwrap().uri,
+            artists: (0..3).map(artist_ref).collect(),
+            artist_roles: vec![
+                ARTIST_ROLE_MAIN_ARTIST,
+                ARTIST_ROLE_MAIN_ARTIST,
+                ARTIST_ROLE_COMPOSER,
+            ],
+            ..Default::default()
+        });
+        app.local.playback = crate::player::Playback::Paused;
+        let draw = |app: &mut App| {
+            let size = egui::vec2(1280.0, 2100.0);
+            view_frame_sized(&ctx, app, vec![], side_panel, size);
+            let painted = view_frame_sized(&ctx, app, vec![], side_panel, size);
+            let count = |label: &str| painted.iter().filter(|(s, _)| s == label).count();
+            (count("Основной исполнитель"), count("Композитор"))
+        };
+        assert_eq!(draw(&mut app), (2, 1));
+        app.local.playback = crate::player::Playback::Stopped;
+        assert_eq!(draw(&mut app), (1, 0));
+        app.local.track.as_mut().unwrap().artist_roles.clear();
+        app.local.playback = crate::player::Playback::Paused;
+        assert_eq!(draw(&mut app), (1, 0));
         app.backend.shutdown();
     }
 

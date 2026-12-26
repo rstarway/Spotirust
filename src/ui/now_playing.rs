@@ -1231,6 +1231,31 @@ fn credit_album<'a>(app: &'a App, now: &NowPlaying) -> Option<&'a crate::api::mo
         })
 }
 
+fn credit_role(app: &App, now: &NowPlaying, index: usize) -> std::borrow::Cow<'static, str> {
+    use librespot_metadata::artist::ArtistRole::*;
+    // A pending selection may already be visible while the engine has the previous song.
+    let role = app
+        .local
+        .track
+        .as_ref()
+        .filter(|track| {
+            now.local && track.uri == now.uri && track.artists.get(index) == now.artists.get(index)
+        })
+        .and_then(|track| track.artist_roles.get(index));
+    let locale = app.locale;
+    match role {
+        Some(ARTIST_ROLE_MAIN_ARTIST) => gettext(locale, "Main Artist"),
+        Some(ARTIST_ROLE_FEATURED_ARTIST) => gettext(locale, "Featured artist"),
+        Some(ARTIST_ROLE_REMIXER) => gettext(locale, "Remixer"),
+        Some(ARTIST_ROLE_ACTOR) => gettext(locale, "Actor"),
+        Some(ARTIST_ROLE_COMPOSER) => gettext(locale, "Composer"),
+        Some(ARTIST_ROLE_CONDUCTOR) => gettext(locale, "Conductor"),
+        Some(ARTIST_ROLE_ORCHESTRA) => gettext(locale, "Orchestra"),
+        None if index == 0 => gettext(locale, "Main Artist"),
+        _ => gettext(locale, "Artist"),
+    }
+}
+
 fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool) {
     if now.is_episode || (now.artists.is_empty() && now.album_name.is_empty()) {
         return;
@@ -1258,8 +1283,6 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
     }
     let mut expanded =
         expandable && ui.data(|data| data.get_temp::<egui::Id>(expanded_id) == Some(item_id));
-    let main_artist_role = gettext(locale, "Main Artist");
-    let artist_role = gettext(locale, "Artist");
     let album_role = gettext(locale, "Album");
 
     Frame::new()
@@ -1303,11 +1326,7 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
                         app.is_saved(&uri)
                             .map(|state| (uri, follow_label(locale, state)))
                     });
-                    let role = if index == 0 {
-                        &main_artist_role
-                    } else {
-                        &artist_role
-                    };
+                    let role = credit_role(app, now, index);
                     let mut open = false;
                     let mut details = |ui: &mut egui::Ui| {
                         ui.vertical(|ui| {

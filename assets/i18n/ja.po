@@ -5397,3 +5397,27 @@ msgstr "ツアー中"
 msgid "Following {count}"
 msgid_plural "Following {count}"
 msgstr[0] "フォロー中 {count}"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "ゲストアーティスト"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "リミキサー"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "俳優"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "作曲者"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "指揮者"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "オーケストラ"

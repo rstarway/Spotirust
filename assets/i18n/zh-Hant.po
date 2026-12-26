@@ -5221,3 +5221,27 @@ msgstr "巡演中"
 msgid "Following {count}"
 msgid_plural "Following {count}"
 msgstr[0] "正在追蹤 {count}"
+
+#: src/ui/now_playing.rs
+msgid "Featured artist"
+msgstr "合作藝人"
+
+#: src/ui/now_playing.rs
+msgid "Remixer"
+msgstr "混音藝人"
+
+#: src/ui/now_playing.rs
+msgid "Actor"
+msgstr "演員"
+
+#: src/ui/now_playing.rs
+msgid "Composer"
+msgstr "作曲家"
+
+#: src/ui/now_playing.rs
+msgid "Conductor"
+msgstr "指揮"
+
+#: src/ui/now_playing.rs
+msgid "Orchestra"
+msgstr "管弦樂團"

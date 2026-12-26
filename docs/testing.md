@@ -715,6 +715,8 @@ Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build 
 
 ### Now Playing preview and credits
 
+With `--demo-show now-credits-local`, check two main artists and a composer. Select **Show all** to reveal the remixer and featured artist. Compare with the remote fixture below. It has no role metadata. Only the first row should have the main artist label.
+
 Compare `--demo-show now-credits-narrow` with `--demo-show now-credits`. Check the Russian labels in the dark theme and the English labels in the light theme.
 
 - Switch between one short line and several wrapped lines. The preview reserves three rows so **Expand** and **Credits** stay in place. A clipped line shows its full text on hover. A click on a synced line seeks to its timestamp.
