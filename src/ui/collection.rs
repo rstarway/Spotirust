@@ -3963,6 +3963,7 @@ fn public_playlists(
         palette.text,
     );
     ui.add_space(10.0);
+    let catalog_available = app.profile_catalog_available(id);
     let Some(profile) = app
         .profile_page
         .as_mut()
@@ -3972,7 +3973,7 @@ fn public_playlists(
         return;
     };
     let online = app.network_reachable;
-    let expand = profile.can_expand();
+    let expand = profile.can_expand(catalog_available);
     let list = &profile.playlists;
     let retry_page = profile.is_continuation();
     let (count, loading, error, more) = (
@@ -3998,9 +3999,10 @@ fn public_playlists(
     // Listed profiles can be hundreds of cards tall. Keep discovery and
     // progress next to the count even before the first scroll.
     let unavailable = !online && (more || expand || loading || error.is_some());
+    let controls_above = progress.is_some() || expand || catalog || (retrying && more);
     if unavailable {
         theme::subtle(ui, &palette, &gettext(app.locale, "You're offline"));
-    } else if progress.is_some() || expand || catalog {
+    } else if controls_above {
         ui.horizontal_wrapped(|ui| {
             if let Some(note) = progress {
                 theme::subtle(ui, &palette, &note);
@@ -4042,7 +4044,7 @@ fn public_playlists(
     if online {
         if let Some(message) = &error {
             widgets::error_with_retry(ui, app, message, Some(retry));
-        } else if fallback && loading && !catalog {
+        } else if fallback && loading && !controls_above {
             widgets::loading_row(ui, &palette, app.locale);
         }
     }
@@ -4125,7 +4127,9 @@ fn public_playlists(
         return;
     }
     if error.is_some()
-        || ((catalog || expand) && matches.as_ref().map_or(count, |rows| rows.len()) <= 12)
+        || (controls_above
+            && (loading || more || expand)
+            && matches.as_ref().map_or(count, |rows| rows.len()) <= 12)
     {
         return;
     }

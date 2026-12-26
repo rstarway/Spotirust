@@ -14,6 +14,9 @@
 - [x] Preserve the last reported count and visible library preview across retries. A successful response may replace either with an empty result.
 - [x] Resolve a missing playlist owner on demand using playlist metadata. Ignore replies after navigation, disconnect or account reset.
 - [x] Add an opt-in profile check that distinguishes a verified zero, public cards and an incomplete response. Exercise the library preview filter without printing account data.
+- [x] Refresh an expanded profile at its last successful size. Keep previous cards while the library skips hidden pages.
+- [x] Stop offering catalog expansion when another listener’s profile has exhausted the session results and no shared grant is available.
+- [x] Retry an interrupted follower or following list once when the session and network recover. Preserve the active search.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.

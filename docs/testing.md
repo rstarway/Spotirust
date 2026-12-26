@@ -752,9 +752,13 @@ Open your own profile from the avatar menu and from a playlist you own. Repeat w
 - Open a playlist menu by right-click or Shift+F10. Check that the editor only appears for a playlist you own with a known description and visibility. Compare the play button on the current playlist with another one.
 - Deny a continuation, then retry. The loaded cards and search must survive. Check the message in English and Russian. Switch accounts while a page is loading and confirm the old reply is ignored.
 - Filter a populated profile and interrupt a refresh. Reconnect and verify that the cards and query survive until a new list arrives. Hide the window while viewing that profile, then restore it. Repeat after navigating away. An inactive profile should release its cards, searches and connections in the tray.
+- Expand a public profile twice, filter for a late result and refresh. The requested size should match the last successful expansion. After the final session page, check that **Find more playlists** only appears if a catalog request can run. A partial count remains visible.
+- Refresh a list with existing cards when the first pages contain only private or followed playlists. Check the original cards remain through the page limit and a failed continuation. The first page with visible cards replaces the old list. Reaching the end without a public card clears it.
 - Repeat once before the playback session connects and once after it connects. Record route, counts and outcome only.
 
 ### Followers and following
+
+Start a read before the session is ready or interrupt it by disconnecting. Let the error arrive both before and after the connection recovers. Only the visible list should retry once. Check that the search survives, an ordinary server error waits for manual retry and switching accounts cancels recovery.
 
 Start with `--demo-show profile-following`. Search for a listener and an artist by name. Open an artist, go back, then use **Back** above the grid to see the profile’s playlists again. Check both the narrow light layout and the wide dark layout.
 

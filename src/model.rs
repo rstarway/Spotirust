@@ -1088,6 +1088,8 @@ impl From<Vec<Track>> for ArtistTopTracks {
 }
 
 pub struct ProfileConnections {
+    /// Only reads interrupted by startup or a lost network can retry automatically.
+    pub retry_after_connect: bool,
     pub kind: crate::session_reads::ConnectionKind,
     pub generation: u64,
     pub rows: Loadable<Vec<crate::session_reads::ProfileConnection>>,
@@ -1112,6 +1114,11 @@ pub struct ProfilePage {
     pub following: Option<u64>,
     /// The overview reached its row limit without a trustworthy total.
     pub shelf_capped: bool,
+    /// Refresh the prefix the listener already opened, including filtered cards.
+    pub loaded_shelf_limit: Option<u32>,
+    /// A filtered library response has more pages but no visible rows yet.
+    /// The first visible page replaces the old list, even at a nonzero offset.
+    pub replacing_after_hidden: bool,
     /// Next larger prefix to request. None means to use catalog paging.
     pub next_shelf_limit: Option<u32>,
     /// The public shelf and the paged catalog have independent orderings.
@@ -1121,8 +1128,11 @@ pub struct ProfilePage {
 }
 
 impl ProfilePage {
-    pub fn can_expand(&self) -> bool {
-        !self.catalog_started
+    /// Larger public prefixes use the session. Once those run out, the
+    /// catalog can only list our library or use a connected shared grant.
+    pub fn can_expand(&self, catalog_available: bool) -> bool {
+        (self.next_shelf_limit.is_some() || catalog_available)
+            && !self.catalog_started
             && self.playlists.next_offset.is_none()
             && !self.playlists.loading
             && self.public_total.map_or(self.shelf_capped, |total| {
@@ -1134,12 +1144,18 @@ impl ProfilePage {
         if self.catalog_started {
             self.next_shelf_limit
         } else {
-            Some(crate::session_reads::PUBLIC_SHELF_LIMIT)
+            Some(
+                self.loaded_shelf_limit
+                    .unwrap_or(crate::session_reads::PUBLIC_SHELF_LIMIT),
+            )
         }
     }
 
     pub fn finish_shelf(&mut self, grew: bool) {
         let limit = self.requested_shelf().unwrap_or_default();
+        if grew {
+            self.loaded_shelf_limit = Some(limit);
+        }
         let max = crate::session_reads::MAX_PUBLIC_SHELF;
         self.next_shelf_limit = (grew && limit > 0 && limit < max).then(|| (limit * 2).min(max));
         self.catalog_started = false;

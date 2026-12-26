@@ -1370,6 +1370,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                         .collect();
                     profile.following = Some(8);
                     profile.connections = Some(crate::model::ProfileConnections {
+                        retry_after_connect: false,
                         kind: crate::session_reads::ConnectionKind::Following,
                         generation: 1,
                         filter: Default::default(),
@@ -3796,6 +3797,7 @@ mod tests {
             [Action::ProfileConnections(Some(ConnectionKind::Following))]
         ));
         app.profile_page.as_mut().unwrap().connections = Some(crate::model::ProfileConnections {
+            retry_after_connect: false,
             kind: ConnectionKind::Following,
             generation: 1,
             filter: Default::default(),
@@ -3914,6 +3916,7 @@ mod tests {
         app.search.results = Loadable::Loaded(Arc::new(SearchResults::default()));
         app.profile_page = Some(ProfilePage {
             connections: Some(ProfileConnections {
+                retry_after_connect: false,
                 kind: crate::session_reads::ConnectionKind::Following,
                 generation: 321,
                 filter: Default::default(),
@@ -4103,6 +4106,12 @@ mod tests {
         assert!(!pending.iter().any(|(s, _)| s == "Retry"));
         let profile = app.profile_page.as_mut().unwrap();
         profile.playlists.loading = false;
+        profile.playlists.next_offset = Some(150);
+        let paused = draw(&mut app, vec![]);
+        assert!(paused.iter().any(|(s, _)| s == "Sunday morning"));
+        assert_eq!(paused.iter().filter(|(s, _)| s == "Load more").count(), 1);
+        let profile = app.profile_page.as_mut().unwrap();
+        profile.playlists.next_offset = None;
         profile.retrying_unavailable = false;
         profile.public_total = Some(0);
         profile.playlists.fail("Unavailable".into());
@@ -4157,6 +4166,42 @@ mod tests {
         let painted = view_frame(&ctx, &mut app, vec![], view);
         assert!(painted.iter().any(|(s, _)| s == "You're offline"));
         assert!(!painted.iter().any(|(s, _)| s == "No public playlists"));
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn unavailable_profile_catalog_keeps_the_count_without_a_dead_button() {
+        let (ctx, mut app) = accessible_app("profile-limits");
+        app.locale = crate::i18n::Locale::English;
+        app.network_reachable = true;
+        app.shared_grant = false;
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "other");
+        let mut profile = ProfilePage {
+            owner: "other".into(),
+            public_total: Some(200),
+            ..Default::default()
+        };
+        profile
+            .playlists
+            .absorb(0, crate::api::models::Page::whole(vec![playlist(0)]));
+        app.profile_page = Some(profile);
+        let draw =
+            |app: &mut App| view_frame_sized(&ctx, app, vec![], view, egui::vec2(850., 1200.));
+        draw(&mut app);
+        let limited = draw(&mut app);
+        assert!(limited.iter().any(|(s, _)| s == "Showing 1 of 200"));
+        assert!(!limited.iter().any(|(s, _)| matches!(
+            s.as_str(),
+            "Find more playlists" | "Load more" | "No public playlists"
+        )));
+        app.profile_page.as_mut().unwrap().next_shelf_limit = Some(200);
+        let with_session = draw(&mut app);
+        assert!(with_session.iter().any(|(s, _)| s == "Find more playlists"));
+        app.profile_page.as_mut().unwrap().next_shelf_limit = None;
+        app.shared_grant = true;
+        let with_catalog = draw(&mut app);
+        assert!(with_catalog.iter().any(|(s, _)| s == "Find more playlists"));
         app.backend.shutdown();
     }
 

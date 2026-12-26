@@ -3363,6 +3363,11 @@ impl App {
                     self.network_reachable = reachable;
                     if !reachable {
                         self.pending_playlist_owner = None;
+                        if let Some(view) = self.profile_page.as_mut().and_then(|p| p.connections.as_mut())
+                            && view.rows.is_loading()
+                        {
+                            view.retry_after_connect = true;
+                        }
                     }
                     if became_reachable {
                         self.on_network_restored();
@@ -3548,6 +3553,8 @@ impl App {
                             Some(rows) => Loadable::Loaded(rows),
                             None => Loadable::Failed(gettext(self.locale,"Could not load this list.").into_owned()),
                         };
+                        // The network or session may have recovered before this reply.
+                        self.resume_profile_connections();
                     }
                 }
                 Event::UserName {
@@ -4484,6 +4491,7 @@ impl App {
                 }) {
                     // Refresh in place so the current search, connections and
                     // last good cards survive a failed reconnect.
+                    self.resume_profile_connections();
                     self.reload(Page::User(id));
                 } else {
                     self.ensure_loaded(Page::User(id));
@@ -7630,6 +7638,7 @@ impl App {
                     }
                     self.profile_page = Some(next);
                 }
+                self.resume_profile_connections();
                 if self.network_reachable
                     && self.profile_page.as_ref().is_some_and(|profile| {
                         !profile.playlists.loaded_once && !profile.playlists.loading
@@ -8209,6 +8218,65 @@ impl App {
         }
     }
 
+    fn select_profile_connections(&mut self, kind: Option<crate::session_reads::ConnectionKind>) {
+        let Page::User(id) = self.page() else { return };
+        let id = id.clone();
+        let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == id) else {
+            return;
+        };
+        let Some(kind) = kind else {
+            profile.connections = None;
+            return;
+        };
+        if !self.network_reachable
+            || self.offline
+            || !crate::link::user_id(&id)
+            || profile.connections.as_ref().is_some_and(|v| {
+                v.kind == kind && matches!(v.rows, Loadable::Loading | Loadable::Loaded(_))
+            })
+        {
+            return;
+        }
+        let filter = profile
+            .connections
+            .take()
+            .filter(|view| view.kind == kind)
+            .map(|view| view.filter)
+            .unwrap_or_default();
+        self.load_generation = self.load_generation.wrapping_add(1);
+        let generation = self.load_generation;
+        profile.connections = Some(crate::model::ProfileConnections {
+            kind,
+            generation,
+            rows: Loadable::Loading,
+            filter,
+            retry_after_connect: !self.local_ready,
+        });
+        self.backend.send(Command::ProfileConnections {
+            generation,
+            id,
+            kind,
+        });
+    }
+
+    fn resume_profile_connections(&mut self) {
+        if self.local_ready
+            && self.network_reachable
+            && let Some(view) = self
+                .profile_page
+                .as_ref()
+                .and_then(|p| p.connections.as_ref())
+            && view.retry_after_connect
+            && matches!(view.rows, Loadable::Failed(_))
+        {
+            self.select_profile_connections(Some(view.kind));
+        }
+    }
+
+    pub(crate) fn profile_catalog_available(&self, id: &str) -> bool {
+        self.shared_grant || self.user_id() == Some(id)
+    }
+
     fn request_profile_page(&mut self) {
         let Some(profile) = &mut self.profile_page else {
             return;
@@ -8341,10 +8409,11 @@ impl App {
                 }
             }
             Page::User(id) => {
+                let catalog_available = self.profile_catalog_available(&id);
                 let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == id) else {
                     return;
                 };
-                if profile.can_expand() {
+                if profile.can_expand(catalog_available) {
                     // Each larger prefix and the first catalog request start at zero.
                     // A late reply from the previous request must not replace either.
                     self.load_generation = self.load_generation.wrapping_add(1);
@@ -8634,6 +8703,7 @@ impl App {
                     self.load_generation = self.load_generation.wrapping_add(1);
                     profile.generation = self.load_generation;
                     profile.catalog_started = false;
+                    profile.replacing_after_hidden = false;
                     profile.next_shelf_limit = None;
                     // A pending offset takes precedence over expansion. Keep
                     // the last verified total until the first page succeeds.
@@ -11639,7 +11709,6 @@ impl App {
                     && profile.playlists.loading
                     && profile.playlists.next_offset == Some(offset)
                 {
-                    profile.retrying_unavailable = false;
                     let catalog = profile.catalog_started;
                     let public_total = shelf.as_ref().and_then(|s| s.total);
                     let shelf_capped = shelf.as_ref().is_some_and(|s| s.capped);
@@ -11647,7 +11716,26 @@ impl App {
                         profile.followers = header.followers.or(profile.followers);
                         profile.following = header.following.or(profile.following);
                     }
+                    // An empty filtered page with a continuation says nothing
+                    // about the rest of the library. Keep the current cards,
+                    // query and count until we have a replacement or reach EOF.
+                    let replacing = !catalog && (offset == 0 || profile.replacing_after_hidden);
                     match result {
+                        Ok(page)
+                            if replacing
+                                && shelf.is_none()
+                                && page.items.is_empty()
+                                && page.next_offset().is_some() =>
+                        {
+                            profile.replacing_after_hidden = true;
+                            profile.awaiting_session = false;
+                            profile.playlists.loaded_once = true;
+                            profile.playlists.loading = false;
+                            profile.playlists.next_offset = page.next_offset();
+                            if visible && profile.advance_past_hidden() {
+                                self.request_profile_page();
+                            }
+                        }
                         Ok(page) if catalog && shelf.is_some() => {
                             let before = profile.playlists.items.len();
                             profile.public_total = public_total;
@@ -11655,13 +11743,15 @@ impl App {
                             profile.append_catalog(page);
                             profile.finish_shelf(profile.playlists.items.len() > before);
                         }
-                        Ok(page) if catalog || offset > 0 => {
+                        Ok(page) if !replacing => {
                             profile.next_shelf_limit = None;
                             if profile.append_catalog(page) && visible {
                                 self.request_profile_page();
                             }
                         }
                         Ok(page) => {
+                            profile.retrying_unavailable = false;
+                            profile.replacing_after_hidden = false;
                             profile.public_total = public_total;
                             profile.shelf_capped = shelf_capped;
                             if shelf.is_some() {
@@ -11670,16 +11760,11 @@ impl App {
                             profile.awaiting_session &= shelf.is_none()
                                 && page.items.is_empty()
                                 && page.next_offset().is_none();
-                            profile.playlists.absorb(offset, page);
+                            profile.playlists.absorb(0, page);
                             if shelf.is_none() {
                                 // A library total counts private and followed rows as well.
                                 profile.playlists.total = None;
-                                if visible
-                                    && profile.playlists.items.is_empty()
-                                    && profile.advance_past_hidden()
-                                {
-                                    self.request_profile_page();
-                                }
+                                profile.loaded_shelf_limit = None;
                             }
                         }
                         Err(error) => profile.playlists.fail(match error {
@@ -15909,37 +15994,7 @@ impl App {
             }
             Action::ProfileConnections(kind) => {
                 self.pending_playlist_owner = None;
-                let Page::User(id) = self.page() else { return };
-                let id = id.clone();
-                let Some(profile) = self.profile_page.as_mut().filter(|p| p.owner == id) else {
-                    return;
-                };
-                let Some(kind) = kind else {
-                    profile.connections = None;
-                    return;
-                };
-                if !self.network_reachable
-                    || self.offline
-                    || !crate::link::user_id(&id)
-                    || profile.connections.as_ref().is_some_and(|v| {
-                        v.kind == kind && matches!(v.rows, Loadable::Loading | Loadable::Loaded(_))
-                    })
-                {
-                    return;
-                }
-                self.load_generation = self.load_generation.wrapping_add(1);
-                let generation = self.load_generation;
-                profile.connections = Some(crate::model::ProfileConnections {
-                    kind,
-                    generation,
-                    rows: Loadable::Loading,
-                    filter: Default::default(),
-                });
-                self.backend.send(Command::ProfileConnections {
-                    generation,
-                    id,
-                    kind,
-                });
+                self.select_profile_connections(kind);
             }
             Action::LoadMore(page) => self.load_more(page),
             Action::LoadWindow { page, position } => self.load_window(page, position),
@@ -34213,6 +34268,153 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn profile_connections_recover_once_in_either_event_order() {
+        use crate::session_reads::ConnectionKind::Following;
+        for startup in [true, false] {
+            for late in [true, false] {
+                let mut app = connected_listener();
+                app.network_reachable = true;
+                app.local_ready = !startup;
+                app.offline = false;
+                let page = Page::User("alice".into());
+                app.open(page.clone());
+                app.select_profile_connections(Some(Following));
+                let view = app
+                    .profile_page
+                    .as_mut()
+                    .unwrap()
+                    .connections
+                    .as_mut()
+                    .unwrap();
+                view.filter.query = "zo".into();
+                let first = view.generation;
+                let failure = |generation| Event::ProfileConnections {
+                    id: "alice".into(),
+                    generation,
+                    rows: None,
+                };
+                if !startup {
+                    app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+                }
+                if !late {
+                    app.handle_backend_events(vec![failure(first)]);
+                }
+                let recovered = || {
+                    if startup {
+                        Event::Playback(LocalPlayback::Ready {
+                            device_id: "here".into(),
+                        })
+                    } else {
+                        Event::NetworkStatus(true)
+                    }
+                };
+                app.handle_backend_events(vec![recovered()]);
+                if late {
+                    assert_eq!(
+                        app.profile_page
+                            .as_ref()
+                            .unwrap()
+                            .connections
+                            .as_ref()
+                            .unwrap()
+                            .generation,
+                        first
+                    );
+                    app.handle_backend_events(vec![failure(first)]);
+                }
+                let view = app
+                    .profile_page
+                    .as_ref()
+                    .unwrap()
+                    .connections
+                    .as_ref()
+                    .unwrap();
+                let second = view.generation;
+                assert_ne!(first, second);
+                assert!(view.rows.is_loading());
+                assert_eq!(view.filter.query, "zo");
+                app.handle_backend_events(vec![failure(first), failure(second), recovered()]);
+                app.ensure_loaded(page);
+                let view = app
+                    .profile_page
+                    .as_ref()
+                    .unwrap()
+                    .connections
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(view.generation, second);
+                assert!(matches!(view.rows, Loadable::Failed(_)));
+                app.backend.shutdown();
+            }
+        }
+    }
+
+    #[test]
+    fn profile_connections_do_not_retry_a_hidden_or_discarded_list() {
+        use crate::session_reads::ConnectionKind::Followers;
+        let mut app = connected_listener();
+        app.offline = false;
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        app.select_profile_connections(Some(Followers));
+        let generation = app
+            .profile_page
+            .as_ref()
+            .unwrap()
+            .connections
+            .as_ref()
+            .unwrap()
+            .generation;
+        app.open(Page::Settings);
+        app.handle_backend_events(vec![
+            Event::NetworkStatus(false),
+            Event::ProfileConnections {
+                id: "alice".into(),
+                generation,
+                rows: None,
+            },
+            Event::NetworkStatus(true),
+        ]);
+        assert_eq!(
+            app.profile_page
+                .as_ref()
+                .unwrap()
+                .connections
+                .as_ref()
+                .unwrap()
+                .generation,
+            generation
+        );
+        app.open(page);
+        let fresh = app
+            .profile_page
+            .as_ref()
+            .unwrap()
+            .connections
+            .as_ref()
+            .unwrap()
+            .generation;
+        assert_ne!(fresh, generation);
+        app.handle_backend_events(vec![Event::NetworkStatus(false)]);
+        app.reset_data();
+        app.handle_backend_events(vec![
+            Event::NetworkStatus(true),
+            Event::ProfileConnections {
+                id: "alice".into(),
+                generation: fresh,
+                rows: None,
+            },
+        ]);
+        assert!(
+            app.profile_page
+                .as_ref()
+                .is_none_or(|p| p.connections.is_none())
+        );
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn profile_connections_ignore_stale_answers_and_leave_the_shelf_alone() {
         use crate::session_reads::ConnectionKind::{Followers, Following};
         let mut app = connected_listener();
@@ -34472,7 +34674,7 @@ pub(crate) mod tests {
         };
         let initial = app.profile_page.as_ref().unwrap().generation;
         app.handle_api(reply(initial, Ok(playlist_page(&["a", "b"], 0, 2))));
-        assert!(app.profile_page.as_ref().unwrap().can_expand());
+        assert!(app.profile_page.as_ref().unwrap().can_expand(true));
         app.reload(page.clone());
         let profile = app.profile_page.as_ref().unwrap();
         assert_eq!(profile.public_total, Some(44));
@@ -34487,7 +34689,7 @@ pub(crate) mod tests {
         ));
         let profile = app.profile_page.as_ref().unwrap();
         assert_eq!(profile.public_total, Some(44));
-        assert!(!profile.can_expand());
+        assert!(!profile.can_expand(true));
         assert_eq!(profile.playlists.items.len(), 2);
         app.reload(page);
         let fresh = app.profile_page.as_ref().unwrap().generation;
@@ -34551,6 +34753,96 @@ pub(crate) mod tests {
                 app.reload(page.clone());
             }
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_refresh_waits_for_a_visible_row_or_the_end_of_the_library() {
+        for empty in [true, false] {
+            let mut app = connected_listener();
+            app.network_reachable = true;
+            let page = Page::User("alice".into());
+            app.open(page.clone());
+            let reply = |generation, offset, result| ApiResponse::ProfilePlaylists {
+                id: "alice".into(),
+                generation,
+                offset,
+                owner: None,
+                shelf: None,
+                result,
+            };
+            let first = app.profile_page.as_ref().unwrap().generation;
+            app.handle_api(reply(first, 0, Ok(playlist_page(&["old"], 0, 1))));
+            app.profile_page.as_mut().unwrap().filter.query = "old".into();
+            app.reload(page.clone());
+            let generation = app.profile_page.as_ref().unwrap().generation;
+            for offset in [0, 2, 4] {
+                app.handle_api(reply(generation, offset, Ok(playlist_page(&[], offset, 8))));
+                let profile = app.profile_page.as_ref().unwrap();
+                assert_eq!(profile.playlists.items.len(), 1);
+                assert_eq!(profile.playlists.items[0].id, "old");
+                assert_eq!(profile.playlists.loading, offset < 4);
+                assert_eq!(profile.playlists.next_offset, Some(offset + 2));
+            }
+            app.load_more(page.clone());
+            app.handle_api(reply(generation, 6, Err(crate::api::ApiError::RateLimited)));
+            let profile = app.profile_page.as_ref().unwrap();
+            assert_eq!(profile.playlists.items[0].id, "old");
+            assert!(profile.playlists.error.is_some());
+            app.load_more(page.clone());
+            let ids: &[&str] = if empty { &[] } else { &["new", "more"] };
+            let mut last = playlist_page(ids, 6, 8);
+            last.next = None;
+            app.handle_api(reply(generation, 6, Ok(last)));
+            let profile = app.profile_page.as_ref().unwrap();
+            assert_eq!(profile.filter.query, "old");
+            assert!(!profile.playlists.loading && profile.playlists.error.is_none());
+            assert!(profile.playlists.next_offset.is_none());
+            assert_eq!(
+                profile
+                    .playlists
+                    .items
+                    .iter()
+                    .map(|p| p.id.as_str())
+                    .collect::<Vec<_>>(),
+                ids
+            );
+            app.backend.shutdown();
+        }
+    }
+
+    #[test]
+    fn profile_refresh_reuses_the_last_successful_shelf_size() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("spotify".into());
+        app.open(page.clone());
+        let reply = |generation, ids: &[&str]| ApiResponse::ProfilePlaylists {
+            id: "spotify".into(),
+            generation,
+            offset: 0,
+            owner: None,
+            shelf: Some(crate::backend::ProfileShelf {
+                total: Some(200),
+                capped: false,
+            }),
+            result: Ok(playlist_page(ids, 0, ids.len() as u32)),
+        };
+        let first = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(first, &["one"]));
+        app.load_more(page.clone());
+        let second = app.profile_page.as_ref().unwrap().generation;
+        app.handle_api(reply(second, &["one", "two"]));
+        app.profile_page.as_mut().unwrap().filter.query = "two".into();
+        app.reload(page);
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.requested_shelf(), Some(200));
+        assert_eq!(profile.filter.query, "two");
+        assert!(!profile.is_continuation());
+        app.handle_api(reply(profile.generation, &["two", "three"]));
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.playlists.items[0].id, "two");
+        assert_eq!(profile.next_shelf_limit, Some(400));
         app.backend.shutdown();
     }
 
@@ -34762,8 +35054,18 @@ pub(crate) mod tests {
             assert_eq!(profile.playlists.items.len(), count as usize);
             assert_eq!(profile.playlists.items[0].id, "P83");
             assert_eq!(profile.filter.matches(&profile.playlists).unwrap().len(), 1);
-            assert!(profile.can_expand());
+            assert!(profile.can_expand(true));
         }
+        // The shared grant is absent. A catalog request for another
+        // listener would be rejected before yielding a single card.
+        let profile = app.profile_page.as_ref().unwrap();
+        assert!(!profile.can_expand(false));
+        let last = profile.generation;
+        app.load_more(page.clone());
+        let profile = app.profile_page.as_ref().unwrap();
+        assert_eq!(profile.generation, last);
+        assert!(!profile.playlists.loading);
+        app.handle_backend_events(vec![Event::SharedGrant(true)]);
         app.load_more(page);
         assert_eq!(app.profile_page.as_ref().unwrap().requested_shelf(), None);
     }
@@ -34801,7 +35103,7 @@ pub(crate) mod tests {
         };
         app.handle_api(shelf());
         let profile = app.profile_page.as_mut().unwrap();
-        assert!(profile.can_expand());
+        assert!(profile.can_expand(true));
         profile.filter.query = "Mix 100".into();
         assert!(
             profile
@@ -34858,7 +35160,7 @@ pub(crate) mod tests {
         assert_eq!(profile.playlists.items.len(), 101);
         assert_eq!(profile.playlists.items[0].id, "P0");
         assert_eq!(profile.playlists.next_offset, Some(150));
-        assert!(!profile.can_expand());
+        assert!(!profile.can_expand(true));
         assert_eq!(
             &*profile.filter.matches(&profile.playlists).unwrap(),
             &[100]
