@@ -407,6 +407,42 @@ pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
         .add(shadow.as_shape(rect, CornerRadius::same(radius as u8)));
 }
 
+/// Shade one edge of a rounded photo. End the gradient just inside the
+/// corner arc so no square patch is visible outside the image.
+pub(super) fn cover_shade(ui: &Ui, mut rect: Rect, edge: egui::Align, alpha: u8) {
+    let radius = 8.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
+    let color = Color32::from_black_alpha(alpha);
+    let mut cap = rect;
+    let r = radius as u8;
+    let (corners, top, bottom) = if edge == egui::Align::TOP {
+        rect.min.y += radius;
+        cap.max.y = rect.min.y;
+        (
+            CornerRadius {
+                nw: r,
+                ne: r,
+                ..Default::default()
+            },
+            color,
+            Color32::TRANSPARENT,
+        )
+    } else {
+        rect.max.y -= radius;
+        cap.min.y = rect.max.y;
+        (
+            CornerRadius {
+                sw: r,
+                se: r,
+                ..Default::default()
+            },
+            Color32::TRANSPARENT,
+            color,
+        )
+    };
+    paint_vertical_gradient(ui, rect, top, bottom);
+    ui.painter().rect_filled(cap, corners, color);
+}
+
 /// Fills `rect` with a vertical gradient from `top` to `bottom`.
 pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color32) {
     ui.painter().add(vertical_gradient(rect, top, bottom));

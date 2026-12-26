@@ -5285,3 +5285,11 @@ msgstr "링크 무시"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "이 프로필의 공개 플레이리스트를 불러올 수 없습니다."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "전 세계"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "굿즈"

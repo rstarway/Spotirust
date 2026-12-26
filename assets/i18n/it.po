@@ -5408,3 +5408,11 @@ msgstr "Ignora link"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "Le playlist pubbliche di questo profilo non sono disponibili."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "al mondo"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Merchandising"

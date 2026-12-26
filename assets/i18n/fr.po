@@ -5451,3 +5451,11 @@ msgstr "Ignorer le lien"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "Les playlists publiques de ce profil sont indisponibles."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "au monde"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Boutique"

@@ -5397,3 +5397,11 @@ msgstr "Link negeren"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "De openbare playlists van dit profiel zijn niet beschikbaar."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "wereldwijd"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Merchandise"

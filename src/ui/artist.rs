@@ -276,7 +276,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, id: &str, wash: Option<super::Wash
         }
         ui.add_space(24.0);
         if !artist.name.is_empty() {
-            artist_about_section(app, ui, artist);
+            artist_about_section(app, ui, artist, &mut page.view.expanded_biography);
         }
     }
     app.artist_pages.insert(id.to_string(), page);
@@ -1060,122 +1060,290 @@ fn artist_liked_card(
     }
 }
 
-fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist) {
+fn artist_about_section(app: &mut App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bool) {
+    let details = app.artist_profile(&artist.uri);
+    let products = details.map(|p| p.merch.clone()).unwrap_or_default();
+    let has_about = details.is_some_and(|p| {
+        p.biography.is_some() || p.world_rank.is_some() || p.about_image.is_some()
+    }) || app.play_counts.contains_key(&artist.uri)
+        || artist.followers.as_ref().is_some_and(|f| f.total > 0)
+        || !artist.genres.is_empty();
+    let width = ui.available_width();
+    if has_about && !products.is_empty() && width >= 1060.0 {
+        let photo_width = ((width - 24.0) * 0.6).min(834.0);
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 24.0;
+            ui.vertical(|ui| {
+                ui.set_width(photo_width);
+                artist_photo(app, ui, artist, expanded);
+            });
+            ui.vertical(|ui| {
+                ui.set_width(width - photo_width - 24.0);
+                artist_store(app, ui, &products);
+            });
+        });
+    } else {
+        if has_about {
+            artist_photo(app, ui, artist, expanded);
+        }
+        if !products.is_empty() {
+            if has_about {
+                ui.add_space(24.0);
+            }
+            artist_store(app, ui, &products);
+        }
+    }
+}
+
+fn artist_photo(app: &App, ui: &mut egui::Ui, artist: &Artist, expanded: &mut bool) {
     let palette = app.palette;
     let heading = gettext(app.locale, "About the artist");
-    let listeners = app.play_counts.get(&artist.uri).copied();
-    let followers = artist
-        .followers
-        .as_ref()
-        .map(|f| f.total)
-        .filter(|&n| n > 0);
-    let biography = app
-        .artist_profile(&artist.uri)
-        .and_then(|p| p.biography.as_deref());
-    if listeners.is_none() && followers.is_none() && artist.genres.is_empty() && biography.is_none()
-    {
-        return;
-    }
-
     widgets::shelf_heading(ui, &palette, &heading);
-    ui.add_space(10.0);
-
-    let card_w = ui.available_width().min(680.0);
-    let card_h = 280.0_f32;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(card_w, card_h), egui::Sense::hover());
-    let art_url = app
-        .artist_headers
-        .get(&artist.uri)
-        .map(String::as_str)
-        .or_else(|| pick_image(&artist.images, app.art_px(card_w)));
-
-    widgets::paint_cover(
-        ui,
-        &palette,
-        art_url,
-        rect,
-        10.0,
-        Icon::User,
-        Some(app.backend.art()),
-    );
-    // Dark bottom scrim so listener stats & genres are crisp and legible.
-    let scrim_rect = egui::Rect::from_min_max(egui::pos2(rect.min.x, rect.max.y - 150.0), rect.max);
-    widgets::paint_vertical_gradient(
-        ui,
-        scrim_rect,
-        egui::Color32::TRANSPARENT,
-        egui::Color32::from_black_alpha(220),
-    );
-    if resp.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            egui::CornerRadius::same(10),
-            egui::Color32::from_white_alpha(12),
-        );
-    }
-
-    let line_at = |ui: &mut egui::Ui, text: String, font, color, y: f32, id| {
-        let line = widgets::ellipsized(ui, &text, font, color, (card_w - 44.0).max(1.0), 1);
-        let bounds = egui::Rect::from_min_size(
-            egui::pos2(rect.min.x + 22.0, y - line.size().y),
-            line.size(),
-        );
-        let target = ui.interact(bounds, resp.id.with(id), egui::Sense::hover());
-        target.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &text));
-        if line.elided {
-            target.on_hover_text(text);
-        }
-        ui.painter().galley(bounds.min, line, color);
+    ui.add_space(12.0);
+    let profile = app.artist_profile(&artist.uri);
+    let bio = profile.and_then(|p| p.biography.as_deref());
+    let rank = profile.and_then(|p| p.world_rank);
+    let width = ui.available_width().clamp(1.0, 900.0);
+    let inset = (width * 0.05).clamp(12.0, 40.0);
+    let text_width = (width - 2.0 * inset).clamp(1.0, 580.0);
+    let height = (width * 0.618).max(240.0);
+    let sense = if bio.is_some() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
     };
-    let mut y = rect.max.y - 24.0;
-    if !artist.genres.is_empty() {
-        let genres = artist
-            .genres
-            .iter()
-            .take(4)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" • ");
-        line_at(
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), sense);
+    if ui.is_rect_visible(rect) {
+        let audience = app
+            .play_counts
+            .get(&artist.uri)
+            .map(|&n| monthly_listeners_text(app.locale, n))
+            .or_else(|| {
+                artist
+                    .followers
+                    .as_ref()
+                    .filter(|f| f.total > 0)
+                    .map(|f| followers_text(app.locale, f.total))
+            });
+        let picture = profile
+            .and_then(|p| p.about_image.as_deref())
+            .or_else(|| app.artist_headers.get(&artist.uri).map(String::as_str))
+            .or_else(|| pick_image(&artist.images, app.art_px(width)));
+        widgets::paint_cover(
             ui,
-            genres,
-            theme::regular(13.5),
-            egui::Color32::from_white_alpha(200),
-            y,
-            "genres",
+            &palette,
+            picture,
+            rect,
+            8.0,
+            Icon::User,
+            Some(app.backend.art()),
         );
-        y -= 24.0;
+        let mut shade = rect;
+        shade.min.y += height * 0.22;
+        widgets::cover_shade(ui, shade, egui::Align::BOTTOM, 224);
+        theme::focus_ring(ui, &response);
+        if response.has_focus() || (response.hovered() && bio.is_some()) {
+            ui.painter()
+                .rect_filled(rect, 8, egui::Color32::from_white_alpha(12));
+        }
+        let world = gettext(app.locale, "worldwide");
+        if let Some(place) = rank.filter(|_| text_width >= 64.0) {
+            let diameter = (width * 0.14).clamp(64.0, 80.0).min(text_width);
+            let center = rect.right_top() + egui::vec2(-1.0, 1.0) * (inset + diameter * 0.5);
+            let white = egui::Color32::WHITE;
+            let number = format!("#{place}");
+            let fit = (diameter * 1.3 / number.len() as f32).min(diameter * 0.31);
+            ui.painter().circle_filled(
+                center,
+                diameter / 2.0,
+                egui::Color32::from_rgb(13, 114, 234),
+            );
+            ui.painter().text(
+                center - egui::vec2(0.0, 5.0),
+                egui::Align2::CENTER_CENTER,
+                number,
+                theme::bold(fit),
+                white,
+            );
+            let label = widgets::ellipsized(
+                ui,
+                &world,
+                theme::bold(diameter * 0.14),
+                white,
+                diameter * 0.86,
+                1,
+            );
+            ui.painter().galley(
+                center + egui::vec2(-label.size().x * 0.5, diameter * 0.09),
+                label,
+                white,
+            );
+        }
+        let genres = || {
+            artist
+                .genres
+                .iter()
+                .take(4)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" • ")
+        };
+        let mut bottom = rect.bottom() - inset;
+        let mut paint = |text: &str, font, rows| {
+            let line = widgets::ellipsized(ui, text, font, egui::Color32::WHITE, text_width, rows);
+            let x = rect.left()
+                + inset
+                + if line.job.halign == egui::Align::RIGHT {
+                    text_width
+                } else {
+                    0.0
+                };
+            bottom -= line.size().y;
+            ui.painter()
+                .galley(egui::pos2(x, bottom), line, egui::Color32::WHITE);
+            bottom -= 10.0;
+        };
+        if let Some(bio) = bio {
+            paint(bio, theme::regular(15.5), 3);
+        } else if !artist.genres.is_empty() {
+            paint(&genres(), theme::regular(15.5), 2);
+        }
+        if let Some(line) = &audience {
+            paint(line, theme::bold(16.0), 1);
+        }
+        let toggle = if *expanded {
+            gettext(app.locale, "Show less")
+        } else {
+            gettext(app.locale, "See more")
+        };
+        response.widget_info(|| {
+            let mut label = heading.to_string();
+            if let Some(line) = &audience {
+                label.push_str(&format!(", {line}"));
+            }
+            if let Some(place) = rank {
+                label.push_str(&format!(", #{place} {world}"));
+            }
+            let role = if bio.is_some() {
+                label.push_str(&format!(", {toggle}"));
+                egui::Role::Button
+            } else {
+                egui::Role::Label
+            };
+            egui::WidgetInfo::labeled(role, ui.is_enabled(), label)
+        });
+        if bio.is_some()
+            && response
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(toggle)
+                .clicked()
+        {
+            *expanded = !*expanded;
+        }
     }
-    if let Some(line) = listeners
-        .map(|count| monthly_listeners_text(app.locale, count))
-        .or_else(|| followers.map(|count| followers_text(app.locale, count)))
-    {
-        line_at(
-            ui,
-            line,
-            theme::bold(17.0),
-            egui::Color32::WHITE,
-            y,
-            "audience",
-        );
-    }
-    if let Some(text) = biography {
+    if *expanded && let Some(text) = bio {
         ui.add_space(12.0);
-        ui.scope(|ui| {
-            ui.set_width(card_w);
-            let bio = crate::bidi::layout(
-                ui.painter(),
-                text,
+        let full = crate::bidi::layout(
+            ui.painter(),
+            text,
+            theme::regular(15.0),
+            palette.text,
+            width,
+            usize::MAX,
+            None,
+        );
+        ui.add(egui::Label::new(full).selectable(true));
+        if !artist.genres.is_empty() {
+            theme::subtle(ui, &palette, &artist.genres.join(" • "));
+        }
+        if theme::soft_button(ui, &palette, None, &gettext(app.locale, "Show less"), false)
+            .clicked()
+        {
+            *expanded = false;
+        }
+    }
+}
+
+fn artist_store(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    products: &[crate::session_reads::ArtistProduct],
+) {
+    let palette = app.palette;
+    widgets::shelf_heading(ui, &palette, &gettext(app.locale, "Merch"));
+    ui.add_space(12.0);
+    for product in products {
+        let width = ui.available_width().min(440.0);
+        let (row, response) = ui.allocate_exact_size(egui::vec2(width, 60.0), egui::Sense::click());
+        if !ui.is_rect_visible(row) {
+            continue;
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::Role::Link, ui.is_enabled(), &product.name)
+        });
+        if response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(row, 6, palette.surface_hover);
+        }
+        theme::focus_ring(ui, &response);
+        let mut left = row.left();
+        if let Some(url) = product.image.as_deref().filter(|_| width >= 150.0) {
+            let cover =
+                egui::Rect::from_min_size(row.min + egui::vec2(0.0, 6.0), egui::vec2(48.0, 48.0));
+            widgets::paint_cover(
+                ui,
+                &palette,
+                Some(url),
+                cover,
+                2.0,
+                Icon::User,
+                Some(app.backend.art()),
+            );
+            left += 64.0;
+        }
+        let lines = if product.price.is_some() { 1 } else { 2 };
+        for (text, y, font, color, rows) in [
+            (
+                product.name.as_str(),
+                8.0,
+                theme::bold(15.0),
+                palette.text,
+                lines,
+            ),
+            (
+                product.price.as_deref().unwrap_or_default(),
+                30.0,
                 theme::regular(14.0),
                 palette.secondary,
-                card_w,
-                usize::MAX,
-                None,
+                1,
+            ),
+        ] {
+            if text.is_empty() {
+                continue;
+            }
+            let line = widgets::ellipsized(
+                ui,
+                text,
+                font,
+                color,
+                (row.right() - left - 8.0).max(1.0),
+                rows,
             );
-            ui.add(egui::Label::new(bio).selectable(true));
-        });
+            let x = if line.job.halign == egui::Align::RIGHT {
+                row.right() - 8.0
+            } else {
+                left
+            };
+            ui.painter()
+                .galley(egui::pos2(x, row.top() + y), line, color);
+        }
+        if response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{}\nshop.spotify.com", product.name))
+            .clicked()
+        {
+            app.actions.push(Action::OpenUrl(product.url.clone()));
+        }
     }
-    ui.add_space(16.0);
 }
 
 #[cfg(test)]

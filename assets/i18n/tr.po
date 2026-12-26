@@ -5375,3 +5375,11 @@ msgstr "Bağlantıyı yok say"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "Bu profilin herkese açık çalma listelerine erişilemiyor."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "dünyada"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Mağaza"

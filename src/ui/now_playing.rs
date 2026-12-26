@@ -975,11 +975,11 @@ fn about_artist_card(
                             Some(app.backend.art()),
                         );
                         // Top scrim with "About the artist" label.
-                        widgets::paint_vertical_gradient(
+                        widgets::cover_shade(
                             ui,
                             Rect::from_min_size(img_rect.min, vec2(w, 60.0)),
-                            Color32::from_black_alpha(160),
-                            Color32::TRANSPARENT,
+                            egui::Align::TOP,
+                            160,
                         );
                         ui.painter().text(
                             img_rect.min + vec2(16.0, 16.0),

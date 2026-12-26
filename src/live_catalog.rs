@@ -39,6 +39,7 @@ async fn compare() {
         "4Z8W4fKeB5YxbusRsdQVPb",
         "00FQb4jTyendYWaN8pK0wa",
         "36D5Q9mEMWafac3iuDcpb4",
+        "6Xb4ezwoAQC4516kI89nWz",
     ] {
         let uri = format!("spotify:artist:{id}");
         let Ok(login) = session.login5().auth_token().await else {
@@ -91,6 +92,12 @@ async fn compare() {
             meta.header_image.is_some(),
             meta.play_counts.len(),
             meta.artist_profile.biography.is_some()
+        );
+        println!(
+            "gallery_photo={} world_rank={} shop_items={}",
+            meta.artist_profile.about_image.is_some(),
+            meta.artist_profile.world_rank.is_some(),
+            meta.artist_profile.merch.len(),
         );
         if let Some(value) = badge {
             statuses.insert(value);

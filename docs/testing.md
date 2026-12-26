@@ -702,6 +702,14 @@ Run `python packaging/windows/test-spotirust-update.py --dist <build-directory> 
 
 Publish the four files in `signed` without renaming them under the exact tag `v<Cargo version>`. Mark beta builds as prereleases. Verify the published asset digests and repeat the probe with the downloaded files.
 
+### Artist photos and shop
+
+Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build to start near the bottom of the artist page. Compare a compact window and a wide one, then repeat with `light,artist-about`. The ranking and products in this fixture are synthetic. Links use an invalid domain.
+
+- Keep the monthly count and preview inside the photo. Open the full biography with the mouse and keyboard, select text and collapse it again.
+- At 1,060 points of available content width, the shop moves alongside the photo. A narrower view stacks its rows below the biography. Product names must leave room for their prices.
+- The [signed-in check](#signed-in-catalog-check) reports gallery, rank and shop availability separately. Missing fields are normal. Confirm there is no rank badge or store heading when data is absent. Switching artists must never reuse the previous artist’s details.
+
 ### Profile checks
 
 Open your own profile from the avatar menu and from a playlist you own. Repeat with a different owner. A successful read of Spotify’s editorial profile alone does not cover this test.

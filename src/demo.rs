@@ -967,7 +967,31 @@ fn demo_friends() -> Vec<crate::session_reads::FriendActivity> {
     ]
 }
 
-/// Applies `--demo-page` and `--demo-show`.
+fn artist_overview_fixture(app: &mut App) {
+    let uri = artist(0).uri;
+    let mut play_counts = app.play_counts.clone();
+    play_counts.insert(uri.clone(), 46_773_588);
+    app.demo_artist_metadata(uri, crate::session_reads::PageMetadata {
+        play_counts,
+        header_image: Some(image(100)[0].url.clone()),
+        artist_profile: crate::session_reads::ArtistProfile {
+            verified: true,
+            ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
+            about_image: Some(image(101)[0].url.clone()),
+            world_rank: Some(484),
+            merch: [("Live sessions on vinyl", "$24"), ("Tour shirt", "$22"), ("Studio sessions CD", "$12")]
+                .into_iter().enumerate().map(|(i, (name, price))| crate::session_reads::ArtistProduct {
+                    name: name.into(),
+                    price: Some(price.into()),
+                    image: Some(image(i as u32)[0].url.clone()),
+                    url: format!("https://example.invalid/demo/{i}"),
+                }).collect(),
+            biography: Some("Field recordings from train stations, soft piano loops and live drums come together on the trio’s second album. The band recorded it over two winters in a converted cinema.".into()),
+        },
+        ..Default::default()
+    });
+}
+
 /// Makes the displayed song this computer's playback, with that song's own
 /// metadata, so the player bar draws the same as without it.
 #[cfg(feature = "demo")]
@@ -1271,20 +1295,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                         .then(|| std::time::Instant::now() + std::time::Duration::from_secs(60));
                 }
             }
-            "artist-banner" => {
-                let uri = artist(0).uri;
-                let mut play_counts = app.play_counts.clone();
-                play_counts.insert(uri.clone(), 46_773_588);
-                app.demo_artist_metadata(uri, crate::session_reads::PageMetadata {
-                    play_counts,
-                    header_image: Some(image(100)[0].url.clone()),
-                    artist_profile: crate::session_reads::ArtistProfile {
-                        verified: true,
-                        ranked_releases: [2,0,1,6,3,7,5,4].map(album).into(),
-                        biography: Some("Field recordings from train stations, soft piano loops and live drums come together on the trio’s second album. The band recorded it over two winters in a converted cinema.".into()),
-                    },
-                    ..Default::default()
-                });
+            "artist-banner" | "artist-about" => {
+                artist_overview_fixture(app);
+                if surface == "artist-about" {
+                    let page = Page::Artist(artist(0).id);
+                    app.open(page.clone());
+                    app.page_scroll.visit(&page, false);
+                    app.page_scroll.record(10000.0);
+                    app.page_scroll.attach();
+                }
             }
             "artist-upcoming" => {
                 app.artist_prereleases.insert(
@@ -4448,6 +4467,67 @@ mod tests {
                 assert!((owner.bottom() - 309.0).abs() < 16.0);
             }
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn artist_about_expands_and_stacks_the_store_without_losing_its_links() {
+        let (ctx, mut app) = accessible_app("artist-banner");
+        artist_overview_fixture(&mut app);
+        app.locale = crate::i18n::Locale::Russian;
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::artist::show(app, ui, "art0", None);
+        for width in [1910.0, 880.0, 372.0] {
+            let frame = |app: &mut App, events| {
+                view_frame_sized(&ctx, app, events, view, egui::vec2(width, 4800.0))
+            };
+            frame(&mut app, vec![]);
+            let data = frame(&mut app, vec![]);
+            let rank = sidebar_text(&data, "#484");
+            let label = sidebar_text(&data, "в мире");
+            let product = sidebar_text(&data, "Live sessions on vinyl");
+            let bio = data
+                .iter()
+                .find(|(s, _)| s.starts_with("Field recordings"))
+                .unwrap()
+                .1;
+            assert!(rank.bottom() <= label.top() + 3.0 && label.bottom() < bio.top());
+            assert!(rank.right() <= width && bio.right() <= width && product.right() <= width);
+            if width > 1060.0 {
+                assert!(product.left() > rank.right() && product.top() < bio.top());
+            } else {
+                assert!(product.top() > bio.bottom());
+            }
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(product.center(), egui::PointerButton::Primary),
+            );
+            assert!(app.actions.iter().any(
+                |a| matches!(a,Action::OpenUrl(url) if url=="https://example.invalid/demo/0")
+            ));
+            app.actions.clear();
+            frame(
+                &mut app,
+                pointer_click(bio.center(), egui::PointerButton::Primary),
+            );
+            let open = frame(&mut app, vec![]);
+            assert!(app.artist_pages["art0"].view.expanded_biography);
+            assert!(
+                open.iter()
+                    .filter(|(s, _)| s.starts_with("Field recordings"))
+                    .count()
+                    >= 2
+            );
+            frame(
+                &mut app,
+                pointer_click(bio.center(), egui::PointerButton::Primary),
+            );
+            assert!(!app.artist_pages["art0"].view.expanded_biography);
+        }
+        app.demo_artist_metadata(artist(0).uri, Default::default());
+        let next = view_frame(&ctx, &mut app, vec![], view);
+        assert!(next.iter().all(|(s, _)| s != "#484" && s != "Магазин"));
         app.backend.shutdown();
     }
 

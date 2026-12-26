@@ -5420,3 +5420,11 @@ msgstr "Ігнорувати посилання"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "Відкриті плейлісти цього профілю недоступні."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "у світі"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Магазин"

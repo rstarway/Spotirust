@@ -5368,3 +5368,11 @@ msgstr "リンクを無視"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "このプロフィールの公開プレイリストは利用できません。"
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "世界順位"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "グッズ"

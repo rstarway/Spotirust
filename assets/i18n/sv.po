@@ -5359,3 +5359,11 @@ msgstr "Ignorera länken"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "Det här kontots offentliga spellistor är inte tillgängliga."
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "i världen"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "Merch"

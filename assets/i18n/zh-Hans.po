@@ -5182,3 +5182,11 @@ msgstr "忽略链接"
 #: src/app.rs
 msgid "Public playlists are unavailable for this profile."
 msgstr "无法查看此用户的公开歌单。"
+
+#: src/ui/artist.rs
+msgid "worldwide"
+msgstr "全球排名"
+
+#: src/ui/artist.rs
+msgid "Merch"
+msgstr "周边商品"

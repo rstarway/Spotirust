@@ -587,13 +587,100 @@ const PLAY_COUNT_PAGE: usize = 50;
 /// No album runs longer; a page that never ends stops here.
 const MAX_PLAY_COUNT_ROWS: usize = 1000;
 
-/// A confirmed artist badge and a short plain-text biography from the same
-/// overview as the listener count. Both are optional in Spotify responses.
+/// Optional details from the same overview as the listener count.
 #[derive(Clone, Debug, Default)]
 pub struct ArtistProfile {
     pub verified: bool,
     pub biography: Option<String>,
+    pub about_image: Option<String>,
+    pub world_rank: Option<u32>,
+    pub merch: std::sync::Arc<[ArtistProduct]>,
     pub ranked_releases: std::sync::Arc<[Album]>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ArtistProduct {
+    pub name: String,
+    pub price: Option<String>,
+    pub image: Option<String>,
+    pub url: String,
+}
+
+fn spotify_https(value: &serde_json::Value, hosts: &[&str]) -> Option<String> {
+    let raw = value.as_str()?.trim();
+    if raw.len() > 4096 || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let url = reqwest::Url::parse(raw).ok()?;
+    (url.scheme() == "https"
+        && hosts.contains(&url.host_str()?)
+        && url.port().is_none()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.path() != "/")
+        .then(|| url.to_string())
+}
+
+/// Prefer the smallest adequate rendition, or the largest one below target.
+fn profile_art(image: &serde_json::Value, target: u64) -> Option<String> {
+    image["sources"]
+        .as_array()?
+        .iter()
+        .take(16)
+        .filter_map(|source| {
+            let url = spotify_https(
+                &source["url"],
+                &["i.scdn.co", "image-cdn-ak.spotifycdn.com"],
+            )?;
+            let width = source["width"].as_u64().unwrap_or_default();
+            Some(((width < target, width.abs_diff(target)), url))
+        })
+        .min_by_key(|(key, _)| *key)
+        .map(|(_, url)| url)
+}
+
+fn artist_products(artist: &serde_json::Value) -> std::sync::Arc<[ArtistProduct]> {
+    fn label(value: &serde_json::Value, limit: usize) -> Option<String> {
+        let raw = value.as_str()?.trim();
+        if raw.len() > limit {
+            return None;
+        }
+        let text = crate::util::strip_html(raw)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        (!text.is_empty()).then_some(text)
+    }
+    let mut products = Vec::new();
+    if let Some(items) = artist
+        .pointer("/goods/merch/items")
+        .and_then(|v| v.as_array())
+    {
+        for item in items.iter().take(12) {
+            let Some(url) = spotify_https(&item["url"], &["shop.spotify.com"]) else {
+                continue;
+            };
+            let Some(name) = label(&item["description"], 1024) else {
+                continue;
+            };
+            if products
+                .iter()
+                .any(|product: &ArtistProduct| product.url == url)
+            {
+                continue;
+            }
+            products.push(ArtistProduct {
+                name,
+                price: label(&item["price"], 96),
+                image: profile_art(&item["image"], 96),
+                url,
+            });
+            if products.len() == 3 {
+                break;
+            }
+        }
+    }
+    products.into()
 }
 
 fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
@@ -617,9 +704,26 @@ fn artist_profile(artist: &serde_json::Value) -> ArtistProfile {
             }
             text
         });
+    let about_image = artist
+        .pointer("/visuals/gallery/items")
+        .and_then(|items| items.as_array())
+        .and_then(|items| {
+            items
+                .iter()
+                .take(12)
+                .find_map(|image| profile_art(image, 1280))
+        });
+    let world_rank = artist
+        .pointer("/stats/worldRank")
+        .and_then(pathfinder_count)
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n > 0);
     ArtistProfile {
         verified,
         biography,
+        about_image,
+        world_rank,
+        merch: artist_products(artist),
         ..Default::default()
     }
 }
@@ -2664,6 +2768,61 @@ mod tests {
                 .biography
                 .is_none()
         );
+    }
+
+    #[test]
+    fn about_uses_a_gallery_photo_and_only_a_positive_world_rank() {
+        let mut artist = serde_json::json!({
+            "stats":{"worldRank":"484"},
+            "visuals":{"gallery":{"items":[
+                {"sources":[{"url":"http://i.scdn.co/no"}]},
+                {"sources":[
+                    {"url":"https://i.scdn.co/small","width":320},
+                    {"url":"https://i.scdn.co/large","width":1600},
+                    {"url":"https://i.scdn.co/larger","width":2048}
+                ]}
+            ]}}
+        });
+        let info = super::artist_profile(&artist);
+        assert_eq!(info.world_rank, Some(484));
+        assert_eq!(info.about_image.as_deref(), Some("https://i.scdn.co/large"));
+        for value in [
+            serde_json::json!(0),
+            serde_json::json!(-1),
+            serde_json::json!("none"),
+            serde_json::json!(4294967296u64),
+        ] {
+            artist["stats"]["worldRank"] = value;
+            assert_eq!(super::artist_profile(&artist).world_rank, None);
+        }
+    }
+
+    #[test]
+    fn shop_requires_direct_spotify_links_and_limits_the_artist_preview() {
+        let item = |url| {
+            serde_json::json!({
+                "url":url, "description":"<b>Tour</b>   Shirt", "price":"$20",
+                "image":{"sources":[{"url":"https://i.scdn.co.invalid/product"}]}
+            })
+        };
+        let artist = serde_json::json!({"goods":{"merch":{"items":[
+            item("http://shop.spotify.com/item"),
+            item("https://shop.spotify.com@outside.invalid/one"),
+            item("https://outside.invalid@shop.spotify.com/item"),
+            item("https://shop.spotify.com.invalid/item"),
+            item("https://shop.spotify.com:8080/item"),
+            item("https://shop.spotify.com/one"),
+            item("https://shop.spotify.com/one"),
+            item("https://shop.spotify.com/two"),
+            item("https://shop.spotify.com/three"),
+            item("https://shop.spotify.com/four")
+        ]}}});
+        let products = super::artist_profile(&artist).merch;
+        assert_eq!(products.len(), 3);
+        assert_eq!(products[0].name, "Tour Shirt");
+        assert_eq!(products[0].price.as_deref(), Some("$20"));
+        assert!(products[0].image.is_none());
+        assert_eq!(products[2].url, "https://shop.spotify.com/three");
     }
 
     #[test]
