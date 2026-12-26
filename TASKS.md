@@ -12,7 +12,8 @@
 - [ ] Compare Featured On and artist-owned playlists. The current overview has guest releases, not a playlist list. Check for an available playlist source before adding a shelf.
 - [ ] Verify a concert link in the browser with a current event. The demo only checks the outgoing address.
 - [x] Keep the Now Playing source and song on one line. Check movement, keyboard focus, resting power use and both panel widths.
-- [ ] Compare credits and the lyrics preview at both panel widths.
+- [x] Compare credits and the lyrics preview at both panel widths. Keep controls steady across line changes and allow translated artist roles to wrap.
+- [ ] Verify which contributor roles the track metadata supplies before adding composer and instrument credits.
 
 ## Windows release roadmap
 

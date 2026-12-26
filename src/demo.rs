@@ -1519,9 +1519,13 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
             }
-            "now-credits" => {
+            "now-credits" | "now-credits-narrow" => {
                 app.now_playing_open = Some(true);
-                app.settings.queue_width = 420.0 + f32::from(crate::theme::SHELL_GAP);
+                app.settings.queue_width = if surface.ends_with("-narrow") {
+                    crate::theme::SIDE_PANEL_MIN_WIDTH
+                } else {
+                    420.0 + f32::from(crate::theme::SHELL_GAP)
+                };
                 if let Some(remote) = &mut app.remote {
                     remote.state.is_playing = false;
                     if let Some(PlayableItem::Track(song)) = &mut remote.state.item {
@@ -6194,6 +6198,56 @@ mod tests {
             ));
         }
         app.backend.shutdown();
+    }
+
+    #[test]
+    fn now_playing_keeps_credits_and_expand_still_as_lines_wrap() {
+        use crate::lyrics::{Line, Lyrics};
+        use crate::ui::now_playing::side_panel;
+
+        for width in [crate::theme::SIDE_PANEL_MIN_WIDTH, 428.0] {
+            let (ctx, mut app) = accessible_app("preview-height");
+            app.locale = crate::i18n::Locale::Russian;
+            app.remote.as_mut().unwrap().state.is_playing = false;
+            app.settings.queue_width = width;
+            app.lyrics_uri = Some(app.now_playing().unwrap().uri);
+            let mut baseline: Option<[f32; 2]> = None;
+            let long = "A long line of text ".repeat(14);
+            for labels in [
+                vec!["One", "Two", "Three"],
+                vec![long.as_str(), long.as_str()],
+                vec!["End"],
+            ] {
+                app.lyrics = Loadable::Loaded(Some(Lyrics {
+                    synced: true,
+                    lines: labels
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, s)| Line {
+                            text: s.into(),
+                            at_ms: Some(80_000 + i as u32 * 10_000),
+                        })
+                        .collect(),
+                    ..Default::default()
+                }));
+                let size = egui::vec2(1280.0, 2000.0);
+                view_frame_sized(&ctx, &mut app, vec![], side_panel, size);
+                let painted = view_frame_sized(&ctx, &mut app, vec![], side_panel, size);
+                let expand = sidebar_text(&painted, "Развернуть");
+                let credits = sidebar_text(&painted, "Сведения");
+                let role = sidebar_text(&painted, "Основной исполнитель");
+                assert!(role.right() <= size.x && role.top() > credits.bottom());
+                let positions = [expand.top(), credits.top()];
+                let expected = *baseline.get_or_insert(positions);
+                for (after, before) in positions.into_iter().zip(expected) {
+                    assert!(
+                        (after - before).abs() <= 1.0,
+                        "{width}: {before} -> {after}"
+                    );
+                }
+            }
+            app.backend.shutdown();
+        }
     }
 
     #[test]

@@ -713,6 +713,14 @@ Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build 
 - At 1,060 points of available content width, the shop moves alongside the photo. A narrower view stacks its rows below the biography. Product names must leave room for their prices.
 - The [signed-in check](#signed-in-catalog-check) reports gallery, rank and shop availability separately. Missing fields are normal. Confirm there is no rank badge or store heading when data is absent. Switching artists must never reuse the previous artist’s details.
 
+### Now Playing preview and credits
+
+Compare `--demo-show now-credits-narrow` with `--demo-show now-credits`. Check the Russian labels in the dark theme and the English labels in the light theme.
+
+- Switch between one short line and several wrapped lines. The preview reserves three rows so **Expand** and **Credits** stay in place. A clipped line shows its full text on hover. A click on a synced line seeks to its timestamp.
+- Click **Expand** and check the highlighted line in the full panel. Return to the preview and open **Show all** in Credits. Verify all five artist links, the album and the available label details.
+- With a narrow Russian panel the follow action should move below the artist role when the two would collide. The English label can fit beside the button.
+
 ### Profile checks
 
 With the demo build, compare `--demo-show profile-empty` with `--demo-show profile-preview`. Both represent the signed-in user. Top artists and top songs use the data already loaded for Home. Open another profile and verify that neither chart is visible. The create action requires a connection. Opening its dialog must not publish a playlist.

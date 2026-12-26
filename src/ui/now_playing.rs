@@ -903,7 +903,12 @@ fn lyrics_preview_card(
                     } else {
                         17.0
                     });
-                    let mut remaining = 4;
+                    // Reserve the same three rows through the final timestamp.
+                    // Otherwise every wrap moves Expand and the cards below it.
+                    let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font)).ceil();
+                    let preview_bottom = ui.next_widget_position().y
+                        + 3.0 * (row_height + ui.spacing().item_spacing.y);
+                    let mut remaining = 3;
                     for (index, line) in lyrics
                         .lines
                         .iter()
@@ -932,6 +937,7 @@ fn lyrics_preview_card(
                             Some(crate::bidi::ELLIPSIS),
                         );
                         remaining = remaining.saturating_sub(galley.rows.len());
+                        let clipped = galley.elided;
                         // A held click belongs to one line and one action. Updated
                         // timing or duration can turn a seek into an expand or vice versa.
                         let resp = ui
@@ -958,7 +964,11 @@ fn lyrics_preview_card(
                             seek = timestamp;
                             open = timestamp.is_none();
                         }
+                        if clipped {
+                            resp.on_hover_text(&line.text);
+                        }
                     }
+                    ui.add_space((preview_bottom - ui.next_widget_position().y).max(0.0));
                     // Give the expansion control its own row so it cannot hide a
                     // timestamp or steal a click from the final line.
                     ui.allocate_ui_with_layout(
@@ -1313,13 +1323,34 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
                             } else {
                                 theme::text(ui, &artist.name, theme::medium(14.0), palette.text);
                             }
-                            theme::text(ui, role.as_ref(), theme::regular(13.5), palette.secondary);
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(role.as_ref())
+                                        .font(theme::regular(13.5))
+                                        .color(palette.secondary),
+                                )
+                                .wrap()
+                                .selectable(false),
+                            );
                         });
                     };
                     if let Some((uri, label)) = follow {
                         let button = |ui: &mut egui::Ui| follow_button(ui, &label, &artist.name);
-                        let clicked = if ui.available_width() - theme::soft_button_width(ui, &label)
-                            >= 124.0
+                        // Account for translated role labels, the button padding
+                        // and the gap between columns before placing them inline.
+                        let role_width = crate::bidi::layout_line(
+                            ui.painter(),
+                            role.as_ref(),
+                            theme::regular(13.5),
+                            palette.secondary,
+                        )
+                        .size()
+                        .x
+                        .ceil();
+                        let clicked = if ui.available_width()
+                            >= role_width.max(108.0)
+                                + ui.spacing().item_spacing.x
+                                + theme::soft_button_width(ui, &label)
                         {
                             egui::Sides::new().shrink_left().show(ui, details, button).1
                         } else {
