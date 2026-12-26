@@ -407,40 +407,57 @@ pub fn paint_shadow(ui: &Ui, palette: &Palette, rect: Rect, radius: f32) {
         .add(shadow.as_shape(rect, CornerRadius::same(radius as u8)));
 }
 
-/// Shade one edge of a rounded photo. End the gradient just inside the
-/// corner arc so no square patch is visible outside the image.
-pub(super) fn cover_shade(ui: &Ui, mut rect: Rect, edge: egui::Align, alpha: u8) {
+/// Keep the gradient and its rounded end in one mesh. A separately painted
+/// rectangle snaps and feathers its boundary, exposing a line of unshaded
+/// pixels when the photo sits at a fractional scroll offset.
+pub(super) fn cover_shade(ui: &Ui, rect: Rect, edge: Align, alpha: u8) {
+    if rect.is_positive() && ui.is_rect_visible(rect) {
+        ui.painter().add(egui::Shape::mesh(cover_shade_mesh(
+            rect,
+            edge,
+            alpha,
+            ui.pixels_per_point(),
+        )));
+    }
+}
+
+fn cover_shade_mesh(rect: Rect, edge: Align, alpha: u8, pixels_per_point: f32) -> egui::Mesh {
+    // Match Image::paint_at, including at non-integer Windows display scales.
+    let rect = rect.round_to_pixels(pixels_per_point);
+    const STEPS: usize = 6;
     let radius = 8.0_f32.min(rect.width() * 0.5).min(rect.height() * 0.5);
-    let color = Color32::from_black_alpha(alpha);
-    let mut cap = rect;
-    let r = radius as u8;
-    let (corners, top, bottom) = if edge == egui::Align::TOP {
-        rect.min.y += radius;
-        cap.max.y = rect.min.y;
-        (
-            CornerRadius {
-                nw: r,
-                ne: r,
-                ..Default::default()
-            },
-            color,
-            Color32::TRANSPARENT,
-        )
-    } else {
-        rect.max.y -= radius;
-        cap.min.y = rect.max.y;
-        (
-            CornerRadius {
-                sw: r,
-                se: r,
-                ..Default::default()
-            },
-            Color32::TRANSPARENT,
-            color,
-        )
+    let mut mesh = egui::Mesh::default();
+    mesh.vertices.reserve(2 * (STEPS + 2));
+    mesh.indices.reserve(6 * (STEPS + 1));
+    let mut row = |y, inset, color| {
+        let n = mesh.vertices.len() as u32;
+        mesh.colored_vertex(pos2(rect.left() + inset, y), color);
+        mesh.colored_vertex(pos2(rect.right() - inset, y), color);
+        if n >= 2 {
+            mesh.add_triangle(n - 2, n - 1, n);
+            mesh.add_triangle(n, n - 1, n + 1);
+        }
     };
-    paint_vertical_gradient(ui, rect, top, bottom);
-    ui.painter().rect_filled(cap, corners, color);
+    let top = edge == Align::TOP;
+    if !top {
+        row(rect.top(), 0.0, Color32::TRANSPARENT);
+    }
+    for i in 0..=STEPS {
+        let step = if top { i } else { STEPS - i };
+        let angle = std::f32::consts::FRAC_PI_2 * step as f32 / STEPS as f32;
+        let (sin, cos) = angle.sin_cos();
+        let depth = radius * (1.0 - cos);
+        let y = if top {
+            rect.top() + depth
+        } else {
+            rect.bottom() - depth
+        };
+        row(y, radius * (1.0 - sin), Color32::from_black_alpha(alpha));
+    }
+    if top {
+        row(rect.bottom(), 0.0, Color32::TRANSPARENT);
+    }
+    mesh
 }
 
 /// Fills `rect` with a vertical gradient from `top` to `bottom`.
@@ -4905,6 +4922,39 @@ mod tests {
     use super::*;
     use crate::app::App;
     use crate::model::{Action, Page};
+
+    #[test]
+    fn cover_shade_joins_the_gradient_to_the_corner_arc_at_fractional_offsets() {
+        for edge in [Align::TOP, Align::BOTTOM] {
+            for size in [vec2(708., 342.), vec2(311., 60.), vec2(11., 9.)] {
+                let rect = Rect::from_min_size(pos2(7.25, 30.67), size);
+                for scale in [1.0, 1.25, 1.5, 2.0] {
+                    let mesh = cover_shade_mesh(rect, edge, 224, scale);
+                    let rect = rect.round_to_pixels(scale);
+                    assert!(mesh.is_valid());
+                    assert_eq!(mesh.calc_bounds(), rect);
+                    let (pairs, remainder) = mesh.vertices.as_chunks::<2>();
+                    assert!(remainder.is_empty());
+                    for (i, rows) in pairs.windows(2).enumerate() {
+                        let n = (i * 2) as u32;
+                        assert_eq!(
+                            &mesh.indices[i * 6..i * 6 + 6],
+                            &[n, n + 1, n + 2, n + 2, n + 1, n + 3]
+                        );
+                        assert!(rows[0][0].pos.y < rows[1][0].pos.y);
+                    }
+                    let (outer, inner) = if edge == Align::TOP {
+                        (pairs[0], pairs[pairs.len() - 1])
+                    } else {
+                        (pairs[pairs.len() - 1], pairs[0])
+                    };
+                    assert!(outer[0].pos.x > rect.left() && outer[1].pos.x < rect.right());
+                    assert_eq!(outer[0].color.a(), 224);
+                    assert_eq!(inner[0].color.a(), 0);
+                }
+            }
+        }
+    }
 
     #[test]
     fn editing_a_proxy_endpoint_clears_its_password_but_password_entry_is_preserved() {
