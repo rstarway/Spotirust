@@ -1481,6 +1481,26 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                 app.settings.library_by_you = true;
                 app.library.filter = "No matching playlist".into();
             }
+            "long-now-playing" | "long-now-playing-wide" => {
+                app.now_playing_open = Some(true);
+                app.settings.queue_width = if surface.ends_with("-wide") {
+                    420.0 + f32::from(crate::theme::SHELL_GAP)
+                } else {
+                    crate::theme::SIDE_PANEL_MIN_WIDTH
+                };
+                if let Some(remote) = &mut app.remote {
+                    remote.state.is_playing = false;
+                    remote.state.context = None;
+                    if let Some(PlayableItem::Track(song)) = &mut remote.state.item {
+                        let song = std::sync::Arc::make_mut(song);
+                        song.name =
+                            "Rosewood – Extended Studio Version (Anniversary Edition)".into();
+                        if let Some(album) = &mut song.album {
+                            album.name = "Fragments (Deluxe Anniversary Edition)".into();
+                        }
+                    }
+                }
+            }
             "now-credits" => {
                 app.now_playing_open = Some(true);
                 app.settings.queue_width = 420.0 + f32::from(crate::theme::SHELL_GAP);
@@ -5725,7 +5745,7 @@ mod tests {
     }
 
     #[test]
-    fn now_playing_long_titles_use_two_rows_and_keep_the_actions_clear() {
+    fn now_playing_long_titles_use_one_row_and_keep_the_actions_clear() {
         use crate::model::Action;
         use crate::ui::now_playing::side_panel;
         use egui::accesskit::{Action as Access, Role};
@@ -5774,7 +5794,7 @@ mod tests {
                 let node = accessible_node(&tree, &title, Role::Link);
                 let label = bounds(node);
                 let share = bounds(accessible_node(&tree, "Copy link", Role::Button));
-                assert!((35.0..=68.0).contains(&(label.y1 - label.y0)), "{label:?}");
+                assert!((17.0..=34.0).contains(&(label.y1 - label.y0)), "{label:?}");
                 assert!(
                     label.x0 >= 1280.0 - f64::from(width) && label.x1 < share.x0,
                     "{label:?} {share:?}"

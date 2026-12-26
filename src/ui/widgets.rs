@@ -448,7 +448,7 @@ pub fn paint_vertical_gradient(ui: &Ui, rect: Rect, top: Color32, bottom: Color3
     ui.painter().add(vertical_gradient(rect, top, bottom));
 }
 
-fn paint_horizontal_gradient(ui: &Ui, rect: Rect, left: Color32, right: Color32) {
+pub(super) fn paint_horizontal_gradient(ui: &Ui, rect: Rect, left: Color32, right: Color32) {
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(rect.left_top(), left);
     mesh.colored_vertex(rect.right_top(), right);

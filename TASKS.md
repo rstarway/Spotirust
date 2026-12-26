@@ -8,7 +8,8 @@
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [ ] Compare Featured On, artist-owned playlists and tour dates. Only show sections backed by the current artist’s data.
-- [ ] Compare the Now Playing header, long track titles, credits and lyrics preview at both widths.
+- [x] Keep the Now Playing source and song on one line. Check movement, keyboard focus, resting power use and both panel widths.
+- [ ] Compare credits and the lyrics preview at both panel widths.
 
 ## Windows release roadmap
 

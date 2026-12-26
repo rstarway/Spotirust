@@ -187,53 +187,146 @@ pub(super) fn supports_item_actions(uri: &str) -> bool {
         .is_some_and(crate::link::is_id)
 }
 
-fn item_title(
+#[derive(Clone, Copy, Debug, Hash)]
+enum TitleSlot {
+    Source,
+    Item,
+}
+
+#[derive(Clone, Copy)]
+struct TitleScroll {
+    owner: egui::Id,
+    start: f64,
+    frame: u64,
+}
+
+/// Scroll once per hover or keyboard focus. Keep two clocks for the entire
+/// panel so a long listening session never accumulates per-song timers.
+fn title_offset(
+    ctx: &egui::Context,
+    slot: TitleSlot,
+    owner: egui::Id,
+    overflow: f32,
+    active: bool,
+) -> f32 {
+    const DELAY: f64 = 0.55;
+    const SPEED: f32 = 44.0;
+    let id = egui::Id::unique("now-playing-title-scroll").with(slot);
+    if !active || overflow <= 0.0 {
+        ctx.data_mut(|d| d.remove::<TitleScroll>(id));
+        return 0.0;
+    }
+    let time = ctx.input(|i| i.time);
+    let frame = ctx.cumulative_frame_nr();
+    let elapsed = ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_insert_with(id, || TitleScroll {
+            owner,
+            start: time,
+            frame,
+        });
+        if owner != state.owner || frame.saturating_sub(state.frame) > 1 {
+            state.owner = owner;
+            state.start = time;
+        }
+        state.frame = frame;
+        time - state.start - DELAY
+    });
+    if elapsed < 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(-elapsed));
+        return 0.0;
+    }
+    let distance = elapsed as f32 * SPEED;
+    if distance < overflow {
+        ctx.request_repaint();
+    }
+    distance.min(overflow)
+}
+
+/// Move only the ink. The accessible name, click target and neighboring
+/// controls keep their original bounds for the whole gesture.
+fn panel_title(
+    app: &App,
     ui: &mut egui::Ui,
-    now: &NowPlaying,
+    slot: TitleSlot,
+    text: &str,
     font: egui::FontId,
-    color: Color32,
-    compact: bool,
-) -> Option<Action> {
-    let destination = item_destination(now);
-    let (sense, role) = if destination.is_some() {
+    link: bool,
+) -> egui::Response {
+    let (sense, role) = if link {
         (Sense::click(), egui::Role::Link)
     } else {
         (Sense::hover(), egui::Role::Label)
     };
-    let galley = crate::bidi::layout(
-        ui.painter(),
-        &now.title,
-        font,
-        color,
-        ui.available_width(),
-        if compact { 1 } else { 2 },
-        Some(crate::bidi::ELLIPSIS),
-    );
-    let (pos, galley, mut response) = egui::Label::new(galley)
-        .selectable(false)
-        .sense(sense)
-        .layout_in_ui(ui);
-    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), &now.title));
-    if galley.elided || galley.text().ends_with(crate::bidi::ELLIPSIS) && galley.text() != now.title
-    {
-        response = response.on_hover_text(&now.title);
+    let palette = app.palette;
+    let width = ui.available_width().max(1.0);
+    // Keep malformed multiline metadata and very long local paths bounded.
+    let movable = text.len() <= 1024 && !text.contains(['\n', '\r']);
+    let galley = if movable {
+        crate::bidi::layout_line(ui.painter(), text, font, palette.text)
+    } else {
+        crate::bidi::layout(
+            ui.painter(),
+            text,
+            font,
+            palette.text,
+            width,
+            1,
+            Some(crate::bidi::ELLIPSIS),
+        )
+    };
+    let size = galley.size();
+    let (rect, mut response) = ui.allocate_exact_size(vec2(size.x.min(width), size.y), sense);
+    response.widget_info(|| egui::WidgetInfo::labeled(role, ui.is_enabled(), text));
+    let overflow = (size.x - width).max(0.0);
+    let animate = movable
+        && overflow > 0.0
+        && app.budget == crate::power::Budget::Normal
+        && ui.is_rect_visible(rect)
+        && !crate::motion::reduced(ui.ctx());
+    let active = animate && (response.hover_pos().is_some() || response.has_focus());
+    let offset = title_offset(ui.ctx(), slot, response.id.with(text), overflow, active);
+    if !movable || (overflow > 0.0 && !animate) {
+        response = response.on_hover_text(text);
     }
-    if destination.is_some() {
-        theme::focus_ring(ui, &response);
-        if response.hovered() {
-            for row in &galley.rows {
-                let rect = row.rect().translate(pos.to_vec2());
-                ui.painter().hline(
-                    rect.x_range(),
-                    rect.bottom() - 1.0,
-                    egui::Stroke::new(1.0, color),
-                );
-            }
+    if ui.is_rect_visible(rect) {
+        let left = if crate::bidi::is_rtl(text) {
+            overflow - offset
+        } else {
+            offset
+        };
+        let pos = rect.min - vec2(left + galley.rect.min.x, 0.0);
+        let painter = ui.painter_at(rect);
+        painter.galley(pos, galley, palette.text);
+        if link && response.hovered() {
+            painter.hline(
+                rect.x_range(),
+                rect.bottom() - 1.0,
+                egui::Stroke::new(1.0, palette.text),
+            );
         }
+        let edge = (rect.width() * 0.2).min(18.0);
+        if left > 0.0 {
+            widgets::paint_horizontal_gradient(
+                ui,
+                rect.with_max_x(rect.left() + edge.min(left)),
+                palette.panel,
+                Color32::TRANSPARENT,
+            );
+        }
+        if overflow > left {
+            widgets::paint_horizontal_gradient(
+                ui,
+                rect.with_min_x(rect.right() - edge.min(overflow - left)),
+                Color32::TRANSPARENT,
+                palette.panel,
+            );
+        }
+    }
+    if link {
+        theme::focus_ring(ui, &response);
         response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
     }
-    ui.painter().galley(pos, galley, color);
-    destination.filter(|_| response.clicked())
+    response
 }
 
 /// Keep whole artist links where possible. If even the first name needs to
@@ -364,7 +457,16 @@ fn item_details(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, compact: boo
             } else {
                 20.0
             });
-            if let Some(action) = item_title(ui, now, font, palette.text, compact) {
+            let destination = item_destination(now);
+            let title = panel_title(
+                app,
+                ui,
+                TitleSlot::Item,
+                &now.title,
+                font,
+                destination.is_some(),
+            );
+            if let Some(action) = destination.filter(|_| title.clicked()) {
                 app.actions.push(action);
             }
             if now.is_episode || now.artists.is_empty() {
@@ -488,7 +590,7 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
                     };
                     if ui
                         .push_id(source, |ui| {
-                            theme::link(ui, title, theme::bold(15.0), palette.text)
+                            panel_title(app, ui, TitleSlot::Source, &title, theme::bold(15.0), true)
                         })
                         .inner
                         .clicked()
@@ -496,7 +598,7 @@ fn panel_header(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, changed: boo
                         app.actions.push(destination);
                     }
                 } else {
-                    theme::text(ui, title, theme::bold(15.0), palette.text);
+                    panel_title(app, ui, TitleSlot::Source, &title, theme::bold(15.0), false);
                 }
             },
         );
@@ -1410,6 +1512,57 @@ mod tests {
         ] {
             assert!(!supports_item_actions(uri));
         }
+    }
+
+    #[test]
+    fn title_motion_waits_stops_and_resets_without_repainting_at_rest() {
+        let ctx = egui::Context::default();
+        let draw = |time, active, key, overflow| {
+            let mut offsets = [0.0; 2];
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |_| {
+                    offsets[0] = title_offset(
+                        &ctx,
+                        TitleSlot::Item,
+                        egui::Id::unique("track").with(key),
+                        overflow,
+                        active,
+                    );
+                    offsets[1] = title_offset(
+                        &ctx,
+                        TitleSlot::Source,
+                        egui::Id::unique("source"),
+                        15.0,
+                        false,
+                    );
+                },
+            );
+            out.textures_delta.clear();
+            assert_eq!(offsets[1], 0.0);
+            (
+                offsets[0],
+                out.viewport_output[&egui::ViewportId::ROOT].repaint_delay,
+            )
+        };
+        assert_eq!(draw(0.0, true, "one", 44.0).0, 0.0);
+        assert_eq!(draw(0.54, true, "one", 44.0).0, 0.0);
+        let (offset, delay) = draw(1.05, true, "one", 44.0);
+        assert!((offset - 22.0).abs() < 0.01);
+        assert!(delay.is_zero());
+        for t in [1.6, 1.7, 1.8] {
+            assert_eq!(draw(t, true, "one", 44.0).0, 44.0);
+        }
+        assert!(draw(2.0, true, "one", 44.0).1 > std::time::Duration::from_secs(1));
+        assert_eq!(draw(2.1, true, "two", 44.0).0, 0.0);
+        assert!(draw(2.8, true, "two", 44.0).0 > 0.0);
+        assert_eq!(draw(3.0, false, "two", 44.0).0, 0.0);
+        assert_eq!(draw(5.0, true, "two", 44.0).0, 0.0);
+        assert_eq!(draw(6.0, true, "two", 0.0).0, 0.0);
+        assert_eq!(draw(6.1, true, "two", 44.0).0, 0.0);
     }
 
     #[test]
