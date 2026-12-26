@@ -5453,3 +5453,9 @@ msgstr "Top-Städte"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "Auf Tour"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "Folgt {count}"
+msgstr[1] "Folgt {count}"

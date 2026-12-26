@@ -1649,12 +1649,13 @@ fn show_kinds_in(response: &BatchedExtensionResponse) -> HashMap<String, bool> {
     kinds
 }
 
-/// What the profile view says about a user: their display name and avatar,
-/// each when Spotify gives it.
+/// Public fields are independent. Missing counts must stay unknown.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UserProfile {
     pub name: Option<String>,
     pub image_url: Option<String>,
+    pub followers: Option<u64>,
+    pub following: Option<u64>,
 }
 
 /// The profile behind a user id, from the view Spotify's own clients read;
@@ -1705,6 +1706,24 @@ pub(crate) async fn public_playlist_prefix(
     id: &str,
     limit: u32,
 ) -> Option<PublicShelf> {
+    match profile_overview(session, id, limit).await? {
+        ProfileOverview::Shelf(page) => Some(page),
+        ProfileOverview::Metadata(_) => None,
+    }
+}
+
+/// A valid profile can omit its playlist list entirely. Keep the header
+/// available while the catalog supplies the playlists separately.
+pub(crate) enum ProfileOverview {
+    Shelf(PublicShelf),
+    Metadata(UserProfile),
+}
+
+pub(crate) async fn profile_overview(
+    session: &Session,
+    id: &str,
+    limit: u32,
+) -> Option<ProfileOverview> {
     if !crate::link::user_id(id) || !(PUBLIC_SHELF_LIMIT..=MAX_PUBLIC_SHELF).contains(&limit) {
         return None;
     }
@@ -1713,16 +1732,41 @@ pub(crate) async fn public_playlist_prefix(
         .get_user_profile(&crate::link::encoded_user_id(id), Some(limit), Some(0))
         .await
         .ok()?;
-    parse_public_prefix(&serde_json::from_slice(&bytes).ok()?, id, limit)
+    let body = serde_json::from_slice(&bytes).ok()?;
+    parse_profile_overview(&body, id, limit)
+}
+
+fn parse_profile_overview(
+    body: &serde_json::Value,
+    id: &str,
+    limit: u32,
+) -> Option<ProfileOverview> {
+    let profile = matching_profile(body, id)?;
+    Some(match parse_public_prefix(body, &profile, id, limit) {
+        Some((items, total, capped)) => ProfileOverview::Shelf(PublicShelf {
+            profile,
+            items,
+            total,
+            capped,
+        }),
+        None => ProfileOverview::Metadata(profile),
+    })
 }
 
 #[cfg(test)]
 fn parse_public_playlists(body: &serde_json::Value, id: &str) -> Option<PublicShelf> {
-    parse_public_prefix(body, id, PUBLIC_SHELF_LIMIT)
+    match parse_profile_overview(body, id, PUBLIC_SHELF_LIMIT)? {
+        ProfileOverview::Shelf(page) => Some(page),
+        ProfileOverview::Metadata(_) => None,
+    }
 }
 
-fn parse_public_prefix(body: &serde_json::Value, id: &str, limit: u32) -> Option<PublicShelf> {
-    let profile = matching_profile(body, id)?;
+fn parse_public_prefix(
+    body: &serde_json::Value,
+    profile: &UserProfile,
+    id: &str,
+    limit: u32,
+) -> Option<(Vec<Playlist>, Option<u32>, bool)> {
     let rows = match body.get("public_playlists") {
         Some(serde_json::Value::Array(rows)) => rows.as_slice(),
         None if body["total_public_playlists_count"].as_u64() == Some(0) => &[],
@@ -1790,15 +1834,10 @@ fn parse_public_prefix(body: &serde_json::Value, id: &str, limit: u32) -> Option
     let total = reported
         .and_then(|n| u32::try_from(n).ok())
         .filter(|&n| n as usize >= items.len());
-    Some(PublicShelf {
-        capped: rows.len() >= limit as usize,
-        profile,
-        items,
-        total,
-    })
+    Some((items, total, rows.len() >= limit as usize))
 }
 
-/// Reads the name and avatar out of a profile view answer.
+/// Keep explicit zeroes while ignoring malformed or missing counts.
 fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     let text = |key: &str| {
         json.get(key)
@@ -1809,6 +1848,8 @@ fn profile_from_json(json: &serde_json::Value) -> UserProfile {
     UserProfile {
         name: text("name"),
         image_url: text("image_url"),
+        followers: json["followers_count"].as_u64(),
+        following: json["following_count"].as_u64(),
     }
 }
 
@@ -3447,6 +3488,23 @@ mod tests {
     }
 
     #[test]
+    fn profile_counters_are_independent_of_the_public_shelf() {
+        let mut body = serde_json::json!({
+            "uri":"spotify:user:alice", "followers_count": 0, "following_count": 25
+        });
+        let Some(super::ProfileOverview::Metadata(owner)) =
+            super::parse_profile_overview(&body, "alice", 100)
+        else {
+            panic!("expected metadata without a shelf")
+        };
+        assert_eq!((owner.followers, owner.following), (Some(0), Some(25)));
+        assert!(super::parse_profile_overview(&body, "bob", 100).is_none());
+        body["followers_count"] = serde_json::json!(-1);
+        body["following_count"] = serde_json::json!("25");
+        assert_eq!(super::profile_from_json(&body), Default::default());
+    }
+
+    #[test]
     fn public_shelf_keeps_the_owner_even_without_playlists() {
         let body = serde_json::json!({
             "uri": "spotify:user:alice", "name": "Alice",
@@ -3494,6 +3552,7 @@ mod tests {
             UserProfile {
                 name: Some("Alice".into()),
                 image_url: Some("https://i.scdn.co/image/avatar".into()),
+                ..Default::default()
             }
         );
 
@@ -3504,6 +3563,7 @@ mod tests {
             UserProfile {
                 name: Some("Bob".into()),
                 image_url: None,
+                ..Default::default()
             }
         );
 

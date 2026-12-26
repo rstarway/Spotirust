@@ -11530,8 +11530,7 @@ impl App {
                 id,
                 generation,
                 offset,
-                public_total,
-                shelf_capped,
+                shelf,
                 owner,
                 result,
             } => {
@@ -11543,8 +11542,14 @@ impl App {
                     && profile.playlists.next_offset == Some(offset)
                 {
                     let catalog = profile.catalog_started;
+                    let public_total = shelf.as_ref().and_then(|s| s.total);
+                    let shelf_capped = shelf.as_ref().is_some_and(|s| s.capped);
+                    if let Some(header) = &owner {
+                        profile.followers = header.followers;
+                        profile.following = header.following;
+                    }
                     match result {
-                        Ok(page) if catalog && owner.is_some() => {
+                        Ok(page) if catalog && shelf.is_some() => {
                             let before = profile.playlists.items.len();
                             profile.public_total = public_total;
                             profile.shelf_capped = shelf_capped;
@@ -11556,19 +11561,18 @@ impl App {
                             if profile.append_catalog(page) && visible {
                                 self.request_profile_page();
                             }
-                            return;
                         }
                         Ok(page) => {
                             profile.public_total = public_total;
                             profile.shelf_capped = shelf_capped;
-                            if owner.is_some() {
+                            if shelf.is_some() {
                                 profile.finish_shelf(true);
                             }
-                            profile.awaiting_session &= owner.is_none()
+                            profile.awaiting_session &= shelf.is_none()
                                 && page.items.is_empty()
                                 && page.next_offset().is_none();
                             profile.playlists.absorb(offset, page);
-                            if owner.is_none() {
+                            if shelf.is_none() {
                                 // A library total counts private and followed rows as well.
                                 profile.playlists.total = None;
                                 if visible
@@ -11591,8 +11595,8 @@ impl App {
                             _ => friendly_api_error(self.locale, &error),
                         }),
                     }
-                    // The session includes the owner even for an empty shelf.
-                    // Only the Web API fallback needs a separate profile read.
+                    // A metadata-only answer still supplies the header, even
+                    // when the catalog cannot return a single playlist.
                     if let Some(owner) = owner {
                         self.user_name_failures.remove(&id);
                         self.set_user_name(id.clone(), owner.name);
@@ -33876,8 +33880,7 @@ pub(crate) mod tests {
             generation,
             offset: 0,
             owner: None,
-            public_total: None,
-            shelf_capped: false,
+            shelf: None,
             result: Ok(playlist_page(&["a", "b"], 0, 2)),
         };
         app.handle_api(reply(before));
@@ -33920,8 +33923,7 @@ pub(crate) mod tests {
             generation,
             offset: 0,
             owner: None,
-            public_total: None,
-            shelf_capped: false,
+            shelf: None,
             result,
         };
         let old = app.profile_page.as_ref().unwrap().generation;
@@ -33948,6 +33950,52 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn profile_counters_survive_private_rows_and_a_denied_catalog() {
+        let mut app = connected_listener();
+        app.network_reachable = true;
+        let page = Page::User("alice".into());
+        app.open(page.clone());
+        for denied in [false, true] {
+            let generation = app.profile_page.as_ref().unwrap().generation;
+            app.handle_api(ApiResponse::ProfilePlaylists {
+                id: "alice".into(),
+                generation,
+                offset: 0,
+                owner: Some(crate::session_reads::UserProfile {
+                    followers: Some(0),
+                    following: Some(25),
+                    ..Default::default()
+                }),
+                shelf: None,
+                result: if denied {
+                    Err(crate::api::ApiError::ProfileUnavailable)
+                } else {
+                    Ok(playlist_page(&[], 0, 100))
+                },
+            });
+            let profile = app.profile_page.as_ref().unwrap();
+            assert_eq!((profile.followers, profile.following), (Some(0), Some(25)));
+            assert_eq!(profile.public_total, None);
+            assert_eq!(profile.playlists.total, None);
+            assert_eq!(profile.playlists.error.is_some(), denied);
+            assert_eq!(profile.playlists.loading, !denied);
+            if !denied {
+                assert_eq!(profile.playlists.next_offset, Some(2));
+                app.handle_api(ApiResponse::ProfilePlaylists {
+                    id: "alice".into(),
+                    generation,
+                    offset: 2,
+                    owner: None,
+                    shelf: None,
+                    result: Ok(playlist_page(&["public"], 2, 4)),
+                });
+                app.reload(page.clone());
+            }
+        }
+        app.backend.shutdown();
+    }
+
+    #[test]
     fn own_profile_skips_hidden_pages_and_keeps_cards_after_denial() {
         let mut app = connected_listener();
         app.locale = Locale::Russian;
@@ -33960,8 +34008,7 @@ pub(crate) mod tests {
             generation,
             offset,
             owner: None,
-            public_total: None,
-            shelf_capped: false,
+            shelf: None,
             result,
         };
         for offset in [0, 2, 4] {
@@ -34014,11 +34061,10 @@ pub(crate) mod tests {
             app.open(Page::User("alice".into()));
             let before = app.profile_page.as_ref().unwrap().generation;
             let failure = |generation| ApiResponse::ProfilePlaylists {
-                shelf_capped: false,
                 id: "alice".into(),
                 generation,
                 offset: 0,
-                public_total: None,
+                shelf: None,
                 owner: None,
                 result: Err(crate::api::ApiError::Decode("unavailable".into())),
             };
@@ -34027,11 +34073,10 @@ pub(crate) mod tests {
                 "failed" => app.handle_api(failure(before)),
                 "pending" => (),
                 _ => app.handle_api(ApiResponse::ProfilePlaylists {
-                    shelf_capped: false,
                     id: "alice".into(),
                     generation: before,
                     offset: 0,
-                    public_total: None,
+                    shelf: (outcome == "session").then(Default::default),
                     owner: (outcome == "session").then(Default::default),
                     result: Ok(crate::api::models::Page {
                         items: if outcome == "cached" {
@@ -34121,8 +34166,10 @@ pub(crate) mod tests {
             id: "spotify".into(),
             generation,
             offset: 0,
-            public_total: Some(count + 1499),
-            shelf_capped: false,
+            shelf: Some(crate::backend::ProfileShelf {
+                total: Some(count + 1499),
+                capped: false,
+            }),
             owner: Some(Default::default()),
             result: Ok(crate::api::models::Page::whole(
                 (0..count)
@@ -34174,12 +34221,14 @@ pub(crate) mod tests {
             name: format!("Mix {index}"),
             ..Default::default()
         };
-        let reply = |generation, offset, owner, result| ApiResponse::ProfilePlaylists {
-            shelf_capped: false,
+        let reply = |generation, offset, owner: bool, result| ApiResponse::ProfilePlaylists {
             id: "alice".into(),
             generation,
             offset,
-            public_total: if owner { Some(101) } else { None },
+            shelf: owner.then_some(crate::backend::ProfileShelf {
+                total: Some(101),
+                capped: false,
+            }),
             owner: owner.then(Default::default),
             result,
         };
@@ -34290,12 +34339,11 @@ pub(crate) mod tests {
         app.load_more(page.clone());
         let generation = app.profile_page.as_ref().unwrap().generation;
         let empty = |offset| ApiResponse::ProfilePlaylists {
-            shelf_capped: false,
             id: "alice".into(),
             generation,
             offset,
             owner: None,
-            public_total: None,
+            shelf: None,
             result: Ok(crate::api::models::Page {
                 offset,
                 limit: 50,
@@ -34336,14 +34384,18 @@ pub(crate) mod tests {
         assert_ne!(old, current);
         assert!(profile.playlists.loading);
         let answer = |id: &str, generation, offset| ApiResponse::ProfilePlaylists {
-            shelf_capped: false,
             id: id.into(),
             generation,
             offset,
-            public_total: Some(101),
+            shelf: Some(crate::backend::ProfileShelf {
+                total: Some(101),
+                capped: false,
+            }),
             owner: Some(crate::session_reads::UserProfile {
                 name: Some(format!("Owner {generation}")),
                 image_url: Some(format!("https://i.scdn.co/image/{generation}")),
+                followers: Some(21),
+                following: Some(12),
             }),
             result: Ok(crate::api::models::Page::whole(vec![Playlist {
                 id: id.into(),
@@ -34356,6 +34408,7 @@ pub(crate) mod tests {
         let waiting = app.profile_page.as_ref().unwrap();
         assert!(waiting.playlists.items.is_empty() && waiting.playlists.loading);
         assert_eq!(waiting.public_total, None);
+        assert_eq!((waiting.followers, waiting.following), (None, None));
         assert!(app.user_names.is_empty() && app.user_images.is_empty());
         app.handle_api(answer("alice", current, 0));
         assert_eq!(app.user_names["alice"], Some(format!("Owner {current}")));
@@ -34365,6 +34418,7 @@ pub(crate) mod tests {
         );
         let profile = app.profile_page.as_ref().unwrap();
         assert_eq!(profile.playlists.items[0].id, "alice");
+        assert_eq!((profile.followers, profile.following), (Some(21), Some(12)));
         assert_eq!(profile.public_total, Some(101));
         assert_eq!(profile.playlists.next_offset, None);
         let generation = app.user_lookup_generation;

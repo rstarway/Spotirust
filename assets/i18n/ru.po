@@ -5433,3 +5433,10 @@ msgstr "Где слушают чаще всего"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "Сейчас в туре"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "{count} подписка"
+msgstr[1] "{count} подписки"
+msgstr[2] "{count} подписок"

@@ -5216,3 +5216,8 @@ msgstr "熱門城市"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "巡演中"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "正在追蹤 {count}"

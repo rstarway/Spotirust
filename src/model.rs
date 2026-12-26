@@ -1086,6 +1086,8 @@ pub struct ProfilePage {
     pub filter: ProfileFilter,
     /// Only a count explicitly scoped to public playlists belongs in the header.
     pub public_total: Option<u32>,
+    pub followers: Option<u64>,
+    pub following: Option<u64>,
     /// The overview reached its row limit without a trustworthy total.
     pub shelf_capped: bool,
     /// Next larger prefix to request. None means to use catalog paging.

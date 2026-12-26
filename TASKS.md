@@ -5,6 +5,7 @@
 - [x] Handle missing profile shelves without requesting the retired user-playlists endpoint with a personal registration. Keep private and followed rows out of the fallback.
 - [x] Reuse the listener’s charts on their own profile and refresh playlist details after edits. Keep the charts out of other profiles.
 - [x] Copy profile links, refresh public playlists, and open the correct card menu from a profile.
+- [x] Keep follower and following counts available when Spotify omits the public shelf. Skip unknown statistics.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.

@@ -489,6 +489,14 @@ pub enum PlaylistChange {
     Reorder,
 }
 
+/// Only a public shelf can report a public total. Profile metadata may
+/// accompany either a shelf or a catalog fallback.
+#[derive(Debug, Default)]
+pub struct ProfileShelf {
+    pub total: Option<u32>,
+    pub capped: bool,
+}
+
 #[derive(Debug)]
 pub enum ApiResponse {
     Me(ApiResult<User>),
@@ -687,8 +695,7 @@ pub enum ApiResponse {
         id: String,
         generation: u64,
         offset: u32,
-        public_total: Option<u32>,
-        shelf_capped: bool,
+        shelf: Option<ProfileShelf>,
         owner: Option<session_reads::UserProfile>,
         result: ApiResult<Page<Playlist>>,
     },
@@ -6053,6 +6060,7 @@ async fn handle(
     }
     let session_engine =
         engine.filter(|engine| same_account(&engine.session().username(), api.account().as_ref()));
+    let mut profile_owner = None;
     if let ApiRequest::ProfilePlaylists {
         id,
         generation,
@@ -6060,25 +6068,32 @@ async fn handle(
         shelf_limit: Some(limit),
     } = &request
         && let Some(engine) = session_engine
-        && let Ok(Some(page)) = tokio::time::timeout(
+        && let Ok(Some(overview)) = tokio::time::timeout(
             Duration::from_secs(10),
-            session_reads::public_playlist_prefix(engine.session(), id, *limit),
+            session_reads::profile_overview(engine.session(), id, *limit),
         )
         .await
     {
-        api.observe_playlists(&page.items);
-        return (
-            ApiResponse::ProfilePlaylists {
-                id: id.clone(),
-                generation: *generation,
-                offset: 0,
-                public_total: page.total,
-                shelf_capped: page.capped,
-                owner: Some(page.profile),
-                result: Ok(Page::whole(page.items)),
-            },
-            Vec::new(),
-        );
+        match overview {
+            session_reads::ProfileOverview::Metadata(owner) => profile_owner = Some(owner),
+            session_reads::ProfileOverview::Shelf(page) => {
+                api.observe_playlists(&page.items);
+                return (
+                    ApiResponse::ProfilePlaylists {
+                        id: id.clone(),
+                        generation: *generation,
+                        offset: 0,
+                        shelf: Some(ProfileShelf {
+                            total: page.total,
+                            capped: page.capped,
+                        }),
+                        owner: Some(page.profile),
+                        result: Ok(Page::whole(page.items)),
+                    },
+                    Vec::new(),
+                );
+            }
+        }
     }
     if let ApiRequest::NewReleases { generation } = request {
         let mut expired = Vec::new();
@@ -6547,9 +6562,8 @@ async fn handle(
             ..
         } => ApiResponse::ProfilePlaylists {
             // The Web API total can include rows filtered out by owner or visibility.
-            public_total: None,
-            shelf_capped: false,
-            owner: None,
+            shelf: None,
+            owner: profile_owner,
             generation,
             result: routed!(profile_playlists(&id, api.account().as_ref(), offset)),
             id,

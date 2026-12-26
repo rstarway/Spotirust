@@ -5309,3 +5309,8 @@ msgstr "인기 도시"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "투어 중"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "팔로우 {count}명"

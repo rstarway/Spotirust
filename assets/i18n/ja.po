@@ -5392,3 +5392,8 @@ msgstr "人気の都市"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "ツアー中"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "フォロー中 {count}"

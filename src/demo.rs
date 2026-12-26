@@ -1173,6 +1173,8 @@ fn profile_preview(app: &mut App) {
         owner,
         playlists,
         public_total: Some(101),
+        followers: Some(1_234),
+        following: Some(21),
         ..Default::default()
     });
 }
@@ -3614,6 +3616,43 @@ mod tests {
             data.iter()
                 .all(|(s, _)| s != "Forbidden" && s != "Эта статистика видна только тебе")
         );
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn profile_header_wraps_reported_counts_and_omits_unknown_totals() {
+        use crate::i18n::Locale;
+        let (ctx, mut app) = accessible_app("profile-counts");
+        let view =
+            |app: &mut App, ui: &mut egui::Ui| crate::ui::collection::profile(app, ui, "demo");
+        empty_profile_preview(&mut app);
+        for (locale, width, following, fans, follows) in [
+            (Locale::English, 320.0, 0, "22 followers", "Following 0"),
+            (Locale::Russian, 380.0, 21, "22 подписчика", "21 подписка"),
+            (Locale::Russian, 730.0, 22, "22 подписчика", "22 подписки"),
+            (Locale::Russian, 1200.0, 11, "22 подписчика", "11 подписок"),
+        ] {
+            app.locale = locale;
+            let profile = app.profile_page.as_mut().unwrap();
+            profile.followers = Some(22);
+            profile.following = Some(following);
+            let size = egui::vec2(width, 1000.0);
+            let draw = |app: &mut App| view_frame_sized(&ctx, app, vec![], view, size);
+            draw(&mut app);
+            let painted = draw(&mut app);
+            let first = sidebar_text(&painted, fans);
+            let second = sidebar_text(&painted, follows);
+            assert!(!first.intersects(second));
+            assert!(first.right() <= width && second.right() <= width);
+            let profile = app.profile_page.as_mut().unwrap();
+            profile.followers = None;
+            profile.following = None;
+            assert!(
+                draw(&mut app)
+                    .iter()
+                    .all(|(text, _)| text != fans && text != follows)
+            );
+        }
         app.backend.shutdown();
     }
 

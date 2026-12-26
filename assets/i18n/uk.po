@@ -5444,3 +5444,10 @@ msgstr "Найпопулярніші міста"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "У турі"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "{count} підписка"
+msgstr[1] "{count} підписки"
+msgstr[2] "{count} підписок"

@@ -3738,18 +3738,28 @@ pub(super) fn profile_image<'a>(app: &'a App, id: &str) -> Option<&'a str> {
 pub(crate) fn profile(app: &mut App, ui: &mut egui::Ui, id: &str) {
     let title = profile_name(app, id).to_owned();
     let image = profile_image(app, id).map(str::to_owned);
-    let public_total = app
-        .profile_page
-        .as_ref()
-        .filter(|p| p.owner == id)
-        .and_then(|p| p.public_total);
-    let byline = public_total
-        .map(|total| {
-            let text = ngettext(app.locale, "{count} playlist", "{count} playlists", total)
-                .replace("{count}", &util::format_count_for(app.locale, total.into()));
-            vec![(text, None)]
-        })
-        .unwrap_or_default();
+    let profile = app.profile_page.as_ref().filter(|p| p.owner == id);
+    let public_total = profile.and_then(|p| p.public_total);
+    let mut byline = Vec::new();
+    if let Some(total) = public_total {
+        let text = ngettext(app.locale, "{count} playlist", "{count} playlists", total)
+            .replace("{count}", &util::format_count_for(app.locale, total.into()));
+        byline.push((text, None));
+    }
+    if let Some(count) = profile.and_then(|p| p.followers) {
+        byline.push((super::artist::followers_text(app.locale, count), None));
+    }
+    if let Some(count) = profile.and_then(|p| p.following) {
+        // English has the same two forms here. Other languages inflect the noun.
+        let text = ngettext(
+            app.locale,
+            "Following {count}",
+            "Following {count}",
+            u32::try_from(count).unwrap_or(u32::MAX),
+        )
+        .replace("{count}", &util::format_count_for(app.locale, count));
+        byline.push((text, None));
+    }
     hero(
         app,
         ui,

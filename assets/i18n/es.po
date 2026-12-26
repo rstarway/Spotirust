@@ -5428,3 +5428,9 @@ msgstr "Ciudades principales"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "De gira"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "Siguiendo a {count}"
+msgstr[1] "Siguiendo a {count}"

@@ -5444,3 +5444,10 @@ msgstr "Najpopularniejsze miasta"
 #: src/ui/artist.rs
 msgid "On tour"
 msgstr "W trasie"
+
+#: src/ui/collection.rs
+msgid "Following {count}"
+msgid_plural "Following {count}"
+msgstr[0] "Obserwuje {count}"
+msgstr[1] "Obserwuje {count}"
+msgstr[2] "Obserwuje {count}"

@@ -172,6 +172,7 @@ async fn compare() {
         .await
         .expect("larger public shelf missing");
     let mut profile = crate::model::ProfilePage::default();
+    assert!(first.profile.followers.is_some() && first.profile.following.is_some());
     let before = first.items.len();
     profile.playlists.items = first.items;
     profile.append_catalog(Page::whole(next.items));
