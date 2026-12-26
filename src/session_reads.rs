@@ -1988,7 +1988,9 @@ fn parse_public_prefix(
         });
     }
     let reported = body["total_public_playlists_count"].as_u64();
-    if items.is_empty() && (!rows.is_empty() || reported.unwrap_or(0) > 0) {
+    // An empty array without a count is as inconclusive as a missing array.
+    // Keep the header and let the existing account-scoped catalog read decide.
+    if items.is_empty() && (!rows.is_empty() || reported != Some(0)) {
         return None;
     }
     let total = reported
@@ -3774,6 +3776,34 @@ mod tests {
         assert_eq!(empty.total, Some(0));
         assert!(empty.items.is_empty() && !empty.capped);
         assert!(super::parse_public_playlists(&body, "bob").is_none());
+    }
+
+    #[test]
+    fn empty_profile_array_without_a_valid_zero_keeps_the_catalog_fallback() {
+        let mut body = serde_json::json!({
+            "uri": "spotify:user:alice", "public_playlists": [], "followers_count": 9
+        });
+        for count in [
+            None,
+            Some(serde_json::Value::Null),
+            Some(serde_json::json!("0")),
+            Some(serde_json::json!(-1)),
+            Some(serde_json::json!(42)),
+        ] {
+            if let Some(value) = count {
+                body["total_public_playlists_count"] = value;
+            }
+            let Some(super::ProfileOverview::Metadata(header)) =
+                super::parse_profile_overview(&body, "alice", 100)
+            else {
+                panic!("an unconfirmed empty shelf must still allow the catalog read");
+            };
+            assert_eq!(header.followers, Some(9));
+        }
+        body["total_public_playlists_count"] = serde_json::json!(0);
+        let empty = super::parse_public_playlists(&body, "alice").unwrap();
+        assert_eq!(empty.total, Some(0));
+        assert!(empty.items.is_empty());
     }
 
     #[test]
