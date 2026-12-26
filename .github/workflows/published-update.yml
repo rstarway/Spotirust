@@ -10,13 +10,18 @@ permissions:
 
 jobs:
   update:
-    if: github.repository == 'rstarway/Spotirust'
+    if: github.repository == 'rstarway/Spotirust' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-2025
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        version: ['0.1.0-beta.2', '0.1.0-beta.2.1', '0.2.0-beta.1']
+        # A stable player only discovers newer stable releases. Manual runs
+        # use the selected tag and have no release event payload.
+        version: >-
+          ${{ fromJSON((github.event.release.prerelease || contains(github.ref_name, '-') || github.ref_name == 'v0.2.0')
+              && '["0.1.0-beta.2","0.1.0-beta.2.1","0.2.0-beta.1"]'
+              || '["0.1.0-beta.2","0.1.0-beta.2.1","0.2.0-beta.1","0.2.0"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

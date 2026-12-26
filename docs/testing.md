@@ -865,6 +865,6 @@ At 1024 × 738 use `--demo-page episodes`, then `--demo-page show:sh0`. Keep the
 
 ## Published Windows update
 
-On publication, the [Windows update workflow](../.github/workflows/published-update.yml) installs 0.1.0 Beta 2, 0.1.0 Beta 2.1 and 0.2.0 Beta 1 on separate disposable Windows runners. Each player checks the live GitHub release feed with its own defaults. The test waits for a verified download, closes the player normally and starts it again. It checks the helper result, first frame, installer registration, settings and the executable against the release ZIP. No Spotify account is used.
+On publication, the [Windows update workflow](../.github/workflows/published-update.yml) installs 0.1.0 Beta 2, 0.1.0 Beta 2.1 and 0.2.0 Beta 1 on separate disposable Windows runners. For newer stable tags it also starts from 0.2.0. Stable installations stay off the beta channel. Each player checks the live GitHub release feed with its own defaults. The test waits for a verified download, closes the player normally and starts it again. It checks the helper result, first frame, installer registration, settings and the executable against the release ZIP. No Spotify account is used.
 
 Run this workflow manually on the latest published tag only. An older tag will expect the wrong target version. A failed discovery check requires investigation even if the separate fixed-version installer job passed.

@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param(
     [switch] $PublishedHandoff,
-    [ValidateSet('0.1.0-beta.2', '0.1.0-beta.2.1', '0.2.0-beta.1')]
+    [ValidateSet('0.1.0-beta.2', '0.1.0-beta.2.1', '0.2.0-beta.1', '0.2.0')]
     [string] $LiveFrom
 )
 
@@ -62,35 +62,46 @@ function Assert-Installation([string] $Version, [string] $Digest) {
     if (!(Test-Path -LiteralPath "$app\spotirust-installer.txt")) { throw 'Missing installation marker' }
 }
 
-$base = 'https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2.1'
-Invoke-WebRequest "$base/spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.exe" -OutFile $beta
-if ((Get-FileHash -LiteralPath $beta).Hash -ne '60f92adedfdfe09d202fac9ec52b9cb47125864d80334cab2c5c848087874e94') {
-    throw 'Unexpected Beta 2.1 installer digest'
-}
 if ($LiveFrom -and $PublishedHandoff) { throw 'Choose one update scenario' }
-if ($PublishedHandoff -or $LiveFrom) {
-    if ($LiveFrom -eq '0.2.0-beta.1') {
-        $old = Join-Path $env:RUNNER_TEMP 'beta020.exe'
-        $oldBase = "https://github.com/rstarway/Spotirust/releases/download/v$LiveFrom"
-        Invoke-WebRequest "$oldBase/spotirust-v${LiveFrom}-x86_64-pc-windows-msvc-setup.exe" -OutFile $old
-        if ((Get-FileHash -LiteralPath $old).Hash -ne '407988a84e1f22f1ab5ba2240a40173c949cc947d19484601fdae898e2bb49d6') {
-            throw 'Unexpected 0.2.0 Beta 1 installer digest'
-        }
-        Invoke-SetupCheck $old 'install-beta020' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
-        Assert-Installation $LiveFrom '9182257383d419e4ef2660ebf7d147cbf1d43b985c8a21e3497fdc9528137149'
-    } elseif ($LiveFrom -eq '0.1.0-beta.2.1') {
-        Invoke-SetupCheck $beta 'install-beta21' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
-        Assert-Installation $LiveFrom 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
-    } else {
-        $old = Join-Path $env:RUNNER_TEMP 'beta2.exe'
-        $oldBase = 'https://github.com/rstarway/Spotirust/releases/download/v0.1.0-beta.2'
-        Invoke-WebRequest "$oldBase/spotirust-v0.1.0-beta.2-x86_64-pc-windows-msvc-setup.exe" -OutFile $old
-        if ((Get-FileHash -LiteralPath $old).Hash -ne '7d5f3672dd0b8d967093b858966309a9a94803059f0daab4fb848c79fe75eafb') {
-            throw 'Unexpected Beta 2 installer digest'
-        }
-        Invoke-SetupCheck $old 'install-beta2' @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
-        Assert-Installation '0.1.0-beta.2' '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
+
+# Pin both artifacts independently before trusting a previous installation.
+$baselines = @{
+    '0.1.0-beta.2' = @{
+        Setup = '7d5f3672dd0b8d967093b858966309a9a94803059f0daab4fb848c79fe75eafb'
+        Player = '73edc8b71d784fedeba89b41d07005ca3683d03c37b96611fc857d52be5fc528'
     }
+    '0.1.0-beta.2.1' = @{
+        Setup = '60f92adedfdfe09d202fac9ec52b9cb47125864d80334cab2c5c848087874e94'
+        Player = 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+    }
+    '0.2.0-beta.1' = @{
+        Setup = '407988a84e1f22f1ab5ba2240a40173c949cc947d19484601fdae898e2bb49d6'
+        Player = '9182257383d419e4ef2660ebf7d147cbf1d43b985c8a21e3497fdc9528137149'
+    }
+    '0.2.0' = @{
+        Setup = '9eeb00b2b22c4b94d603d321631921ead5df34aaec656c45baee222aea1c790c'
+        Player = '3df0b735ac8b2f3800fac0049786f8e7c5f3d947cf576962462aa9186898b250'
+    }
+}
+function Get-BaselineInstaller([string] $Version, [string] $Destination) {
+    $expected = $baselines[$Version]
+    if (!$expected) { throw "Unknown baseline $Version" }
+    $url = "https://github.com/rstarway/Spotirust/releases/download/v$Version"
+    Invoke-WebRequest "$url/spotirust-v${Version}-x86_64-pc-windows-msvc-setup.exe" -OutFile $Destination
+    if ((Get-FileHash -LiteralPath $Destination).Hash -ne $expected.Setup) {
+        throw "Unexpected installer digest for $Version"
+    }
+}
+
+if (!$LiveFrom) {
+    Get-BaselineInstaller '0.1.0-beta.2.1' $beta
+}
+if ($PublishedHandoff -or $LiveFrom) {
+    $from = if ($LiveFrom) { $LiveFrom } else { '0.1.0-beta.2' }
+    $old = Join-Path $env:RUNNER_TEMP 'baseline.exe'
+    Get-BaselineInstaller $from $old
+    Invoke-SetupCheck $old "install-$from" @('/TASKS=keepintegration', ('/DIR="' + $app + '"'))
+    Assert-Installation $from $baselines[$from].Player
     # Older players reject software DX12. Provide software OpenGL
     # only in their disposable installation, never in the candidate or Setup.
     $mesa = Join-Path $env:RUNNER_TEMP 'mesa.7z'
@@ -140,7 +151,8 @@ if ($PublishedHandoff -or $LiveFrom) {
     } else {
         # A fixed pair keeps the restart check independent of the latest release.
         $version = '0.1.0-beta.2.1'
-        $expectedDigest = 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+        $base = "https://github.com/rstarway/Spotirust/releases/download/v$version"
+        $expectedDigest = $baselines[$version].Player
         $stage = Join-Path $app ('.spotirust-update-' + [guid]::NewGuid().ToString('N').Substring(0, 16))
         $null = New-Item -ItemType Directory -Path $stage
         $payload = Join-Path $stage 'spotirust-v0.1.0-beta.2.1-x86_64-pc-windows-msvc-setup.exe'
@@ -227,7 +239,7 @@ function Assert-PlayerHandler {
 
 $keep = @('/TASKS=keepintegration')
 Invoke-SetupCheck $beta 'install' ($keep + ('/DIR="' + $app + '"'))
-Assert-Installation '0.1.0-beta.2.1' 'e878c4681a7bd4cc5bbb12e45e3102d574470f164c162808b6816b025b80cccc'
+Assert-Installation '0.1.0-beta.2.1' $baselines['0.1.0-beta.2.1'].Player
 
 Assert-PreviousHandler
 $null = New-Item -ItemType Directory -Path (Split-Path -Parent $settings) -Force

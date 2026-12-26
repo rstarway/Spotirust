@@ -470,6 +470,9 @@ mod tests {
             ("0.2.0-alpha.1", "0.2.0-beta.1"),
             ("0.2.0-beta.1", "0.2.0"),
             ("0.1.0-beta.2.1", "0.2.0"),
+            ("0.2.0-beta.1", "0.3.0-beta.1"),
+            ("0.3.0-beta.1", "0.3.0"),
+            ("0.2.0", "0.3.0"),
         ] {
             assert!(policy::installs_at_start(from, to, true, Some(from), true));
             assert!(!policy::installs_at_start(to, from, true, Some(to), true));
