@@ -109,6 +109,36 @@ def check_profile_grid(gray, name):
         raise ValueError(f"{name}: unexpected profile section")
 
 
+def check_credits(gray, name):
+    """Check the three fixed 1380x1730 credits layouts after rendering."""
+    if name not in ("now-credits-ru-1380x1730-100", "now-credits-local-en-1380x1730-100",
+                    "now-credits-narrow-ru-1380x1730-100"):
+        return
+
+    # Text and controls contrast with a flat card in both themes. The Rust
+    # interaction tests check the actual names, actions and role strings.
+    def visible(bounds):
+        return ImageStat.Stat(gray.crop(bounds)).stddev[0] > 15
+
+    narrow = name.startswith("now-credits-narrow-")
+    left = 1130 if narrow else 984
+    rows = (981, 1066, 1151) if narrow else (1229, 1274, 1319)
+    for index, y in enumerate(rows):
+        if not (visible((left, y - 3, left + 130, y + 14))
+                and visible((left, y + 15, left + 130, y + 32))):
+            raise ValueError(f"{name}: missing contributor or role in row {index + 1}")
+        # The first two artists have follow state. The last row has no button.
+        if narrow:
+            if index < 2 and not visible((left, y + 41, left + 125, y + 70)):
+                raise ValueError(f"{name}: missing stacked follow action")
+        elif visible((1210, y - 3, 1340, y + 26)) != (index < 2):
+            raise ValueError(f"{name}: misplaced follow action in row {index + 1}")
+
+    # In the wide Russian panel the second line includes the instrument.
+    if name.startswith("now-credits-ru-") and not visible((1066, 1289, 1139, 1306)):
+        raise ValueError(f"{name}: missing instrument next to the composer")
+
+
 def check_navigation(image, name):
     # The Home page can be a valid, nonblank screenshot when a command was
     # ignored. Check the actual popup, queue tab and primary actions as well.
@@ -146,6 +176,7 @@ def validate(data, size, name):
             raise ValueError("Blank preview")
         check_navigation(image, name)
         check_profile_grid(gray, name)
+        check_credits(gray, name)
         if name == "artist-playlists-ru-1380x1730-100":
             check_photo_edges(gray)
         elif name == "profile-library-ru-1380x1730-100":

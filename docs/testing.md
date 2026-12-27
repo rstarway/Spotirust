@@ -737,6 +737,8 @@ Compare `--demo-show now-credits-narrow` with `--demo-show now-credits`. Check t
 - Click **Expand** and check the highlighted line in the full panel. Return to the preview and open **Show all** in Credits. In the narrow fixture verify all five artist links, the album and any label details. In the wide fixture check the composer and guitar roles on one line when space permits. Lee Taylor has no artist link. Expanding the card reveals the producer. Check that performers from the track header remain accessible even if they are missing from the extended list. Switching songs must remove these credits immediately.
 - With a narrow Russian panel the follow action should move below the artist role when the two would collide. The English label can fit beside the button.
 
+The preview check looks for all three names and roles in the rendered card. It checks the inline and stacked follow buttons and the space occupied by the second role in the Russian example. The click tests cover expansion, navigation and track changes.
+
 With permission to use the signed-in session, check two public recordings. The test reads only metadata and reports counts. It expects both tracks to credit a main artist, guitarist and composer, including at least one contributor with multiple roles. If the catalog changes, compare the recording before updating the expectation.
 
 ```powershell
@@ -747,6 +749,8 @@ try {
     Remove-Item Env:SPOTIRUST_LIVE_CREDITS
 }
 ```
+
+Repeat the comparison in Spotify Desktop and Spotirust on a second test account. Use the same track URI in both clients to avoid confusing editions. Open **Show all** and compare the names, roles and available artist links. Switch tracks while the panel loads, then return to the first song. Record missing or extra roles by track URI without storing account details.
 
 ### Profile checks
 
