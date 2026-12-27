@@ -5,6 +5,7 @@ registration, desktop switch or access to the installed player's data.
 """
 import argparse
 import ctypes
+from ctypes import wintypes
 import json
 import mmap
 import os
@@ -29,6 +30,36 @@ resident_pages = runpy.run_path(str(HERE / "test-spotirust-runtime.py"))["reside
 verify = runpy.run_path(str(HERE / "test-spotirust-first-run.py"))["verify_checksums"]
 user = ctypes.windll.user32
 user.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+
+
+class IconIdentifier(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("hwnd", wintypes.HWND),
+                ("uid", wintypes.UINT), ("guid", ctypes.c_byte * 16)]
+
+
+def registered(icon):
+    rect = wintypes.RECT()
+    query = ctypes.windll.shell32.Shell_NotifyIconGetRect
+    query.argtypes = [ctypes.POINTER(IconIdentifier), ctypes.POINTER(wintypes.RECT)]
+    query.restype = ctypes.c_long
+    return query(ctypes.byref(icon), ctypes.byref(rect)) == 0
+
+
+def tray_icon(pid):
+    icons = []
+
+    def visit(hwnd, _):
+        if (win32process.GetWindowThreadProcessId(hwnd)[1] == pid
+                and win32gui.GetClassName(hwnd) == "tray_icon_app"):
+            # In tray-icon 0.27 the public ID consumes counter 1 and the
+            # first native icon uses 2. Review this when updating the crate.
+            icons.append(IconIdentifier(ctypes.sizeof(IconIdentifier), hwnd, 2))
+        return True
+
+    win32gui.EnumWindows(visit, None)
+    if len(icons) != 1 or not registered(icons[0]):
+        raise RuntimeError("Expected one Explorer tray icon for the test player")
+    return icons[0]
 
 
 def window_on(desktop, process):
@@ -102,7 +133,10 @@ def exercise(desktop, exe, scales, process=None):
                   f"private_mib={private/2**20:.2f} working_mib={working/2**20:.2f}", flush=True)
         if win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
             raise RuntimeError("Test player exited before close")
+        # A private desktop has no Explorer notification area.
+        icon = tray_icon(pid) if process is not None else None
         win32gui.PostMessage(hwnd, win32con.WM_CLOSE, 0, 0)
+        return icon
     finally:
         handle.Close()
 
@@ -111,15 +145,25 @@ def visible_run(exe, scales):
     info = subprocess.STARTUPINFO()
     info.dwFlags = subprocess.STARTF_USESHOWWINDOW
     info.wShowWindow = win32con.SW_SHOWNOACTIVATE
-    with subprocess.Popen([exe], cwd=exe.parent, startupinfo=info,
-                          creationflags=subprocess.CREATE_NO_WINDOW) as child:
+    log = exe.parent / "tray.log"
+    with log.open("wb") as errors, subprocess.Popen(
+            [exe], cwd=exe.parent, startupinfo=info, stderr=errors,
+            creationflags=subprocess.CREATE_NO_WINDOW) as child:
         try:
-            exercise(None, exe, scales, child)
+            icon = exercise(None, exe, scales, child)
             if child.wait(timeout=15):
                 raise RuntimeError("The test player exited abnormally")
         finally:
             if child.poll() is None:
                 child.terminate()
+    if b"Error removing system tray icon" in log.read_bytes():
+        raise RuntimeError("Tray removal failed on the visible desktop")
+    deadline = time.monotonic() + 4
+    while registered(icon):
+        if time.monotonic() > deadline:
+            raise RuntimeError("Explorer kept the test icon after exit")
+        time.sleep(0.1)
+    print("PASS Explorer reported the test icon before close and removed it on exit")
 
 
 def check_timings(log, scales):

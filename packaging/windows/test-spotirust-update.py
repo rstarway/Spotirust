@@ -7,6 +7,7 @@ With --publisher, verify a local signed release and stop before installation.
 """
 import argparse
 import hashlib
+import json
 import os
 from pathlib import Path
 import runpy
@@ -31,6 +32,31 @@ SETUP = runpy.run_path(str(HERE / "test-spotirust-setup.py"))
 PACKAGE = runpy.run_path(str(HERE / "test-spotirust-first-run.py"))
 
 
+# Deliberately different from defaults so a reset cannot pass this check.
+PREFERENCES = {
+    "language": "ru",
+    "theme": "light",
+    "keep_playing_in_background": False,
+    "sidebar_width": 314,
+    "queue_width": 396,
+    "zoom": 1.25,
+}
+
+
+def check_preferences(app):
+    path = app / "spotifast-data/config/settings.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    changed = [key for key, value in PREFERENCES.items()
+               if saved.get(key) != value or isinstance(saved[key], bool) != isinstance(value, bool)]
+    if changed:
+        raise RuntimeError("Update changed preferences: " + ", ".join(changed))
+    # A clean exit expands the sparse fixture. An untouched input file alone
+    # would not prove the updated player used this profile.
+    if "lyrics_width" not in saved:
+        raise RuntimeError("The relaunched player did not save its preferences")
+    print("PASS language, theme, zoom, panel widths and close behavior survived the update")
+
+
 def fixture(work):
     app = work / "app"
     app.mkdir()
@@ -39,7 +65,7 @@ def fixture(work):
     for folder in ("config", "cache", "state"):
         (data / folder).mkdir(parents=True)
     (data / "state/app.ron").write_text("{}", encoding="ascii")
-    (data / "config/settings.json").write_text('{"keep_playing_in_background":false}', encoding="ascii")
+    (data / "config/settings.json").write_text(json.dumps(PREFERENCES), encoding="ascii")
     shutil.copyfile(HERE / "spotirust-installer.txt", app / "spotirust-installer.txt")
     return app
 
@@ -179,6 +205,7 @@ def exercise(app, feed, version, binary):
                 raise RuntimeError("No startup log in disposable profile")
             print("PASS installer replacement, player relaunch and first-frame receipt", version)
             close_relaunched_player(desktop, job, exe)
+            check_preferences(app)
         finally:
             if win32event.WaitForSingleObject(handle, 0) == win32event.WAIT_TIMEOUT:
                 win32process.TerminateProcess(handle, 1)
