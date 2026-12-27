@@ -1627,11 +1627,9 @@ impl ProfileCatalog {
         let count = items.len() as u32;
         // Check the raw response before discarding private and followed rows.
         // An empty final page is valid after the library has shrunk.
-        if items.is_empty() {
-            if self.next.is_some() || self.total.is_none_or(|total| total > offset) {
-                return Err(ApiError::ProfileUnavailable);
-            }
-        } else if self.next.is_none() && items.iter().all(Option::is_none) {
+        if items.is_empty()
+            && (self.next.is_some() || self.total.is_none_or(|total| total > offset))
+        {
             return Err(ApiError::ProfileUnavailable);
         }
         let mut page = Page {
@@ -1644,7 +1642,24 @@ impl ProfileCatalog {
         if page.next.is_some() && page.next_offset().is_none() {
             return Err(ApiError::ProfileUnavailable);
         }
+        // An unusable card is not evidence that a playlist is private.
+        // On the last page, only known exclusions can justify an empty grid.
+        let hidden_only = !page.items.is_empty()
+            && page.items.iter().all(|p| {
+                p.public == Some(false)
+                    || p.owner
+                        .id
+                        .as_deref()
+                        .is_some_and(|owner| owner != id && crate::link::user_id(owner))
+            });
         retain_public_playlists(&mut page, id);
+        if count > 0
+            && page.next.is_none()
+            && page.items.is_empty()
+            && (!hidden_only || page.total > offset.saturating_add(count))
+        {
+            return Err(ApiError::ProfileUnavailable);
+        }
         Ok(page)
     }
 }
@@ -1737,6 +1752,39 @@ mod tests {
         .unwrap();
         assert!(hidden.items.is_empty());
         assert_eq!(hidden.next_offset(), Some(3));
+    }
+
+    #[test]
+    fn profile_catalog_distinguishes_hidden_rows_from_unusable_cards() {
+        let read = |items: Value, total| {
+            serde_json::from_value::<ProfileCatalog>(json!({"items":items, "total":total}))
+                .unwrap()
+                .into_page("alice", 0)
+        };
+        let followed = json!({"owner":{"id":"bob"},"public":true});
+        let private = json!({"owner":{"id":"alice"},"public":false});
+        let visible = json!({"id":"p","name":"Mix","owner":{"id":"alice"},"public":true});
+        for broken in [
+            json!({}),
+            json!({"id":"p","name":"Mix","public":true}),
+            json!({"id":"p","name":"Mix","owner":{"id":"alice"}}),
+            json!({"id":"p","name":"   ","owner":{"id":"alice"},"public":true}),
+            json!({"id":"bad/id","name":"Mix","owner":{"id":"alice"},"public":true}),
+        ] {
+            assert!(matches!(
+                read(json!([broken]), 1),
+                Err(ApiError::ProfileUnavailable)
+            ));
+            let mixed = read(json!([broken, visible]), 2).unwrap();
+            assert_eq!(mixed.items.len(), 1);
+            assert_eq!(mixed.items[0].id, "p");
+        }
+        let hidden = read(json!([private, followed]), 2).unwrap();
+        assert!(hidden.items.is_empty() && hidden.next_offset().is_none());
+        assert!(matches!(
+            read(json!([private]), 30),
+            Err(ApiError::ProfileUnavailable)
+        ));
     }
 
     #[tokio::test]
