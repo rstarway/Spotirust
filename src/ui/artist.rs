@@ -605,23 +605,18 @@ fn discography(
         }
         match list {
             Some(list) if !loading => {
-                let albums = view.albums(
-                    filter.groups(),
-                    list.revision,
-                    list.items.iter().map(|album| album.id.as_str()),
-                );
-                // Keep the overview cheap when a user collapses a long paginated grid.
-                let albums = if expanded {
-                    albums
+                let albums = view.albums(filter.groups(), list.revision, &list.items);
+                let count = if expanded {
+                    albums.len()
                 } else {
-                    &albums[..albums.len().min(10)]
+                    albums.len().min(10)
                 };
                 let cards = |ui: &mut egui::Ui, layout: widgets::CardLayout| {
-                    for &index in albums {
-                        release_card(ui, app, &list.items[index], playing_context, layout);
+                    for album in albums.clone().take(count) {
+                        release_card(ui, app, album, playing_context, layout);
                     }
                 };
-                if !albums.is_empty() {
+                if count > 0 {
                     if expanded {
                         widgets::CardLayout::section_grid(ui, cards);
                     } else {
@@ -649,7 +644,7 @@ fn discography(
                         list.can_load_more()
                             .then_some(|| Action::LoadMoreArtistAlbums(id.to_string())),
                     );
-                } else if list.items.is_empty() {
+                } else if count == 0 {
                     theme::subtle(ui, &palette, &gettext(locale, "Nothing in this category."));
                 } else if expanded && list.can_load_more() {
                     ui.add_space(8.0);
@@ -660,7 +655,7 @@ fn discography(
                             .push(Action::LoadMoreArtistAlbums(id.to_string()));
                     }
                 }
-                albums.len()
+                count
             }
             _ => {
                 let count = previous.map_or(6, |(_, count)| count.max(1));

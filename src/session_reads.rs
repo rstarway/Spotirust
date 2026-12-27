@@ -146,7 +146,152 @@ pub async fn artist_albums(
         .await
         .map_err(|e| Failure::Retry(e.into()))?;
 
-    parse_artist_releases(&body, id, groups)
+    let mut releases = parse_artist_releases(&body, id, groups)?;
+    // The overview can report a complete group count while exposing only one
+    // edition per group. A missing or slow secondary lookup must not discard it.
+    if !releases.page.items.is_empty() && groups != "appears_on" {
+        let extra = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            other_editions(session, id, &releases.page.items),
+        )
+        .await;
+        if let Ok(Ok(extra)) = extra
+            && !extra.is_empty()
+        {
+            let mut rows = releases.page.items;
+            rows.extend(extra);
+            rows.sort_by(|a, b| b.release_date.cmp(&a.release_date));
+            releases.page = Page::whole(rows);
+        }
+    }
+    Ok(releases)
+}
+
+const MAX_EXTRA_EDITIONS: usize = 40;
+
+async fn other_editions(
+    session: &Session,
+    id: &str,
+    rows: &[Album],
+) -> Result<Vec<Album>, Failure> {
+    use librespot_metadata::Metadata as _;
+    let uri = SpotifyUri::Artist {
+        id: SpotifyId::from_base62(id)?,
+    };
+    let artist = SessionArtist::get(session, &uri).await?;
+    if artist.id != uri {
+        return Ok(Vec::new());
+    }
+    let wanted = edition_ids(
+        rows,
+        [
+            ("album", &artist.albums),
+            ("single", &artist.singles),
+            ("compilation", &artist.compilations),
+        ],
+    );
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let request = album_request(wanted.keys().cloned());
+    let response = session.spclient().get_extended_metadata(request).await?;
+    Ok(edition_cards(id, wanted, response))
+}
+
+/// Only expand a group anchored by a release in this artist's selected
+/// category. Group order is market dependent, so never assume the first
+/// member is the one the overview already supplied.
+fn edition_ids<'a>(
+    rows: &[Album],
+    groups: impl IntoIterator<Item = (&'static str, &'a librespot_metadata::artist::AlbumGroups)>,
+) -> std::collections::BTreeMap<String, &'static str> {
+    let known: HashMap<_, _> = rows
+        .iter()
+        .map(|a| (a.uri.as_str(), a.album_group.as_deref()))
+        .collect();
+    let mut wanted = std::collections::BTreeMap::new();
+    for (kind, groups) in groups {
+        for group in groups.iter().filter(|group| group.len() > 1) {
+            if !group
+                .iter()
+                .any(|u| known.get(u.to_uri().as_str()) == Some(&Some(kind)))
+            {
+                continue;
+            }
+            for uri in group.iter().map(SpotifyUri::to_uri) {
+                if !known.contains_key(uri.as_str()) {
+                    wanted.insert(uri, kind);
+                    if wanted.len() == MAX_EXTRA_EDITIONS {
+                        return wanted;
+                    }
+                }
+            }
+        }
+    }
+    wanted
+}
+
+fn edition_cards(
+    artist_id: &str,
+    mut wanted: std::collections::BTreeMap<String, &'static str>,
+    response: BatchedExtensionResponse,
+) -> Vec<Album> {
+    let mut cards = Vec::new();
+    for array in response.extended_metadata {
+        if array.extension_kind.enum_value() != Ok(ExtensionKind::ALBUM_V4)
+            || !matches!(array.header.provider_error_status, 0 | 200)
+        {
+            continue;
+        }
+        for data in array.extension_data {
+            if !matches!(data.header.status_code, 0 | 200) || !wanted.contains_key(&data.entity_uri)
+            {
+                continue;
+            }
+            let Some(message) = data.extension_data.as_ref().and_then(|bytes| {
+                librespot_protocol::metadata::Album::parse_from_bytes(&bytes.value).ok()
+            }) else {
+                continue;
+            };
+            if message.name().trim().is_empty()
+                || !message.restriction.is_empty()
+                || message.date.year() <= 0
+            {
+                continue;
+            }
+            let Ok(details) = SessionAlbum::try_from(&message) else {
+                continue;
+            };
+            if details.id.to_uri() != data.entity_uri
+                || !details.artists.iter().any(|a| a.id.to_id() == artist_id)
+            {
+                continue;
+            }
+            let count = details.tracks().count();
+            let mut card = album(details);
+            let Some(kind) = wanted.remove(&card.uri) else {
+                continue;
+            };
+            card.album_group = Some(kind.into());
+            card.album_type = Some(
+                if message.type_() == librespot_protocol::metadata::album::Type::EP {
+                    "ep"
+                } else {
+                    kind
+                }
+                .into(),
+            );
+            let date = &message.date;
+            card.release_date = Some(if date.month() > 0 && date.day() > 0 {
+                format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
+            } else {
+                date.year().to_string()
+            });
+            card.total_tracks = u32::try_from(count).ok().filter(|n| *n > 0);
+            cards.push(card);
+        }
+    }
+    cards
 }
 
 #[derive(Debug)]
@@ -2682,14 +2827,11 @@ pub async fn fill_details(session: &Session, queue: &mut crate::api::models::Que
     }
 }
 
-/// Every song of `albums`, album by album in the order given and each in its
-/// own order, with the album as the list knows it. Two metadata batches: one
-/// for the albums' track lists, one for the songs.
-pub async fn album_tracks(session: &Session, albums: &[Album]) -> Result<Vec<Track>, Failure> {
+fn album_request(uris: impl Iterator<Item = String>) -> BatchedEntityRequest {
     let mut request = BatchedEntityRequest::new();
-    for album in albums {
+    for entity_uri in uris {
         request.entity_request.push(EntityRequest {
-            entity_uri: album.uri.clone(),
+            entity_uri,
             query: vec![ExtensionQuery {
                 extension_kind: EnumOrUnknown::new(ExtensionKind::ALBUM_V4),
                 ..Default::default()
@@ -2697,6 +2839,14 @@ pub async fn album_tracks(session: &Session, albums: &[Album]) -> Result<Vec<Tra
             ..Default::default()
         });
     }
+    request
+}
+
+/// Every song of `albums`, album by album in the order given and each in its
+/// own order, with the album as the list knows it. Two metadata batches: one
+/// for the albums' track lists, one for the songs.
+pub async fn album_tracks(session: &Session, albums: &[Album]) -> Result<Vec<Track>, Failure> {
+    let request = album_request(albums.iter().map(|a| a.uri.clone()));
     if request.entity_request.is_empty() {
         return Ok(Vec::new());
     }
@@ -2954,6 +3104,77 @@ fn iso8601(timestamp_ms: i64) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn edition_groups_require_a_matching_category_and_skip_known_ids() {
+        use librespot_metadata::{
+            album::Albums,
+            artist::{AlbumGroup, AlbumGroups},
+        };
+        let uri = |v| SpotifyUri::Album {
+            id: SpotifyId::from_raw(&[v; 16]).unwrap(),
+        };
+        let rows = [Album {
+            uri: uri(1).to_uri(),
+            album_group: Some("album".into()),
+            ..Default::default()
+        }];
+        let groups = AlbumGroups(vec![
+            AlbumGroup(Albums(vec![uri(2), uri(1), uri(2)])),
+            AlbumGroup(Albums(vec![uri(3), uri(4)])),
+        ]);
+        assert!(edition_ids(&rows, [("single", &groups)]).is_empty());
+        let wanted = edition_ids(&rows, [("album", &groups)]);
+        assert_eq!(wanted.len(), 1);
+        assert_eq!(wanted[&uri(2).to_uri()], "album");
+        let large = AlbumGroups(vec![AlbumGroup(Albums((1..100).map(uri).collect()))]);
+        assert_eq!(
+            edition_ids(&rows, [("album", &large)]).len(),
+            MAX_EXTRA_EDITIONS
+        );
+    }
+
+    #[test]
+    fn edition_batch_checks_identity_and_ignores_partial_failures() {
+        let mut msg = librespot_protocol::metadata::Album::new();
+        msg.set_gid(GID.to_vec());
+        msg.set_name("Anniversary".to_owned());
+        msg.date.mut_or_insert_default().set_year(2025);
+        let mut artist = librespot_protocol::metadata::Artist::new();
+        artist.set_gid(vec![2; 16]);
+        msg.artist.push(artist);
+        let artist = id_of(&[2; 16]);
+        let uri = format!("spotify:album:{}", id_of(&GID));
+        let other = format!("spotify:album:{}", id_of(&[3; 16]));
+        let wanted =
+            std::collections::BTreeMap::from([(uri.clone(), "album"), (other.clone(), "album")]);
+        let data = |uri: &str, code| {
+            answer(
+                ExtensionKind::ALBUM_V4,
+                uri,
+                code,
+                Some(msg.write_to_bytes().unwrap()),
+            )
+        };
+        assert!(edition_cards("other", wanted.clone(), response([data(&uri, 200)])).is_empty());
+        assert!(
+            edition_cards(
+                &artist,
+                wanted.clone(),
+                response([data(&uri, 451), data(&other, 200)])
+            )
+            .is_empty()
+        );
+        let cards = edition_cards(
+            &artist,
+            wanted,
+            response([data(&other, 404), data(&uri, 200), data(&uri, 200)]),
+        );
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0].uri, uri);
+        assert_eq!(cards[0].year(), Some("2025"));
+        assert_eq!(cards[0].album_group.as_deref(), Some("album"));
+    }
+
     #[test]
     fn artist_preview_keeps_partial_sections_and_latest_without_duplicates() {
         let latest = serde_json::json!({"uri":"spotify:album:latest","type":"SINGLE","name":"New","date":{"year":2026}});

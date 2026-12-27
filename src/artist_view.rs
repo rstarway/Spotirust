@@ -1,13 +1,15 @@
 //! Derived data owned by a single artist page. Evicting the page drops the
 //! positions and counters together with the source lists.
 
-use std::collections::HashSet;
+use crate::api::models::Album;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub struct ArtistView {
     liked: Option<LikedCount>,
     albums: Option<(&'static str, u64, usize)>,
     album_indices: Vec<usize>,
+    previews: HashMap<String, Vec<Album>>,
     pub(crate) expanded_releases: bool,
     pub(crate) expanded_biography: bool,
     pub(crate) photo_index: usize,
@@ -49,25 +51,50 @@ impl ArtistView {
         count
     }
 
-    /// Keep distinct editions even if their titles match. Borrow release IDs
-    /// only while rebuilding the index so steady frames allocate nothing.
+    /// Web pages may omit editions from the session. Keep those cards outside
+    /// PagedList so they cannot shift the next Spotify offset.
+    pub(crate) fn keep_preview(&mut self, groups: &str, rows: Vec<Album>) {
+        self.previews.insert(groups.to_owned(), rows);
+        self.albums = None;
+    }
+
+    /// Keep distinct editions even if their titles match. Rebuild only on
+    /// data changes and prefer the catalog card when both sources have it.
     pub(crate) fn albums<'a>(
-        &mut self,
+        &'a mut self,
         groups: &'static str,
         revision: u64,
-        ids: impl ExactSizeIterator<Item = &'a str>,
-    ) -> &[usize] {
-        let key = (groups, revision, ids.len());
+        rows: &'a [Album],
+    ) -> impl ExactSizeIterator<Item = &'a Album> + Clone + 'a {
+        let key = (groups, revision, rows.len());
         if self.albums != Some(key) {
             let mut seen = HashSet::new();
-            self.album_indices = ids
+            self.album_indices = rows
+                .iter()
                 .enumerate()
-                .filter_map(|(i, id)| (id.is_empty() || seen.insert(id)).then_some(i))
+                .filter_map(|(i, a)| (a.id.is_empty() || seen.insert(a.id.as_str())).then_some(i))
                 .collect();
+            if let Some(extra) = self.previews.get_mut(groups) {
+                extra.retain(|a| !seen.contains(a.id.as_str()));
+                self.album_indices
+                    .extend(rows.len()..rows.len() + extra.len());
+            }
             self.albums = Some(key);
+            let extra = self.previews.get(groups).map_or(&[][..], Vec::as_slice);
+            self.album_indices.sort_by_key(|&i| {
+                std::cmp::Reverse(release_at(rows, extra, i).release_date.as_deref())
+            });
         }
-        &self.album_indices
+        let extra = self.previews.get(groups).map_or(&[][..], Vec::as_slice);
+        self.album_indices
+            .iter()
+            .map(move |&i| release_at(rows, extra, i))
     }
+}
+
+fn release_at<'a>(rows: &'a [Album], extra: &'a [Album], index: usize) -> &'a Album {
+    rows.get(index)
+        .unwrap_or_else(|| &extra[index - rows.len()])
 }
 
 #[cfg(test)]
@@ -102,18 +129,30 @@ mod tests {
     #[test]
     fn discography_rebuilds_on_filter_or_revision_changes() {
         let mut view = ArtistView::default();
-        let first = ["Solo", "Solo", "SOLO", "SOLO"];
-        assert_eq!(view.albums("album", 1, first.into_iter()), &[0, 2]);
-        let untouched = first
-            .into_iter()
-            .inspect(|_| panic!("repeated frame scanned IDs"));
-        assert_eq!(view.albums("album", 1, untouched), &[0, 2]);
-        let next = ["A", "B", "B", "B"];
-        assert_eq!(view.albums("single", 1, next.into_iter()), &[0, 1]);
-        assert_eq!(view.albums("single", 2, first.into_iter()), &[0, 2]);
-        assert_eq!(
-            view.albums("single", 3, ["", "", "B", "B"].into_iter()),
-            &[0, 1, 2]
-        );
+        let card = |id: &str, year: &str| Album {
+            id: id.into(),
+            name: "Same title".into(),
+            release_date: Some(year.into()),
+            ..Default::default()
+        };
+        let rows = [card("a", "2005"), card("a", "2005"), card("A", "2015")];
+        let ids = |view: &mut ArtistView, group, revision, rows: &[Album]| {
+            view.albums(group, revision, rows)
+                .map(|a| a.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&mut view, "album", 1, &rows), ["A", "a"]);
+        let ptr = view.album_indices.as_ptr();
+        assert_eq!(ids(&mut view, "album", 1, &rows), ["A", "a"]);
+        assert_eq!(ptr, view.album_indices.as_ptr());
+        let next = [card("B", "2020"), card("", "2006"), card("", "2006")];
+        assert_eq!(ids(&mut view, "single", 1, &next), ["B", "", ""]);
+        assert_eq!(ids(&mut view, "single", 2, &rows), ["A", "a"]);
+        view.keep_preview("album", vec![card("R", "2025"), card("a", "2005")]);
+        assert_eq!(ids(&mut view, "album", 1, &rows), ["R", "A", "a"]);
+        assert_eq!(ids(&mut view, "single", 1, &rows), ["A", "a"]);
+        let full = [card("R", "2025"), card("a", "2005"), card("A", "2015")];
+        assert_eq!(ids(&mut view, "album", 2, &full), ["R", "A", "a"]);
+        assert!(view.previews["album"].is_empty());
     }
 }

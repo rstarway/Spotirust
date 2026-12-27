@@ -23,6 +23,7 @@
 - [x] Verify that the installed update preserves six preferences on its first normal exit in a disposable Windows profile.
 - [x] Check the tray icon in Explorer before closing the sign-in window and after the process exits.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
+- [x] Recover alternate album editions from the artist’s release groups. Preserve them across Web catalog pagination and verify the original, deluxe and anniversary editions in Albums and All.
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.
 - [x] Read playlist sections and the artist gallery from the existing overview. Skip unavailable items.

@@ -11716,6 +11716,10 @@ impl App {
                             &mut self.album_types_requested,
                             &albums.items,
                         );
+                        if offset == 0 && !preview && !list.items.is_empty() {
+                            page.view
+                                .keep_preview(&groups, std::mem::take(&mut list.items));
+                        }
                         list.absorb(offset, albums);
                         if preview {
                             // The overview and full catalog do not share an ordering.
@@ -35620,7 +35624,12 @@ pub(crate) mod tests {
             });
         };
         let early = web_album("spotify:album:first", "album", Some("album"));
-        reply(&mut app, true, Ok(ApiPage::whole(vec![early.clone()])));
+        let edition = web_album("spotify:album:remaster", "album", Some("album"));
+        reply(
+            &mut app,
+            true,
+            Ok(ApiPage::whole(vec![early.clone(), edition])),
+        );
         reply(&mut app, false, Err(crate::api::ApiError::QuotaExhausted));
         let list = &app.artist_pages["artist"].albums["album"];
         assert_eq!(list.items[0].uri, early.uri);
@@ -35632,6 +35641,14 @@ pub(crate) mod tests {
         assert_eq!(list.items.len(), 2);
         assert!(list.is_complete());
         assert!(list.error.is_none());
+        let page = app.artist_pages.get_mut("artist").unwrap();
+        let list = &page.albums["album"];
+        let cards = page.view.albums("album", list.revision, &list.items);
+        assert_eq!(
+            cards.map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["other", "first", "remaster"]
+        );
+        assert_eq!(list.total, Some(2));
     }
 
     #[test]

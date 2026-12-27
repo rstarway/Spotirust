@@ -126,6 +126,12 @@ Hover over a row to see its paging arrows. Select **Show all** to browse the ava
 
 On an artist page, select your liked songs to search that artist’s saved tracks, including collaborations. The results can grow as your library finishes loading.
 
+## Album editions
+
+On an artist page, select **Albums** or expand **Music** and choose **All**. The first row of popular releases follows Spotify’s ranking. The discography lists releases by date and keeps separate editions of the same album.
+
+Spotify sometimes sends just one edition per release group. With a connected playback session, Spotirust checks the groups represented in the current selection and requests up to 40 missing editions in one batch. If the lookup times out, the original list stays available. Loading more catalog pages keeps editions already found. Some releases may be unavailable in your market.
+
 ## Recording credits
 
 Open **Now Playing** and scroll to **Credits**, or choose **Credits** from the track menu in the panel. **Show all** expands the list. An artist’s name opens their page when Spotify supplies a link. A contributor can have several roles, including songwriter, producer and instrumentalist.

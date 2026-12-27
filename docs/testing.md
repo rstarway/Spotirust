@@ -754,6 +754,17 @@ try {
 
 Repeat the comparison in Spotify Desktop and Spotirust on a second test account. Use the same track URI in both clients to avoid confusing editions. Open **Show all** and compare the names, roles and available artist links. Switch tracks while the panel loads, then return to the first song. Record missing or extra roles by track URI without storing account details.
 
+### Discography checks
+
+Run the metadata-only check with a signed-in playback session and network access. The live example depends on the artist’s catalog in the account’s market.
+
+```powershell
+$env:SPOTIRUST_LIVE_CATALOG = '1'
+cargo test --locked --no-default-features --lib live_album_editions -- --ignored --nocapture
+```
+
+Open Imogen Heap, expand Music, then switch between All and Albums. Look for the 2025 anniversary remaster, the 2005 original and the deluxe edition. Each ID should appear once. Check that the remaster opens the correct album and survives loading another page. Singles and guest appearances should not inherit the album cards.
+
 ### Profile checks
 
 With the demo build, compare `--demo-show profile-empty` with `--demo-show profile-preview`. Both represent the signed-in user. Top artists and top songs use the data already loaded for Home. Open another profile and verify that neither chart is visible. The create action requires a connection. Opening its dialog must not publish a playlist.

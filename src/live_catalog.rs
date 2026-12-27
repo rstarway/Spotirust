@@ -508,3 +508,40 @@ async fn compare() {
     }
     session.shutdown();
 }
+
+#[tokio::test]
+#[ignore = "requires an installed, signed-in playback session and network access"]
+async fn live_album_editions() {
+    assert_eq!(std::env::var("SPOTIRUST_LIVE_CATALOG").as_deref(), Ok("1"));
+    let session = playback_session().await;
+    let client = ApiClient::new(
+        crate::http::plain_client(),
+        Default::default(),
+        10,
+        50,
+        ApiSource::Personal,
+    );
+    for groups in ["album", "album,single,compilation"] {
+        let releases = artist_albums(&session, &client, "6Xb4ezwoAQC4516kI89nWz", groups, 0)
+            .await
+            .expect("Imogen Heap catalog");
+        let rows = &releases.page.items;
+        assert!(
+            rows.windows(2)
+                .all(|pair| pair[0].release_date >= pair[1].release_date)
+        );
+        for (id, year) in [
+            ("4NiX4gmqhQFgx8f8f7wMLB", "2025"),
+            ("4PW6LxD3niinad33mgPJPX", "2005"),
+            ("5DuihGAcuJdwyktx3EmncM", "2005"),
+        ] {
+            let mut matches = rows.iter().filter(|a| a.id == id);
+            let album = matches.next().expect("expected album edition");
+            assert!(matches.next().is_none());
+            assert_eq!(album.year(), Some(year));
+            assert!(!album.images.is_empty());
+            println!("{groups} {year} {} {:?}", album.name, album.total_tracks);
+        }
+    }
+    session.shutdown();
+}
