@@ -147,18 +147,28 @@ fn logged_path(path: &str) -> &str {
 #[derive(Clone)]
 pub enum TokenProvider {
     Web(std::sync::Arc<WebTokens>),
+    /// Read-only metadata probes must never rotate a running client's grant.
+    #[cfg(test)]
+    Fixed(Arc<str>),
 }
 
 impl TokenProvider {
     async fn access_token(&self) -> Result<String> {
         match self {
             Self::Web(tokens) => tokens.access_token(None).await,
+            #[cfg(test)]
+            Self::Fixed(token) => Ok(token.to_string()),
         }
     }
 
     async fn invalidate(&self, rejected: &str) {
-        let Self::Web(tokens) = self;
-        let _ = tokens.access_token(Some(rejected)).await;
+        match self {
+            Self::Web(tokens) => {
+                let _ = tokens.access_token(Some(rejected)).await;
+            }
+            #[cfg(test)]
+            Self::Fixed(_) => {}
+        }
     }
 }
 
@@ -816,6 +826,12 @@ impl ApiClient {
             let response = request.send().await?;
             let status = response.status();
 
+            #[cfg(test)]
+            if status == StatusCode::UNAUTHORIZED && matches!(provider, TokenProvider::Fixed(_)) {
+                return Err(ApiError::SignInExpired {
+                    api_source: self.source,
+                });
+            }
             if status == StatusCode::UNAUTHORIZED && attempt == 1 {
                 drop(permit);
                 provider.invalidate(&token).await;
@@ -2561,9 +2577,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn profile_probe_does_not_refresh_or_repeat_a_rejected_grant() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = client_with_token(
+            Some(format!("http://{}", listener.local_addr().unwrap())),
+            "unused",
+        );
+        client.set_token_provider(Some(TokenProvider::Fixed("test-only".into())));
+        let reply = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            assert!(request.starts_with(b"GET /me "));
+            socket
+                .write_all(
+                    b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        });
+        assert!(matches!(
+            client.me().await,
+            Err(ApiError::SignInExpired { .. })
+        ));
+        reply.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn a_rejection_of_a_token_already_replaced_reuses_the_new_one() {
         let client = client_with_token(None, "dummy-access");
-        let TokenProvider::Web(tokens) = client.provider().unwrap();
+        let TokenProvider::Web(tokens) = client.provider().unwrap() else {
+            panic!("expected a refreshable provider");
+        };
         // A refresh would fail here: the grant is a placeholder.
         assert_eq!(
             tokens.access_token(Some("dummy-stale")).await.unwrap(),

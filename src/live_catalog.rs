@@ -53,11 +53,21 @@ async fn live_own_profile() {
     let expected = std::env::var("SPOTIRUST_LIVE_PROFILE").unwrap_or_default();
     assert!(matches!(
         expected.as_str(),
-        "inspect" | "empty" | "populated" | "preview"
+        "inspect" | "empty" | "populated" | "preview" | "catalog"
     ));
     tokio::time::timeout(std::time::Duration::from_secs(45), async {
         let session = playback_session().await;
         let owner = session.username();
+        if expected == "catalog" {
+            session.shutdown();
+            let result = check_profile_catalog(&owner).await;
+            println!("Profile catalog outcome: {result}");
+            assert!(
+                matches!(result, "public-cards" | "no-visible-cards" | "more-pages"),
+                "an active Web grant is required"
+            );
+            return;
+        }
         let overview = profile_overview(&session, &owner, PUBLIC_SHELF_LIMIT)
             .await
             .expect("profile overview unavailable");
@@ -119,6 +129,70 @@ async fn live_own_profile() {
     })
     .await
     .expect("own profile check timed out");
+}
+
+/// Check the exact catalog fallback even when the session supplied a shelf.
+/// Use a single access token and never refresh the running client's Web grant.
+async fn check_profile_catalog(listener: &str) -> &'static str {
+    use crate::api::{AccountId, TokenProvider};
+
+    let store = Store::new(AppDirs::installed());
+    let mut selected = None;
+    for (slot, source) in [
+        (Slot::Personal, ApiSource::Personal),
+        (Slot::Shared, ApiSource::Shared),
+    ] {
+        let Ok(data) = store.lease(slot).load().await else {
+            panic!("Web grant storage unavailable");
+        };
+        if let Some(Grant::Web(grant)) = data.grant {
+            if grant.needs_refresh() {
+                return "requires-renewal";
+            }
+            selected = Some((source, grant.access_token));
+            break;
+        }
+    }
+    let Some((source, token)) = selected else {
+        return "missing-grant";
+    };
+    let client = ApiClient::new(
+        crate::http::plain_client(),
+        Default::default(),
+        10,
+        50,
+        source,
+    );
+    client.set_token_provider(Some(TokenProvider::Fixed(token.into())));
+    let Ok(user) = client.me().await else {
+        panic!("could not verify the Web account");
+    };
+    assert!(user.id == listener, "session and Web account differ");
+    let account = AccountId::new(user.id);
+    let mut offset = 0;
+    for _ in 0..3 {
+        let Ok(page) = client
+            .profile_playlists(listener, Some(&account), offset)
+            .await
+        else {
+            panic!("profile catalog unavailable");
+        };
+        let mut seen = std::collections::HashSet::new();
+        for row in &page.items {
+            assert!(row.owner.id.as_deref() == Some(listener));
+            assert!(row.public == Some(true) && seen.insert(&row.id));
+            assert!(row.uri.strip_prefix("spotify:playlist:") == Some(row.id.as_str()));
+        }
+        if !page.items.is_empty() {
+            return "public-cards";
+        }
+        let Some(next) = page.next_offset() else {
+            return "no-visible-cards";
+        };
+        assert!(next > offset);
+        offset = next;
+    }
+    "more-pages"
 }
 
 async fn playback_session() -> Session {

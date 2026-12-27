@@ -785,7 +785,9 @@ try {
 }
 ```
 
-For acceptance, replace `inspect` with `empty` on an account known to have zero public playlists and `populated` on another account with public playlists. The check fails if the observed shelf does not match. The separate `preview` case requires verified public library cards and a missing shelf. An unconfirmed count, unknown visibility, unusable rows or a library without known public rows cannot certify an empty profile. These checks cover the session response and the preview filter. Verify Web fallback and navigation separately.
+For acceptance, replace `inspect` with `empty` on an account known to have zero public playlists and `populated` on another account with public playlists. The check fails if the observed shelf does not match. The separate `preview` case requires verified public library cards and a missing shelf. An unconfirmed count, unknown visibility, unusable rows or a library without known public rows cannot certify an empty profile. These checks cover the session response and the preview filter. Check navigation separately.
+
+Set `SPOTIRUST_LIVE_PROFILE` to `catalog` to test the Web fallback on the same account. The check compares the playback and Web identities and reads up to three library pages. It never refreshes the installed grant. If it reports `missing-grant` or `requires-renewal`, retry after the player signs in or renews its session. A result of `public-cards` confirms visible playlists. Neither `no-visible-cards` nor `more-pages` proves that the public profile is empty.
 
 The optional check below reads the signed-in listener’s followers and following via the playback session. It checks that returned destinations are unique profiles or artists. It prints no names or IDs and does not change subscriptions.
 

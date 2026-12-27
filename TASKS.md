@@ -17,6 +17,8 @@
 - [x] Refresh an expanded profile at its last successful size. Keep previous cards while the library skips hidden pages.
 - [x] Stop offering catalog expansion when another listener’s profile has exhausted the session results and no shared grant is available.
 - [x] Retry an interrupted follower or following list once when the session and network recover. Preserve the active search.
+- [x] Check the signed-in listener’s Web fallback without rotating the running player’s grant. Verify the owner and visibility of each returned card.
+- [x] Verify that stable players stay on stable releases and preview players can upgrade to later previews and the final release.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.

@@ -459,6 +459,67 @@ mod tests {
     }
 
     #[test]
+    fn stable_and_preview_players_discover_the_right_windows_releases() {
+        use fastframe_update::{Request, Response, Transport};
+        use serde_json::json;
+
+        struct Releases {
+            preview: bool,
+            latest: &'static str,
+            marked_preview: bool,
+        }
+
+        impl Transport for Releases {
+            fn get(&self, req: &Request<'_>) -> anyhow::Result<Response> {
+                let base = "https://api.github.com/repos/rstarway/Spotirust/releases";
+                let body = if self.preview {
+                    assert!(req.url.starts_with(&format!("{base}?")));
+                    json!([
+                        {"tag_name":"v0.4.0", "draft":true},
+                        {"tag_name":"v0.3.0-beta.2", "prerelease":true},
+                        {"tag_name":self.latest, "prerelease":self.marked_preview},
+                        {"tag_name":"v0.3.0-beta.10", "prerelease":true},
+                        {"tag_name":"v0.2.0"}
+                    ])
+                } else {
+                    assert_eq!(req.url, format!("{base}/latest"));
+                    json!({"tag_name":self.latest, "prerelease":self.marked_preview,
+                        "html_url":"https://github.com/rstarway/Spotirust/releases"})
+                };
+                Ok(Response::ok(std::io::Cursor::new(serde_json::to_vec(
+                    &body,
+                )?)))
+            }
+        }
+
+        for (current, latest, marked_preview, expected) in [
+            ("0.2.0", "v0.2.0", false, None),
+            ("0.2.0", "v0.3.0-beta.10", true, None),
+            ("0.2.0", "v0.3.0", false, Some("0.3.0")),
+            ("0.2.0-beta.1", "v0.2.0", false, Some("0.3.0-beta.10")),
+            ("0.3.0-alpha.1", "v0.2.0", false, Some("0.3.0-beta.10")),
+            ("0.3.0-beta.10", "v0.3.0", false, Some("0.3.0")),
+            ("0.3.0", "v0.2.0", false, None),
+        ] {
+            let config = UpdateConfig {
+                current_version: current,
+                ..CONFIG
+            };
+            let feed = Releases {
+                preview: current.contains('-'),
+                latest,
+                marked_preview,
+            };
+            let found = Updater::new(config, feed).check().unwrap();
+            assert_eq!(
+                found.as_ref().map(|r| r.version.as_str()),
+                expected,
+                "{current} to {latest}"
+            );
+        }
+    }
+
+    #[test]
     fn windows_updates_progress_from_beta_to_stable_without_downgrading() {
         for (from, to) in [
             ("0.1.0-beta.2", "0.1.0-beta.2.1"),
