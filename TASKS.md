@@ -48,9 +48,9 @@
 | 5 | Handle Spotify links from Discord and browsers, with reversible Windows integration. | In progress |
 | 6 | Review all screens in Russian and English, in both themes and up to 4K. | In progress |
 | 7 | Audit stability, licensing and release packaging. | In progress |
-| 8 | Publish a tested installer, portable build and signed checksums. | [0.2.0 available](https://github.com/rstarway/Spotirust/releases/tag/v0.2.0) |
+| 8 | Publish a tested installer, portable build and signed checksums. | [0.3.0 available](https://github.com/rstarway/Spotirust/releases/tag/v0.3.0) |
 
-## Road to 0.2.0
+## Windows test coverage
 
 The first stable Windows release is **0.2.0**. Open items below track further testing across accounts, devices and display configurations.
 

@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="336" viewBox="0 0 1440 336">
+  <title>Spotirust · A native Spotify client for Windows</title>
+  <defs>
+    <clipPath id="crop"><rect width="1440" height="336" rx="24"/></clipPath>
+    <linearGradient id="paper" x2="1" y2=".6">
+      <stop stop-color="#96ffbc"/><stop offset=".48" stop-color="#3aeb84"/><stop offset="1" stop-color="#14b764"/>
+    </linearGradient>
+    <pattern id="dot" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle r=".9" cx="2.5" cy="2.5" fill="#062c19" opacity=".16"/>
+    </pattern>
+    <linearGradient id="shell" x2=".2" y2="1">
+      <stop stop-color="#282f2a"/><stop offset=".6" stop-color="#111613"/><stop offset="1" stop-color="#252b28"/>
+    </linearGradient>
+    <pattern id="grooves" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 0h6" stroke="#647369" opacity=".54" stroke-width="2"/>
+    </pattern>
+    <g id="screw">
+      <circle r="10" stroke="#020604" stroke-width="3" fill="#616963"/>
+      <path d="M-6 0H6M0 -6V6" stroke="#121613" stroke-width="3" transform="rotate(32)"/>
+    </g>
+    <g id="reel">
+      <circle r="61" fill="#0b100e" stroke="#434946" stroke-width="3"/>
+      <circle r="51" fill="#bec6ba" stroke="#000" stroke-width="6"/>
+      <circle r="36" fill="#161c19"/>
+      <path id="tooth" d="M-8 -40L-6 -26H6L8 -40" fill="#bec6ba"/>
+      <use href="#tooth" transform="rotate(60)"/><use href="#tooth" transform="rotate(120)"/>
+      <use href="#tooth" transform="rotate(180)"/><use href="#tooth" transform="rotate(240)"/>
+      <use href="#tooth" transform="rotate(300)"/>
+    </g>
+    <clipPath id="window"><rect x="248" y="146" width="166" height="69" rx="8"/></clipPath>
+    <clipPath id="label"><rect x="42" y="33" width="578" height="269" rx="15"/></clipPath>
+    <g id="tape" font-family="Arial, Helvetica, sans-serif">
+      <rect x="-7" y="7" width="662" height="415" rx="22" fill="#043321"/>
+      <rect width="662" height="415" rx="22" fill="url(#shell)" stroke="#0a0b0a" stroke-width="5"/>
+      <rect x="6" y="6" width="650" height="403" rx="17" fill="url(#grooves)" stroke="#454a47" stroke-width="2"/>
+      <rect x="34" y="25" width="594" height="285" rx="21" fill="#080b09" stroke="#4b514c" stroke-width="2"/>
+      <g clip-path="url(#label)">
+        <rect x="42" y="33" width="578" height="269" fill="#f3f1db"/>
+        <path d="M42 110H620V302H42Z" fill="#bcb0ff"/>
+        <path d="M42 205H620V302H42Z" fill="#242123"/>
+        <path d="M42 218H620V277H42Z" fill="#44f586"/>
+        <path d="M42 286H620" stroke="#44f586" stroke-width="4"/>
+        <path d="M46 118H616" stroke="#161614" stroke-width="4"/>
+        <rect x="62" y="48" width="51" height="48" rx="6" fill="#141715"/>
+        <text x="88" y="84" font-size="35" text-anchor="middle" fill="#f3f1db" font-weight="bold">A</text>
+        <text x="135" y="84" font-size="36" letter-spacing="-1.7" fill="#161917" font-weight="bold">Spotirust</text>
+        <path d="M292 85H523" stroke="#212321" stroke-width="2"/>
+        <text x="542" y="85" font-size="41" letter-spacing="-2" font-weight="bold" fill="#161917">90</text>
+        <rect x="113" y="122" width="436" height="141" rx="70" fill="#171c19" stroke="#080b09" stroke-width="6"/>
+        <use href="#reel" transform="translate(184 193) rotate(15)"/>
+        <use href="#reel" transform="translate(478 193) rotate(-12)"/>
+        <g clip-path="url(#window)">
+          <rect x="248" y="146" width="166" height="69" fill="#91aa96"/>
+          <circle cx="184" cy="193" r="141" fill="#342b27"/>
+          <circle cx="478" cy="193" r="95" fill="#342b27"/>
+          <path d="M248 150H414" stroke="#000" stroke-width="9" opacity=".32"/>
+        </g>
+        <path d="M256 230h152" stroke="#cdd5c9" stroke-width="10" stroke-dasharray="2 8"/>
+      </g>
+      <path d="M110 415 140 332Q144 324 155 324H507Q518 324 522 332L552 415" fill="#1d221e" stroke="#484e49" stroke-width="3"/>
+      <use href="#screw" x="331" y="348"/><use href="#screw" x="24" y="24"/><use href="#screw" x="638" y="24"/>
+      <use href="#screw" x="24" y="391"/><use href="#screw" x="638" y="391"/>
+      <g fill="#070808" stroke="#494f4b" stroke-width="3"><circle cx="167" cy="383" r="16"/><circle cx="495" cy="383" r="16"/><circle cx="245" cy="380" r="12"/><circle cx="417" cy="380" r="12"/></g>
+    </g>
+  </defs>
+  <g clip-path="url(#crop)">
+    <rect width="1440" height="336" fill="url(#paper)"/>
+    <rect width="1440" height="336" fill="url(#dot)"/>
+    <g transform="translate(1072 171) rotate(-14) translate(-331 -207)">
+      <rect x="-24" y="22" width="662" height="415" rx="24" fill="#002b15" opacity=".22"/>
+      <use href="#tape"/>
+    </g>
+    <g fill="#0b1c12" font-family="Arial, Helvetica, sans-serif">
+      <rect x="76" y="48" width="46" height="46" rx="12"/>
+      <image x="81" y="53" width="36" height="36" href="../../packaging/windows/spotify_icon.png"/>
+      <text x="138" y="80" font-size="23" letter-spacing="3.6" font-weight="bold">VERSION  0.3.0</text>
+      <text x="69" y="215" font-size="138" font-weight="bold" letter-spacing="-8" stroke="#0b1c12" stroke-width="2">Spotirust</text>
+      <text x="76" y="279" font-size="35" letter-spacing="-.8">A native Spotify client for Windows</text>
+    </g>
+  </g>
+</svg>

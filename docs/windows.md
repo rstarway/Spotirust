@@ -15,7 +15,7 @@ To test this without a Spotify session, run `cargo test --locked --no-default-fe
 
 **From 0.1.0 Beta 1** — quit Spotirust from the tray, then run the latest installer once using the same Windows account. Leave your old installation in place. Setup finds its folder and keeps your sign-in, library cache and link choices. You can turn the Windows title bar back on by disabling **Custom title bar**.
 
-**Installed copies** check [GitHub Releases](https://github.com/rstarway/Spotirust/releases) at startup. Versions 0.1.0 Beta 2 and Beta 2.1 check again daily. Starting with 0.2.0 Beta 1, the interval is 15 minutes. Checks wait on metered networks and in offline mode. Beta builds include newer prereleases. After upgrading to stable 0.2.0, the player only offers stable releases. Spotirust verifies the publisher signature on the checksum list and the SHA-256 digest of the installer before applying it. The installer itself does not have a Windows Authenticode signature.
+**Installed copies** check [GitHub Releases](https://github.com/rstarway/Spotirust/releases) at startup. Versions 0.1.0 Beta 2 and Beta 2.1 check again daily. Starting with 0.2.0 Beta 1, the interval is 15 minutes. Checks wait on metered networks and in offline mode. Beta builds include newer prereleases. Stable versions only offer stable releases. Spotirust verifies the publisher signature on the checksum list and the SHA-256 digest of the installer before applying it. The installer itself does not have a Windows Authenticode signature.
 
 When the download is ready, select the update indicator and **Restart to update**, or fully quit and reopen the player later. Closing to the tray keeps the current version running. The update helper backs up the executable and restores it if installation fails or the new version fails to confirm startup. This only rolls back the executable. It does not undo changes to the profile or installer inventory.
 
@@ -37,7 +37,7 @@ Sign in on Spotify's website. No browser extension is required.
 
 If your build already has a registration your account can use, select **Sign in with Spotify** and approve access. Spotirust loads your library automatically. Local playback has a separate setup step.
 
-In the 0.2.0 development build, the setup instructions and countdowns use the language selected in Spotirust. The Spotify website can use another language. The instructions retain the field names **Client ID**, **Client Secret** and **Redirect URIs** so you can identify them on the dashboard. Never paste a Client Secret into Spotirust.
+The setup instructions and countdowns use the language selected in Spotirust. The Spotify website can use another language. The instructions retain the field names **Client ID**, **Client Secret** and **Redirect URIs** so you can identify them on the dashboard. Never paste a Client Secret into Spotirust.
 
 ### Personal setup on Windows
 
@@ -83,7 +83,7 @@ Spotirust keeps up to 500 local plays per Spotify account. Signing out clears th
 3. Choose **Settings → Account → Sign out**. Spotirust requests removal of saved Spotify access and cached library, playlist, Home and Liked Songs data. Your browser may still be signed in to Spotify.
 4. To revoke access at Spotify as well, open the [Spotify Apps page](https://www.spotify.com/account/apps/) and choose **Remove Access** for the registration you used. If you created the registration, look for the name you gave it. See [Spotify's instructions](https://support.spotify.com/us/article/spotify-on-other-apps/).
 
-In the development build, a clear that finishes after sign-out or an account change can still trigger a general cleanup warning. It does not show the previous listener’s identity or tracks. If you left before confirmation, sign back in to the original account and check its local history. Clearing another account’s list will not help.
+A clear that finishes after sign-out or an account change can still trigger a general cleanup warning. It does not show the previous listener’s identity or tracks. If you left before confirmation, sign back in to the original account and check its local history. Clearing another account’s list will not help.
 
 If Spotirust reports that it could not remove sign-in data, check that your Windows account can write to the app’s state directory. Revoke the registration on the Spotify Apps page and retry sign-out after restoring access.
 
@@ -106,7 +106,7 @@ To remove old diagnostics, quit all copies of Spotirust, including the tray play
 
 Spotirust removes recognized Soloist account directories, including their player logs, after stopping the player. It refuses to open or remove a redirected account directory. Unexpected entries can cause a removal warning.
 
-Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. On sign-out the development build cancels the active lookup, then tries to remove recognized lyric cache entries for all accounts in this Windows profile. Locked files can remain. The app leaves unrecognized files and redirected directories alone. Removing access at Spotify does not delete local files.
+Lyrics lookups can send the artist and track title to [LRCLIB](https://lrclib.net/), along with the album and duration when available. Spotirust caches lyrics locally. On sign-out Spotirust cancels the active lookup, then tries to remove recognized lyric cache entries for all accounts in this Windows profile. Locked files can remain. The app leaves unrecognized files and redirected directories alone. Removing access at Spotify does not delete local files.
 
 Older builds used a shared `history.json` with no account identifier. Spotirust leaves this file in place and does not import it. **Clear history** does not change it. If you used an older build, keep a backup before removing that file from the state directory.
 
