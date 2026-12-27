@@ -336,15 +336,36 @@ async fn compare() {
             profile.discovered.rows.len()
         );
         for (section, shelf) in [
-            ("/profile/playlistsV2/items", &profile.curated),
-            ("/relatedContent/featuringV2/items", &profile.featured),
-            ("/relatedContent/discoveredOnV2/items", &profile.discovered),
+            ("/profile/playlistsV2", &profile.curated),
+            ("/relatedContent/featuringV2", &profile.featured),
+            ("/relatedContent/discoveredOnV2", &profile.discovered),
         ] {
-            let rows = artist
-                .pointer(section)
-                .and_then(|v| v.as_array())
-                .into_iter()
-                .flatten();
+            // Compare totals against the same snapshot. The second overview
+            // read for the player can change while the test is running.
+            let source = artist.pointer(section).unwrap_or(&serde_json::Value::Null);
+            let parsed = artist_playlists(source);
+            let expected_total = source["totalCount"]
+                .as_u64()
+                .filter(|&n| n <= u32::MAX as u64 && n >= parsed.rows.len() as u64);
+            assert_eq!(parsed.total.map(u64::from), expected_total);
+            // Report the presence of paging hints only. Never log cursors,
+            // response bodies or playlist owners.
+            let extra_fields = source.as_object().map_or(0, |obj| {
+                obj.keys()
+                    .filter(|k| !matches!(k.as_str(), "items" | "totalCount" | "__typename"))
+                    .count()
+            });
+            let has_paging = [
+                "pageInfo",
+                "pagingInfo",
+                "next",
+                "cursor",
+                "nextPageToken",
+                "continuation",
+            ]
+            .iter()
+            .any(|&field| !source[field].is_null());
+            let rows = source["items"].as_array().into_iter().flatten();
             let available = rows
                 .filter_map(|row| {
                     let item = &row["data"];
@@ -353,7 +374,10 @@ async fn compare() {
                 .collect::<std::collections::HashSet<_>>();
             let cards = &shelf.rows;
             let with_owner = cards.iter().filter(|row| row.owner_id.is_some()).count();
-            println!("{section} supplied {with_owner} usable owner links");
+            println!(
+                "{section} cards={} total={expected_total:?} owner_links={with_owner} paging={has_paging} extra_fields={extra_fields}",
+                parsed.rows.len()
+            );
             assert!(cards.len() <= MAX_ARTIST_PLAYLISTS);
             if let Some(total) = shelf.total {
                 assert!(total as usize >= cards.len());
@@ -366,26 +390,25 @@ async fn compare() {
             if !available.is_empty() {
                 assert!(!cards.is_empty(), "missing cards in {section}");
             }
-        }
-        // A preview can omit the owner URI. Follow the same metadata-only
-        // route used by the card menu without retaining a listener identity.
-        if id == "4Z8W4fKeB5YxbusRsdQVPb"
-            && let Some(card) = profile.curated.rows.first()
-        {
-            let key = card.uri.strip_prefix("spotify:playlist:").unwrap();
-            let Ok(header) = playlist(&session, key).await else {
-                panic!("curated playlist header unavailable")
-            };
-            assert!(header.id == key && header.uri == card.uri);
-            let owner = header
-                .owner
-                .profile_id()
-                .expect("curated playlist has no owner");
-            let result = profile_overview(&session, &owner, PUBLIC_SHELF_LIMIT).await;
-            println!(
-                "curated playlist owner resolved, public shelf available={}",
-                matches!(result, Some(ProfileOverview::Shelf(_)))
-            );
+            // Sample one card per section without retaining listener details.
+            if id == "4Z8W4fKeB5YxbusRsdQVPb"
+                && let Some(card) = cards.first()
+            {
+                let key = card.uri.strip_prefix("spotify:playlist:").unwrap();
+                let Ok(header) = playlist(&session, key).await else {
+                    panic!("playlist header unavailable for {section}")
+                };
+                assert!(header.id == key && header.uri == card.uri);
+                let owner = header.owner.profile_id().expect("playlist has no owner");
+                if let Some(expected) = &card.owner_id {
+                    assert!(owner == *expected, "owner mismatch in {section}");
+                }
+                let result = profile_overview(&session, &owner, PUBLIC_SHELF_LIMIT).await;
+                println!(
+                    "{section} owner resolved, public shelf available={}",
+                    matches!(result, Some(ProfileOverview::Shelf(_)))
+                );
+            }
         }
         let concerts = &meta.artist_profile.concerts;
         println!("upcoming_concerts={}", concerts.len());

@@ -830,6 +830,8 @@ try {
 }
 ```
 
+The artist check compares the reported totals with the card counts for each playlist section. It reports paging hints and the number of other fields without logging cursors or owner details. On Radiohead's page it reads the first available playlist from each section and checks whether the owner's public profile supplies a playlist shelf. A missing owner link in the overview does not rule out a working link from the playlist header.
+
 The check compares popular release URIs with Spotify's signed-in artist overview. It separately checks the fallback catalog for distinct IDs and descending dates. Each of Radiohead and Lana Del Rey returned ten ranked entries and twenty entries in the catalog preview. Both returned an explicit positive verification status. Quadrillion returned an explicit negative and three ranked entries. All three overviews supplied a header, biography and play counts. The current header can appear under `headerImage.data.sources`. Fall back to `visuals.headerImage.sources` when needed. A legacy profile flag alone must not trigger the green badge.
 
 For each artist the test passes a real track ID and overview to a separate headless player. It checks the paused track before connection, simulates a ready device, applies the response, resets account state and injects a late response. It neither logs out the listener nor proves that the visible client switches live accounts correctly.
