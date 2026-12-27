@@ -20,6 +20,8 @@
 - [x] Keep the previous shelf if the last catalog page contains only unusable records or ends before the reported total with no visible cards.
 - [x] Check the signed-in listener’s Web fallback without rotating the running player’s grant. Verify the owner and visibility of each returned card.
 - [x] Verify that stable players stay on stable releases and preview players can upgrade to later previews and the final release.
+- [x] Verify that the installed update preserves six preferences on its first normal exit in a disposable Windows profile.
+- [x] Check the tray icon in Explorer before closing the sign-in window and after the process exits.
 - [ ] Verify empty and populated profiles on two signed-in accounts using the [profile checks](docs/testing.md#profile-checks).
 - [x] Use the gallery photo for About, show the reported audience and rank, and place the artist shop alongside or below the photo. Keep the biography expandable.
 - [x] Add artist picks, top cities, followers and tour dates to artist details. Show the next two concerts in Now Playing.
@@ -31,6 +33,7 @@
 - [x] Compare credits and the lyrics preview at both panel widths. Keep controls steady across line changes and allow translated artist roles to wrap.
 - [x] Preserve reported roles for local tracks, including multiple main artists. Keep remote playback and tracks without roles on the existing fallback.
 - [x] Show instrument, songwriting and production credits from Spotify’s session when available. Check linked and unlinked contributors, multiple roles, a track change and clearing the panel on sign-out.
+- [x] Translate studio production credits in every bundled catalog. Keep distinct roles, omit duplicate labels and preserve unknown roles.
 - [ ] Check the expanded credits panel on another account. Compare the same recording with Spotify Desktop and record any missing or mislabeled roles.
 
 ## Windows release roadmap
