@@ -5403,6 +5403,10 @@ msgid "Executive Producer"
 msgstr "執行製作人"
 
 #: src/ui/now_playing.rs
+msgid "Studio Producer"
+msgstr "錄音室製作人"
+
+#: src/ui/now_playing.rs
 msgid "Co-Producer"
 msgstr "共同製作人"
 

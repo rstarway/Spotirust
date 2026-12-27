@@ -5587,6 +5587,10 @@ msgid "Executive Producer"
 msgstr "Yönetici yapımcı"
 
 #: src/ui/now_playing.rs
+msgid "Studio Producer"
+msgstr "Stüdyo prodüktörü"
+
+#: src/ui/now_playing.rs
 msgid "Co-Producer"
 msgstr "Ortak yapımcı"
 

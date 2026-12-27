@@ -5616,6 +5616,10 @@ msgid "Executive Producer"
 msgstr "Producción ejecutiva"
 
 #: src/ui/now_playing.rs
+msgid "Studio Producer"
+msgstr "Productor de estudio"
+
+#: src/ui/now_playing.rs
 msgid "Co-Producer"
 msgstr "Coproducción"
 

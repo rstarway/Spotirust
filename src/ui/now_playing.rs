@@ -1272,6 +1272,7 @@ fn credited_roles(locale: Locale, roles: &[String]) -> String {
             "Orchestra" => gettext(locale, "Orchestra"),
             "Lyricist" => gettext(locale, "Lyricist"),
             "Producer" => gettext(locale, "Producer"),
+            "Studio Producer" => gettext(locale, "Studio Producer"),
             "Engineer" => gettext(locale, "Engineer"),
             "Mixing Engineer" => gettext(locale, "Mixing Engineer"),
             "Mastering Engineer" => gettext(locale, "Mastering Engineer"),
@@ -1621,6 +1622,19 @@ fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn studio_credits_keep_distinct_roles_and_unrecognized_labels() {
+        let roles = ["Producer", "Studio Producer", "Studio Producer", "Other"].map(String::from);
+        assert_eq!(
+            credited_roles(Locale::Russian, &roles),
+            "Продюсер • Студийный продюсер • Other"
+        );
+        assert_eq!(
+            credited_roles(Locale::English, &roles),
+            "Producer • Studio Producer • Other"
+        );
+    }
 
     #[test]
     fn an_episode_with_no_show_id_resolves_only_its_own_link() {
