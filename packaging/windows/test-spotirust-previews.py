@@ -13,7 +13,7 @@ import tempfile
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from PIL import Image
+from PIL import Image, ImageStat
 
 
 SERVER = Path(__file__).with_name("qa_mcp.py").resolve()
@@ -87,6 +87,28 @@ def check_library_preview(gray):
             raise ValueError(f"Unexpected profile cover in slot {index}")
 
 
+def check_profile_grid(gray, name):
+    """Distinguish a real shelf from the fallback header or a stale connections grid."""
+    if name not in ("profile-en-1280x800-100", "profile-following-ru-1280x800-100"):
+        return
+
+    def contrast(bounds):
+        return ImageStat.Stat(gray.crop(bounds)).stddev[0]
+
+    # Sample well inside the avatar and three cards, away from labels and controls.
+    if contrast((313, 119, 413, 219)) < 20:
+        raise ValueError(f"{name}: missing profile photo")
+    following = name.startswith("profile-following-")
+    top, bottom = (419, 465) if following else (515, 593)
+    for x in (368, 547, 726):
+        if contrast((x - 32, top, x + 32, bottom)) < 8:
+            raise ValueError(f"{name}: missing profile card at x={x}")
+    # The third round portrait starts above the playlist covers. That space
+    # stays blank when the playlist filter is visible instead of connections.
+    if (contrast((694, 419, 758, 465)) > 8) != following:
+        raise ValueError(f"{name}: unexpected profile section")
+
+
 def check_navigation(image, name):
     # The Home page can be a valid, nonblank screenshot when a command was
     # ignored. Check the actual popup, queue tab and primary actions as well.
@@ -123,6 +145,7 @@ def validate(data, size, name):
         if low == high:
             raise ValueError("Blank preview")
         check_navigation(image, name)
+        check_profile_grid(gray, name)
         if name == "artist-playlists-ru-1380x1730-100":
             check_photo_edges(gray)
         elif name == "profile-library-ru-1380x1730-100":
