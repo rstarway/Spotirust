@@ -132,6 +132,8 @@ After your library loads, Spotirust checks the latest saved track and the total 
 
 Open your avatar menu and choose **Profile** to see your public playlists. If Spotify omits the list, Spotirust checks your library and shows only playlists you own that Spotify explicitly marks as public. Choose **Load more** to keep looking if the first few pages only contain private or followed playlists. The search box filters the cards already loaded. Your own profile can also show top artists and songs from Home. These personal charts are visible only to you.
 
+In the 0.3.0 preview, right-click a playlist on an artist page and choose **View owner’s profile**. Spotirust looks up a missing owner when you click and remembers the result until the artist data leaves memory. If a profile request loses its connection, Spotirust resumes from the same page once you are back online and viewing the profile. A failed refresh keeps your filter and the last available cards.
+
 On **Home → Podcasts**, choose **Search** to find shows or **Episodes** for saved episodes. The page also shows followed podcasts and recent or unfinished episodes when available.
 
 ## Spotify links on Windows
