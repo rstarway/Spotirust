@@ -30,7 +30,8 @@
 - [x] Keep the Now Playing source and song on one line. Check movement, keyboard focus, resting power use and both panel widths.
 - [x] Compare credits and the lyrics preview at both panel widths. Keep controls steady across line changes and allow translated artist roles to wrap.
 - [x] Preserve reported roles for local tracks, including multiple main artists. Keep remote playback and tracks without roles on the existing fallback.
-- [ ] Find a supported source of instrument and songwriting credits. The [track response](https://developer.spotify.com/personal/documentation/web-api/reference/get-track) lists performers. The pinned playback metadata supports composers but lacks instrument and lyricist roles.
+- [x] Show instrument, songwriting and production credits from Spotify’s session when available. Check linked and unlinked contributors, multiple roles, a track change and clearing the panel on sign-out.
+- [ ] Check the expanded credits panel on another account. Compare the same recording with Spotify Desktop and record any missing or mislabeled roles.
 
 ## Windows release roadmap
 

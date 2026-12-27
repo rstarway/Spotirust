@@ -729,13 +729,24 @@ Use `--demo-page artist:art0 --demo-show dark,artist-about` with the demo build 
 
 ### Now Playing preview and credits
 
-With `--demo-show now-credits-local`, check two main artists and a composer. Select **Show all** to reveal the remixer and featured artist. Compare with the remote fixture below. It has no role metadata. Only the first row should have the main artist label.
+With `--demo-show now-credits-local`, check two main artists and a composer. Select **Show all** to reveal the remixer and featured artist. The narrow fixture has no role metadata. Only its first row should have the main artist label.
 
 Compare `--demo-show now-credits-narrow` with `--demo-show now-credits`. Check the Russian labels in the dark theme and the English labels in the light theme.
 
 - Switch between one short line and several wrapped lines. The preview reserves three rows so **Expand** and **Credits** stay in place. A clipped line shows its full text on hover. A click on a synced line seeks to its timestamp.
-- Click **Expand** and check the highlighted line in the full panel. Return to the preview and open **Show all** in Credits. Verify all five artist links, the album and the available label details.
+- Click **Expand** and check the highlighted line in the full panel. Return to the preview and open **Show all** in Credits. In the narrow fixture verify all five artist links, the album and any label details. In the wide fixture check the composer and guitar roles on one line when space permits. Lee Taylor has no artist link. Expanding the card reveals the producer. Check that performers from the track header remain accessible even if they are missing from the extended list. Switching songs must remove these credits immediately.
 - With a narrow Russian panel the follow action should move below the artist role when the two would collide. The English label can fit beside the button.
+
+With permission to use the signed-in session, check two public recordings. The test reads only metadata and reports counts. It expects both tracks to credit a main artist, guitarist and composer, including at least one contributor with multiple roles. If the catalog changes, compare the recording before updating the expectation.
+
+```powershell
+$env:SPOTIRUST_LIVE_CREDITS = '1'
+try {
+    cargo test --locked --no-default-features --lib session_reads::live_catalog::live_credits -- --ignored --exact --nocapture
+} finally {
+    Remove-Item Env:SPOTIRUST_LIVE_CREDITS
+}
+```
 
 ### Profile checks
 

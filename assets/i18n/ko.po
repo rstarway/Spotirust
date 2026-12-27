@@ -5378,3 +5378,131 @@ msgstr "팔로잉"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "목록을 불러올 수 없습니다."
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "작사"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "프로듀서"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "엔지니어"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "믹싱 엔지니어"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "마스터링 엔지니어"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "녹음 엔지니어"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "음향 엔지니어"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "보컬"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "보컬"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "백그라운드 보컬"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "기타"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "일렉트릭 기타"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "어쿠스틱 기타"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "베이스"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "베이스 기타"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "드럼 키트"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "드럼"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "피아노"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "키보드"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "바이올린"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "첼로"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "퍼커션"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "믹싱"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "작사 및 작곡"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "편곡"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "프로그래밍"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "신시사이저"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "리드 보컬"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "총괄 프로듀서"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "공동 프로듀서"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "작가"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "현악기"

@@ -1541,6 +1541,7 @@ pub enum Action {
         target: crate::app::Target,
     },
     PreviewTrack(String),
+    LoadTrackCredits(String),
     ToggleLocalOutputOnly,
     SeekBy(i64),
     SetVolume(u8),

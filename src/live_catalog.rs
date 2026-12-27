@@ -210,6 +210,44 @@ async fn playback_session() -> Session {
     session
 }
 
+#[tokio::test]
+#[ignore = "requires an installed session and permission to inspect public track metadata"]
+async fn live_credits() {
+    assert_eq!(std::env::var("SPOTIRUST_LIVE_CREDITS").as_deref(), Ok("1"));
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        let session = playback_session().await;
+        for uri in [
+            "spotify:track:7o2CTH4ctstm8TNelqjb51",
+            "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+        ] {
+            let Some(rows) = crate::credits::read(&session, uri).await else {
+                panic!("credits unavailable")
+            };
+            let roles = rows
+                .iter()
+                .flat_map(|r| &r.roles)
+                .collect::<std::collections::BTreeSet<_>>();
+            println!(
+                "contributors={} roles={} linked={}",
+                rows.len(),
+                roles.len(),
+                rows.iter().filter(|c| c.artist.id.is_some()).count()
+            );
+            assert!(rows.iter().any(|r| r.artist.id.is_some()));
+            assert!(rows.iter().any(|r| r.roles.len() > 1));
+            for expected in ["Main Artist", "Guitar", "Composer"] {
+                assert!(
+                    roles.iter().any(|r| r.as_str() == expected),
+                    "missing {expected}"
+                );
+            }
+        }
+        session.shutdown();
+    })
+    .await
+    .expect("credit lookup timed out");
+}
+
 async fn compare() {
     let session = playback_session().await;
     let client = ApiClient::new(

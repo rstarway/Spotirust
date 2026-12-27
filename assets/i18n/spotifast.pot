@@ -4792,3 +4792,131 @@ msgstr ""
 #: src/app.rs
 msgid "Could not load this list."
 msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr ""
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr ""

@@ -984,6 +984,10 @@ pub enum Command {
     },
     /// The words of a track, from LRCLIB.
     Lyrics(Box<LyricsRequest>),
+    TrackCredits {
+        uri: String,
+        generation: u64,
+    },
     /// The account's playlist tree, folders and all, from the session.
     Rootlist,
     /// Internal: a rootlist read completed for this signed-in session.
@@ -1218,6 +1222,11 @@ pub enum Event {
     UpdateChecked {
         manual: bool,
         result: Result<Option<crate::updates::Release>, String>,
+    },
+    TrackCredits {
+        uri: String,
+        generation: u64,
+        rows: Option<Vec<crate::credits::Credit>>,
     },
     /// Track lyrics, or `None` when unavailable.
     Lyrics {
@@ -2143,6 +2152,7 @@ struct Worker {
     /// Reopening or refreshing the picker reuses an in-flight browse.
     receiver_discovery: Option<tokio::task::JoinHandle<()>>,
     share_lookup: Option<tokio::task::JoinHandle<()>>,
+    credits_lookup: Option<tokio::task::JoinHandle<()>>,
     lyrics_lookup: Option<tokio::task::JoinHandle<()>>,
     background_session: Arc<tokio::sync::Semaphore>,
     art: ArtLoader,
@@ -2278,6 +2288,7 @@ impl Worker {
             connect: Arc::default(),
             receiver_discovery: None,
             share_lookup: None,
+            credits_lookup: None,
             lyrics_lookup: None,
             background_session: Arc::new(tokio::sync::Semaphore::new(4)),
             http,
@@ -2713,6 +2724,7 @@ impl Worker {
                     self.pending_authorization = None;
                 }
                 Command::SignOut => {
+                    self.cancel_credits();
                     self.cancel_lyrics().await;
                     self.stop_soloist().await;
                     self.sign_out();
@@ -3080,6 +3092,7 @@ impl Worker {
                         waker.wake();
                     });
                 }
+                Command::TrackCredits { uri, generation } => self.fetch_credits(uri, generation),
                 Command::Lyrics(request) => {
                     self.cancel_lyrics().await;
                     self.fetch_lyrics(*request);
@@ -3386,6 +3399,7 @@ impl Worker {
         }
         self.stop_kept_player();
         self.stop_soloist().await;
+        self.cancel_credits();
         self.cancel_lyrics().await;
         drop(cache_writes);
         snapshots.finish().await;
@@ -5397,6 +5411,41 @@ impl Worker {
                 waker.wake();
             }
         });
+    }
+
+    fn cancel_credits(&mut self) {
+        if let Some(task) = self.credits_lookup.take() {
+            task.abort();
+        }
+    }
+
+    fn fetch_credits(&mut self, uri: String, generation: u64) {
+        self.cancel_credits();
+        let engine = self
+            .engine
+            .clone()
+            .filter(|e| same_account(&e.session().username(), self.api.account().as_ref()));
+        let events = self.events.clone();
+        let waker = self.waker.clone();
+        let mut cancelled = self.session.subscribe();
+        self.credits_lookup = Some(tokio::spawn(async move {
+            let rows = if let Some(engine) = engine {
+                tokio::select! {
+                    biased;
+                    _ = cancelled.changed() => None,
+                    result = tokio::time::timeout(Duration::from_secs(8),
+                        crate::credits::read(engine.session(), &uri)) => result.ok().flatten(),
+                }
+            } else {
+                None
+            };
+            let _ = events.send(Event::TrackCredits {
+                uri,
+                generation,
+                rows,
+            });
+            waker.wake();
+        }));
     }
 
     /// Ask Spotify how often each song of an album or each of an artist's

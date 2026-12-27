@@ -5545,3 +5545,131 @@ msgstr "Abonnements"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "Impossible de charger cette liste."
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "Paroles"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "Production"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "Ingénierie du son"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "Mixage"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "Mastering"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "Prise de son"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "Ingénierie du son"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "Chant"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "Chant"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "Chœurs"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "Guitare"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "Guitare électrique"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "Guitare acoustique"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "Basse"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "Guitare basse"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "Batterie"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "Batterie"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "Piano"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "Claviers"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "Violon"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "Violoncelle"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "Percussions"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "Mixage"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "Écriture et composition"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "Arrangements"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "Programmation"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "Synthétiseur"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "Voix principale"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "Production exécutive"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "Coproduction"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "Écriture"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "Cordes"

@@ -9,6 +9,7 @@ Spotirust uses your Spotify account to show your library and control playback. T
 - **Spotify and its media hosts** receive requests for your profile, library, searches, artwork, available devices and playback. Changes you make to playlists or saved tracks can appear on other devices connected to your account.
 - **Spotirust Links** is optional on Windows. If you choose it for HTTP or HTTPS, Windows passes all external addresses for that protocol to the router. It checks them locally, sends supported Spotify destinations to the player and passes other sites to your previous browser. It saves browser identifiers for forwarding. To disable it, [choose your browser again](windows.md#opening-a-link-from-discord).
 - **Short links** require a network lookup of the share code. Pasting one into Search waits for you to open it. See [link handling](windows.md#opening-a-link-from-discord).
+- **Recording credits** in the 0.3.0 preview send the current track URI to Spotify when you view the card. Spotirust holds one response in memory and discards it on a new lookup, closing to the tray or signing out.
 - **Lyrics** may come from Spotify, a local file or [LRCLIB](https://lrclib.net/). An LRCLIB lookup sends the track title and artist, plus album and duration when available.
 
 ## What stays on this PC

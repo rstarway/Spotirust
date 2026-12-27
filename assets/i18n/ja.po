@@ -5461,3 +5461,131 @@ msgstr "フォロー中"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "リストを読み込めませんでした。"
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "作詞"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "プロデューサー"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "エンジニア"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "ミキシングエンジニア"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "マスタリングエンジニア"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "レコーディングエンジニア"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "サウンドエンジニア"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "ボーカル"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "ボーカル"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "バックボーカル"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "ギター"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "エレキギター"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "アコースティックギター"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "ベース"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "ベースギター"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "ドラムセット"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "ドラム"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "ピアノ"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "キーボード"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "バイオリン"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "チェロ"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "パーカッション"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "ミキシング"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "作詞・作曲"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "編曲"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "プログラミング"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "シンセサイザー"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "リードボーカル"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "エグゼクティブプロデューサー"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "共同プロデューサー"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "作家"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "ストリングス"

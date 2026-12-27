@@ -1166,6 +1166,33 @@ fn place_skin(source: &std::path::Path, folder: &std::path::Path) -> std::io::Re
     written.map(|()| name)
 }
 
+fn recording_credits(app: &mut App, uri: &str) {
+    use crate::credits::Credit;
+    let credits = vec![
+        Credit {
+            artist: artist_ref(0),
+            roles: vec!["Main Artist".into()],
+        },
+        Credit {
+            artist: artist_ref(1),
+            roles: vec!["Composer".into(), "Guitar".into()],
+        },
+        Credit {
+            artist: ArtistRef {
+                name: "Lee Taylor".into(),
+                ..Default::default()
+            },
+            roles: vec!["Lyricist".into()],
+        },
+        Credit {
+            artist: artist_ref(3),
+            roles: vec!["Producer".into()],
+        },
+    ];
+    let generation = app.panel_credits.begin(uri);
+    app.panel_credits.receive(generation, uri, Some(credits));
+}
+
 fn empty_profile_preview(app: &mut App) {
     let owner = "demo".to_owned();
     app.open(Page::User(owner.clone()));
@@ -1634,6 +1661,11 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
                     }
                 }
                 app.saved.insert(artist(1).uri, false);
+                if surface == "now-credits"
+                    && let Some(now) = app.now_playing()
+                {
+                    recording_credits(app, &now.uri);
+                }
                 if surface == "now-credits-local" {
                     use librespot_metadata::artist::ArtistRole::*;
                     play_here(app);
@@ -6786,6 +6818,70 @@ mod tests {
                 [Action::SeekTrack { at: 90_000, .. }]
             ));
         }
+        app.backend.shutdown();
+    }
+
+    #[test]
+    fn recording_credits_expand_and_follow_the_current_song() {
+        use crate::ui::now_playing::side_panel;
+        let (ctx, mut app) = accessible_app("recording-credits");
+        app.locale = crate::i18n::Locale::Russian;
+        app.settings.queue_width = crate::theme::SIDE_PANEL_MIN_WIDTH;
+        app.remote.as_mut().unwrap().state.is_playing = false;
+        let uri = app.now_playing().unwrap().uri;
+        let Some(PlayableItem::Track(song)) = &mut app.remote.as_mut().unwrap().state.item else {
+            panic!()
+        };
+        std::sync::Arc::make_mut(song).artists = (0..5).map(artist_ref).collect();
+        recording_credits(&mut app, &uri);
+        let draw = |app: &mut App, events| {
+            app.actions.clear();
+            view_frame_sized(&ctx, app, events, side_panel, egui::vec2(1280.0, 2300.0))
+        };
+        draw(&mut app, vec![]);
+        let initial = draw(&mut app, vec![]);
+        let contains = |s: &str| initial.iter().any(|(label, _)| label == s);
+        assert!(contains("Композитор • Гитара"));
+        assert!(contains("Автор текста"));
+        assert!(!contains("Продюсер"));
+        let expand = sidebar_text(&initial, "Показать все");
+        draw(
+            &mut app,
+            pointer_click(expand.center(), egui::PointerButton::Primary),
+        );
+        let opened = draw(&mut app, vec![]);
+        assert!(opened.iter().any(|(s, _)| s == "Продюсер"));
+        // The same names can also occur in the song header and next-up row.
+        let top = sidebar_text(&opened, "Сведения").bottom();
+        let bottom = sidebar_text(&opened, "Альбом").top();
+        let rows: Vec<_> = opened
+            .iter()
+            .filter(|(_, rect)| (top..bottom).contains(&rect.center().y))
+            .cloned()
+            .collect();
+        for index in 0..5 {
+            let name = artist(index).name;
+            assert_eq!(rows.iter().filter(|(s, _)| *s == name).count(), 1, "{name}");
+        }
+        let credit = sidebar_text(&rows, &artist(3).name);
+        draw(
+            &mut app,
+            pointer_click(credit.center(), egui::PointerButton::Primary),
+        );
+        assert!(
+            app.actions
+                .iter()
+                .any(|a| matches!(a,Action::Open(Page::Artist(id)) if id=="art3"))
+        );
+        let mut next = track(5);
+        next.uri = "spotify:track:changed".into();
+        app.remote.as_mut().unwrap().state.item = Some(PlayableItem::from(next));
+        let changed = draw(&mut app, vec![]);
+        assert!(
+            !changed
+                .iter()
+                .any(|(s, _)| s == "Lee Taylor" || s == "Продюсер")
+        );
         app.backend.shutdown();
     }
 

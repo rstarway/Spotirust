@@ -5275,3 +5275,131 @@ msgstr "正在关注"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "无法加载此列表。"
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "作词"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "制作人"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "音频工程师"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "混音工程师"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "母带工程师"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "录音师"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "音响工程师"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "歌手"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "演唱"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "和声"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "吉他"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "电吉他"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "原声吉他"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "贝斯"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "低音吉他"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "架子鼓"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "鼓"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "钢琴"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "键盘"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "小提琴"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "大提琴"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "打击乐"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "混音"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "词曲作者"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "编曲"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "编程"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "合成器"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "主唱"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "执行制作人"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "联合制作人"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "作者"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "弦乐"

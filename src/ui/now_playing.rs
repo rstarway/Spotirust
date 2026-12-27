@@ -1231,18 +1231,19 @@ fn credit_album<'a>(app: &'a App, now: &NowPlaying) -> Option<&'a crate::api::mo
         })
 }
 
-fn credit_role(app: &App, now: &NowPlaying, index: usize) -> std::borrow::Cow<'static, str> {
+fn credit_role_for(
+    locale: Locale,
+    local_track: Option<&crate::player::LocalTrack>,
+    now: &NowPlaying,
+    index: usize,
+) -> std::borrow::Cow<'static, str> {
     use librespot_metadata::artist::ArtistRole::*;
     // A pending selection may already be visible while the engine has the previous song.
-    let role = app
-        .local
-        .track
-        .as_ref()
+    let role = local_track
         .filter(|track| {
             now.local && track.uri == now.uri && track.artists.get(index) == now.artists.get(index)
         })
         .and_then(|track| track.artist_roles.get(index));
-    let locale = app.locale;
     match role {
         Some(ARTIST_ROLE_MAIN_ARTIST) => gettext(locale, "Main Artist"),
         Some(ARTIST_ROLE_FEATURED_ARTIST) => gettext(locale, "Featured artist"),
@@ -1256,6 +1257,60 @@ fn credit_role(app: &App, now: &NowPlaying, index: usize) -> std::borrow::Cow<'s
     }
 }
 
+fn credited_roles(locale: Locale, roles: &[String]) -> String {
+    use std::borrow::Cow;
+    let mut labels: Vec<Cow<'_, str>> = Vec::with_capacity(roles.len());
+    for role in roles {
+        let label = match role.as_str() {
+            "Featured Artist" => gettext(locale, "Featured artist"),
+            "Main Artist" => gettext(locale, "Main Artist"),
+            "Composer" => gettext(locale, "Composer"),
+            "Remixer" => gettext(locale, "Remixer"),
+            "Conductor" => gettext(locale, "Conductor"),
+            "Actor" => gettext(locale, "Actor"),
+            "Artist" => gettext(locale, "Artist"),
+            "Orchestra" => gettext(locale, "Orchestra"),
+            "Lyricist" => gettext(locale, "Lyricist"),
+            "Producer" => gettext(locale, "Producer"),
+            "Engineer" => gettext(locale, "Engineer"),
+            "Mixing Engineer" => gettext(locale, "Mixing Engineer"),
+            "Mastering Engineer" => gettext(locale, "Mastering Engineer"),
+            "Recording Engineer" => gettext(locale, "Recording Engineer"),
+            "Sound Engineer" => gettext(locale, "Sound Engineer"),
+            "Vocalist" => gettext(locale, "Vocalist"),
+            "Vocals" => gettext(locale, "Vocals"),
+            "Background Vocals" => gettext(locale, "Background Vocals"),
+            "Guitar" => gettext(locale, "Guitar"),
+            "Electric Guitar" => gettext(locale, "Electric Guitar"),
+            "Acoustic Guitar" => gettext(locale, "Acoustic Guitar"),
+            "Bass" => gettext(locale, "Bass"),
+            "Bass Guitar" => gettext(locale, "Bass Guitar"),
+            "Drum Kit" => gettext(locale, "Drum Kit"),
+            "Drums" => gettext(locale, "Drums"),
+            "Piano" => gettext(locale, "Piano"),
+            "Keyboards" => gettext(locale, "Keyboards"),
+            "Violin" => gettext(locale, "Violin"),
+            "Cello" => gettext(locale, "Cello"),
+            "Percussion" => gettext(locale, "Percussion"),
+            "Mixer" => gettext(locale, "Mixer"),
+            "Songwriter" => gettext(locale, "Songwriter"),
+            "Arranger" => gettext(locale, "Arranger"),
+            "Programming" => gettext(locale, "Programming"),
+            "Synthesizer" => gettext(locale, "Synthesizer"),
+            "Lead Vocals" => gettext(locale, "Lead Vocals"),
+            "Executive Producer" => gettext(locale, "Executive Producer"),
+            "Co-Producer" => gettext(locale, "Co-Producer"),
+            "Writer" => gettext(locale, "Writer"),
+            "Strings" => gettext(locale, "Strings"),
+            other => Cow::Borrowed(other),
+        };
+        if !labels.contains(&label) {
+            labels.push(label);
+        }
+    }
+    labels.join(" • ")
+}
+
 fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool) {
     if now.is_episode || (now.artists.is_empty() && now.album_name.is_empty()) {
         return;
@@ -1265,7 +1320,21 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
     let title = gettext(locale, "Credits");
     let expanded_id = egui::Id::unique("now-credits-expanded");
     let item_id = egui::Id::unique("now-credits-item").with(&now.uri);
-    let expandable = now.artists.len() > 3
+    let recording = app.panel_credits.rows(&now.uri).cloned();
+    // A track may list performers that the contributor service omits. Keep
+    // every artist reachable through the +N shortcut, including late arrivals.
+    let additional = now.artists.iter().enumerate().filter(|(_, artist)| {
+        recording.as_ref().is_none_or(|rows| {
+            !rows.iter().any(|row| match (&artist.id, &row.artist.id) {
+                (Some(a), Some(b)) => a == b,
+                (None, None) => artist.name == row.artist.name,
+                _ => false,
+            })
+        })
+    });
+    let recorded = recording.as_ref().map_or(0, |rows| rows.len());
+    let expandable = recorded > 3
+        || additional.clone().nth(3 - recorded).is_some()
         || credit_album(app, now).is_some_and(|album| {
             album.label.as_deref().is_some_and(|s| !s.trim().is_empty())
                 || album.copyrights.iter().any(|c| !c.text.trim().is_empty())
@@ -1277,15 +1346,14 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
             Some(Align::Min),
             crate::motion::scroll(ui.ctx(), 0.23),
         );
-        if expandable {
-            ui.data_mut(|data| data.insert_temp(expanded_id, item_id));
-        }
+        // Keep the intent to expand while the extended list is in flight.
+        ui.data_mut(|data| data.insert_temp(expanded_id, item_id));
     }
     let mut expanded =
         expandable && ui.data(|data| data.get_temp::<egui::Id>(expanded_id) == Some(item_id));
     let album_role = gettext(locale, "Album");
 
-    Frame::new()
+    let card = Frame::new()
         .fill(palette.surface)
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::same(16))
@@ -1317,16 +1385,24 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
                     }
                 },
             );
-            let limit = if expanded { now.artists.len() } else { 3 };
-            for (index, artist) in now.artists.iter().take(limit).enumerate() {
+            let local_track = app.local.track.as_ref();
+            let contributors = recording.iter().flat_map(|rows| rows.iter()).map(|credit| {
+                (
+                    &credit.artist,
+                    std::borrow::Cow::Owned(credited_roles(locale, &credit.roles)),
+                )
+            });
+            let artists = additional
+                .map(|(index, artist)| (artist, credit_role_for(locale, local_track, now, index)));
+            let limit = if expanded { usize::MAX } else { 3 };
+            for (index, (artist, role)) in contributors.chain(artists).take(limit).enumerate() {
                 let id = artist.id.as_deref().filter(|id| crate::link::is_id(id));
-                ui.push_id((index, id), |ui| {
-                    let follow = id.and_then(|id| {
-                        let uri = format!("spotify:artist:{id}");
-                        app.is_saved(&uri)
-                            .map(|state| (uri, follow_label(locale, state)))
-                    });
-                    let role = credit_role(app, now, index);
+                let follow = id.and_then(|id| {
+                    let uri = format!("spotify:artist:{id}");
+                    app.is_saved(&uri)
+                        .map(|state| (uri, follow_label(locale, state)))
+                });
+                ui.push_id((index, id, recording.is_some()), |ui| {
                     let mut open = false;
                     let mut details = |ui: &mut egui::Ui| {
                         ui.vertical(|ui| {
@@ -1442,6 +1518,9 @@ fn credits_card(app: &mut App, ui: &mut egui::Ui, now: &NowPlaying, reveal: bool
                 }
             }
         });
+    if (reveal || ui.is_rect_visible(card.response.rect)) && app.can_request_credits(&now.uri) {
+        app.actions.push(Action::LoadTrackCredits(now.uri.clone()));
+    }
 }
 
 fn next_in_queue_card(app: &mut App, ui: &mut egui::Ui) {

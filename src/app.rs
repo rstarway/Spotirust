@@ -580,6 +580,7 @@ pub struct App {
     pub network_reachable: bool,
     /// Invalidate a track preview even if its panel missed the network or account change.
     pub(crate) preview_generation: u64,
+    pub(crate) panel_credits: crate::credits::PanelCredits,
     pub palette: Palette,
     /// The language the interface is drawn in: [`Settings::language`]
     /// resolved against the operating system's preferred languages.
@@ -1462,6 +1463,7 @@ impl App {
             runtime_probe: None,
             network_reachable: true,
             preview_generation: 0,
+            panel_credits: Default::default(),
             palette,
             locale,
             window_level_supported: true,
@@ -2001,6 +2003,18 @@ impl App {
 
     pub fn page(&self) -> &Page {
         &self.history[self.history_index]
+    }
+
+    pub(crate) fn can_request_credits(&self, uri: &str) -> bool {
+        self.local_ready
+            && self.is_connected()
+            && !self.offline
+            && !self.window_hidden
+            && self.network_reachable
+            && !self.panel_credits.requested(uri)
+            && uri
+                .strip_prefix("spotify:track:")
+                .is_some_and(|id| id.len() == 22 && crate::link::is_id(id))
     }
 
     pub fn is_connected(&self) -> bool {
@@ -3496,6 +3510,9 @@ impl App {
                     }
                     Err(error) => log::warn!("rootlist unavailable: {error}"),
                 },
+                Event::TrackCredits { generation, uri, rows } => {
+                    self.panel_credits.receive(generation, &uri, rows);
+                }
                 Event::Lyrics { uri, result } => {
                     if self.lyrics_uri.as_deref() == Some(uri.as_str()) {
                         self.lyrics = match result {
@@ -4029,6 +4046,7 @@ impl App {
         }
         self.library.liked_filters.clear();
         self.preview_generation = self.preview_generation.wrapping_add(1);
+        self.panel_credits.clear();
         // A form or late lyric response must not follow the next account.
         self.dialog = None;
         self.pending_playlist = None;
@@ -4193,6 +4211,7 @@ impl App {
                     self.load_made_for_you(false);
                 }
                 if became_ready {
+                    self.panel_credits.retry_missing();
                     self.playback_session = self.playback_session.wrapping_add(1);
                     self.reread_playlists_over_session();
                     // A profile opened during startup may still be waiting on
@@ -4321,6 +4340,7 @@ impl App {
     }
 
     fn on_network_restored(&mut self) {
+        self.panel_credits.retry_missing();
         self.preview_generation = self.preview_generation.wrapping_add(1);
         self.invalidate_remote_snapshot();
         // Covers that could not be read while offline can be read now.
@@ -4495,6 +4515,7 @@ impl App {
 
     /// Clears account data while preserving request serials that reject late answers.
     fn reset_data(&mut self) {
+        self.panel_credits.clear();
         self.preview_generation = self.preview_generation.wrapping_add(1);
         self.art_palettes.clear();
         self.accent_pending.clear();
@@ -12531,6 +12552,7 @@ impl App {
     /// The same ownership and recency rules apply on navigation and in the tray.
     pub fn trim_memory_caches(&mut self, aggressive: bool) {
         if aggressive {
+            self.panel_credits.clear();
             self.sidebar_rows = Default::default();
             self.trim_cover_palettes(true);
             self.trim_metadata(true, Vec::new());
@@ -15457,6 +15479,16 @@ impl App {
                     })
                 {
                     self.apply(Action::Seek(at), ctx);
+                }
+            }
+            Action::LoadTrackCredits(uri) => {
+                if self.can_request_credits(&uri)
+                    && self
+                        .now_playing()
+                        .is_some_and(|now| !now.is_episode && now.uri == uri)
+                {
+                    let generation = self.panel_credits.begin(&uri);
+                    self.backend.send(Command::TrackCredits { uri, generation });
                 }
             }
             Action::PreviewTrack(uri) => {
@@ -19465,6 +19497,67 @@ pub(crate) mod tests {
             .remove(&egui::ViewportId::ROOT)
             .map(|viewport| viewport.commands)
             .unwrap_or_default()
+    }
+
+    #[test]
+    fn recording_credits_load_only_in_view_and_ignore_old_sessions() {
+        let ctx = egui::Context::default();
+        let mut app = test_app("credits-in-view");
+        app.attach(&ctx);
+        crate::demo::populate(&mut app);
+        let uri = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+        let remote = &mut app.remote.as_mut().unwrap().state;
+        remote.is_playing = false;
+        let Some(PlayableItem::Track(track)) = &mut remote.item else {
+            panic!()
+        };
+        std::sync::Arc::make_mut(track).uri = uri.to_owned();
+        let draw = |app: &mut App, height| {
+            app.actions.clear();
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1280., height),
+                    )),
+                    ..Default::default()
+                },
+                |ui| crate::ui::now_playing::side_panel(app, ui),
+            );
+            out.textures_delta.clear();
+            app.actions
+                .iter()
+                .filter(|a| matches!(a,Action::LoadTrackCredits(id) if id==uri))
+                .count()
+        };
+        assert_eq!(draw(&mut app, 2200.), 0);
+        app.offline = false;
+        assert_eq!(draw(&mut app, 400.), 0);
+        assert_eq!(draw(&mut app, 2200.), 1);
+        app.apply(Action::LoadTrackCredits(uri.into()), &ctx);
+        assert!(app.panel_credits.requested(uri));
+        assert_eq!(draw(&mut app, 2200.), 0);
+        app.on_network_restored();
+        assert_eq!(draw(&mut app, 2200.), 1);
+        let generation = app.panel_credits.begin(uri);
+        let reply = || Event::TrackCredits {
+            uri: uri.into(),
+            generation,
+            rows: Some(vec![crate::credits::Credit {
+                artist: Default::default(),
+                roles: vec!["Producer".into()],
+            }]),
+        };
+        app.handle_backend_events(vec![reply()]);
+        assert!(app.panel_credits.rows(uri).is_some());
+        app.trim_memory_caches(true);
+        app.handle_backend_events(vec![reply()]);
+        assert!(app.panel_credits.rows(uri).is_none());
+        app.panel_credits.begin(uri);
+        app.reset_data();
+        app.handle_backend_events(vec![reply()]);
+        assert!(!app.panel_credits.requested(uri));
+        app.backend.shutdown();
     }
 
     #[test]

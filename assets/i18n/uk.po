@@ -5515,3 +5515,131 @@ msgstr "Підписки"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "Не вдалося завантажити список."
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "Автор тексту"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "Продюсер"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "Звукорежисер"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "Звукорежисер зведення"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "Звукорежисер мастерингу"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "Звукорежисер запису"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "Звукорежисер"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "Вокал"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "Вокал"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "Бек-вокал"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "Гітара"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "Електрогітара"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "Акустична гітара"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "Бас"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "Бас-гітара"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "Ударна установка"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "Ударні"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "Фортепіано"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "Клавішні"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "Скрипка"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "Віолончель"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "Перкусія"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "Зведення"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "Автор пісні"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "Аранжувальник"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "Програмування"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "Синтезатор"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "Основний вокал"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "Виконавчий продюсер"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "Співпродюсер"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "Автор"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "Струнні"

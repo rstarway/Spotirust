@@ -5453,3 +5453,131 @@ msgstr "Följer"
 #: src/app.rs
 msgid "Could not load this list."
 msgstr "Det gick inte att läsa in listan."
+
+#: src/ui/now_playing.rs
+msgid "Lyricist"
+msgstr "Textförfattare"
+
+#: src/ui/now_playing.rs
+msgid "Producer"
+msgstr "Producent"
+
+#: src/ui/now_playing.rs
+msgid "Engineer"
+msgstr "Ljudtekniker"
+
+#: src/ui/now_playing.rs
+msgid "Mixing Engineer"
+msgstr "Mixningstekniker"
+
+#: src/ui/now_playing.rs
+msgid "Mastering Engineer"
+msgstr "Masteringtekniker"
+
+#: src/ui/now_playing.rs
+msgid "Recording Engineer"
+msgstr "Inspelningstekniker"
+
+#: src/ui/now_playing.rs
+msgid "Sound Engineer"
+msgstr "Ljudtekniker"
+
+#: src/ui/now_playing.rs
+msgid "Vocalist"
+msgstr "Sång"
+
+#: src/ui/now_playing.rs
+msgid "Vocals"
+msgstr "Sång"
+
+#: src/ui/now_playing.rs
+msgid "Background Vocals"
+msgstr "Körsång"
+
+#: src/ui/now_playing.rs
+msgid "Guitar"
+msgstr "Gitarr"
+
+#: src/ui/now_playing.rs
+msgid "Electric Guitar"
+msgstr "Elgitarr"
+
+#: src/ui/now_playing.rs
+msgid "Acoustic Guitar"
+msgstr "Akustisk gitarr"
+
+#: src/ui/now_playing.rs
+msgid "Bass"
+msgstr "Bas"
+
+#: src/ui/now_playing.rs
+msgid "Bass Guitar"
+msgstr "Basgitarr"
+
+#: src/ui/now_playing.rs
+msgid "Drum Kit"
+msgstr "Trumset"
+
+#: src/ui/now_playing.rs
+msgid "Drums"
+msgstr "Trummor"
+
+#: src/ui/now_playing.rs
+msgid "Piano"
+msgstr "Piano"
+
+#: src/ui/now_playing.rs
+msgid "Keyboards"
+msgstr "Klaviatur"
+
+#: src/ui/now_playing.rs
+msgid "Violin"
+msgstr "Violin"
+
+#: src/ui/now_playing.rs
+msgid "Cello"
+msgstr "Cello"
+
+#: src/ui/now_playing.rs
+msgid "Percussion"
+msgstr "Slagverk"
+
+#: src/ui/now_playing.rs
+msgid "Mixer"
+msgstr "Mixning"
+
+#: src/ui/now_playing.rs
+msgid "Songwriter"
+msgstr "Låtskrivare"
+
+#: src/ui/now_playing.rs
+msgid "Arranger"
+msgstr "Arrangör"
+
+#: src/ui/now_playing.rs
+msgid "Programming"
+msgstr "Programmering"
+
+#: src/ui/now_playing.rs
+msgid "Synthesizer"
+msgstr "Synthesizer"
+
+#: src/ui/now_playing.rs
+msgid "Lead Vocals"
+msgstr "Solosång"
+
+#: src/ui/now_playing.rs
+msgid "Executive Producer"
+msgstr "Exekutiv producent"
+
+#: src/ui/now_playing.rs
+msgid "Co-Producer"
+msgstr "Medproducent"
+
+#: src/ui/now_playing.rs
+msgid "Writer"
+msgstr "Författare"
+
+#: src/ui/now_playing.rs
+msgid "Strings"
+msgstr "Stråkar"

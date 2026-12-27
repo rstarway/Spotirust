@@ -126,6 +126,12 @@ Hover over a row to see its paging arrows. Select **Show all** to browse the ava
 
 On an artist page, select your liked songs to search that artist’s saved tracks, including collaborations. The results can grow as your library finishes loading.
 
+## Recording credits in the 0.3.0 preview
+
+Open **Now Playing** and scroll to **Credits**, or choose **Credits** from the track menu in the panel. **Show all** expands the list. An artist’s name opens their page when Spotify supplies a link. A contributor can have several roles, including songwriter, producer and instrumentalist.
+
+Spotirust asks Spotify for the current song’s credits only when you reach the card. If the session is unavailable or Spotify leaves out the list, you still see the artists and album from playback. Some roles may appear in the language supplied by Spotify.
+
 ## Likes, profiles and podcasts
 
 After your library loads, Spotirust checks the latest saved track and the total count when you return to the window or open Liked Songs. Checks are at least five seconds apart. While Liked Songs is in focus it checks every 30 seconds. Spotify can take longer to report changes. A change deeper in the list that leaves the count and newest track unchanged needs a regular refresh.
