@@ -22,6 +22,8 @@ use crate::app::{App, RemoteSnapshot};
 use crate::backend::AuthStatus;
 use crate::model::*;
 
+const DEMO_DISPLAY_NAME: &str = "Spotirust";
+
 fn image(seed: u32) -> Vec<Image> {
     vec![
         Image {
@@ -224,7 +226,7 @@ fn playlist(index: usize) -> Playlist {
             display_name: Some(if spotify_owned {
                 "Spotify".into()
             } else {
-                "Carmine".into()
+                DEMO_DISPLAY_NAME.into()
             }),
             uri: None,
         },
@@ -359,7 +361,7 @@ pub fn populate(app: &mut App) {
     };
     app.user = Some(User {
         id: "demo".into(),
-        display_name: Some("Carmine".into()),
+        display_name: Some(DEMO_DISPLAY_NAME.into()),
         images: image(1),
         product: Some("premium".into()),
         country: Some("DE".into()),
@@ -1222,7 +1224,8 @@ fn library_profile_fixture(app: &mut App) {
 fn profile_preview(app: &mut App) {
     let owner = "demo".to_owned();
     app.open(Page::User(owner.clone()));
-    app.user_names.insert(owner.clone(), Some("Carmine".into()));
+    app.user_names
+        .insert(owner.clone(), Some(DEMO_DISPLAY_NAME.into()));
     let mut playlists = PagedList::default();
     playlists.absorb(
         0,
@@ -3660,7 +3663,7 @@ mod tests {
         let before = app.playing_context_uri();
         accessible_frame(&ctx, &mut app, vec![]);
         let tree = accessible_frame(&ctx, &mut app, vec![]);
-        let avatar = accessible_node(&tree, "Carmine", Role::Button);
+        let avatar = accessible_node(&tree, DEMO_DISPLAY_NAME, Role::Button);
         accessible_frame(
             &ctx,
             &mut app,
@@ -5205,7 +5208,7 @@ mod tests {
             };
             let name = bounds("Late night focus");
             let description = bounds("Quiet electronics");
-            let owner = bounds("Carmine");
+            let owner = bounds(DEMO_DISPLAY_NAME);
             let saves = bounds("12");
             let heading = bounds("Название");
             assert!(name.bottom() <= description.top() && description.bottom() <= owner.top());
@@ -12928,7 +12931,7 @@ mod tests {
         for (title, detail, view) in [
             (
                 "Late night focus",
-                "Carmine",
+                DEMO_DISPLAY_NAME,
                 playlist as fn(&mut App, &mut egui::Ui),
             ),
             ("Fragments", "Bonobo", album),
@@ -13096,7 +13099,7 @@ mod tests {
         for (title, detail, view) in [
             (
                 "Late night focus",
-                "Carmine",
+                DEMO_DISPLAY_NAME,
                 playlist as fn(&mut App, &mut egui::Ui),
             ),
             ("Fragments", "Bonobo", album),
@@ -14537,8 +14540,8 @@ mod tests {
         app.locale = crate::i18n::Locale::English;
         app.home.made_for_you_personalized = true;
         for (name, width, displayed) in [
-            (Some("  Carmine  "), 918.0, true),
-            (Some("Carmine"), 380.0, false),
+            (Some("  Taylor  "), 918.0, true),
+            (Some("Taylor"), 380.0, false),
             (Some("   "), 918.0, false),
             (None, 918.0, false),
         ] {
@@ -14559,7 +14562,7 @@ mod tests {
             accessible_node(&tree, "Show all — Your top mixes", Role::Link);
             accessible_node(
                 &tree,
-                if displayed { "Carmine" } else { "Made for you" },
+                if displayed { "Taylor" } else { "Made for you" },
                 Role::Link,
             );
             assert!(

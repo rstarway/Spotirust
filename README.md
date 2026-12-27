@@ -52,7 +52,7 @@ Open **Music → Show all** on an artist page to browse releases by date. Spotir
   <a href="docs/screenshots/fullscreen.png"><img src="docs/screenshots/fullscreen.png" width="49%" alt="Expanded lyrics next to the album cover"></a>
 </p>
 
-<sub>Windows screenshots use the [demo library](src/demo.rs) and [Lorem Picsum](https://picsum.photos/) artwork. [Home](docs/screenshots/home.png) · [Light theme](docs/screenshots/artist-light.png)</sub>
+<sub>These Windows screenshots show the [Spotirust demo profile](src/demo.rs). Artwork from [Lorem Picsum](https://picsum.photos/). [Home](docs/screenshots/home.png) · [Light theme](docs/screenshots/artist-light.png)</sub>
 
 ## First sign-in
 
